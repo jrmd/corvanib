@@ -54,7 +54,7 @@ struct MenuContent: View {
                 }
                 HStack(spacing: 5) {
                     Text(controller.mode == .toggle ? "Press" : "Hold").foregroundStyle(.secondary)
-                    ForEach(Array(ShortcutLabel.parts(code: controller.hotkeyCode, modifiers: controller.hotkeyModifiers).enumerated()), id: \.offset) { _, part in
+                    ForEach(Array(ShortcutLabel.parts(for: controller.hotkey).enumerated()), id: \.offset) { _, part in
                         Text(part.label).font(.system(size: 11.5, weight: .semibold)).padding(.horizontal, 5).frame(minWidth: 20, minHeight: 17)
                             .background(.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     }
@@ -83,7 +83,7 @@ struct MenuContent: View {
 
     /// The combo that re-pastes the last dictation, as the user recorded it.
     private var pasteLastShortcut: String {
-        ShortcutLabel.parts(code: controller.pasteLastKeyCode, modifiers: controller.pasteLastModifiers).map(\.label).joined()
+        ShortcutLabel.name(of: controller.pasteLast)
     }
 
     // MARK: Banners

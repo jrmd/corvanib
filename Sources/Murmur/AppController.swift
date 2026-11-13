@@ -25,8 +25,9 @@ enum DictationStatus: Equatable {
 @MainActor
 final class AppController: ObservableObject {
     /// Fn / Globe: the default because it rarely clashes with other apps.
-    static let defaultHotkeyCode = 63
-    static let defaultHotkeyModifiers = Int(NSEvent.ModifierFlags.function.rawValue)
+    static let defaultHotkey = Shortcut.fn
+    /// ⌥⇧V, with the key code of whichever key types V on the current layout.
+    static func defaultPasteLast(keyCode: Int = 9) -> Shortcut { Shortcut(keys: [keyCode], modifiers: [.option, .shift]) }
 
     @Published private(set) var status: DictationStatus = .idle { didSet { OverlayPresenter.shared.update(controller: self) } }
     @Published private(set) var menuSymbol = "waveform"
@@ -82,24 +83,26 @@ final class AppController: ObservableObject {
     @Published private(set) var modelsReady = UserDefaults.standard.bool(forKey: "modelsReady")
     /// True once the pipeline has loaded the models in this process (modelsReady only says they are on disk).
     private var pipelineLoaded = false
-    @Published var hotkeyCode = UserDefaults.standard.object(forKey: "hotkeyCode") as? Int ?? AppController.defaultHotkeyCode
-    @Published var hotkeyModifiers = UserDefaults.standard.object(forKey: "hotkeyModifiers") as? Int ?? AppController.defaultHotkeyModifiers
+    /// What starts and stops a dictation: keys, modifiers and mouse buttons held together.
+    @Published var hotkey = AppController.storedShortcut("dictationShortcut", legacyKeyCode: "hotkeyCode", legacyModifiers: "hotkeyModifiers", fallback: AppController.defaultHotkey) {
+        didSet { hotkeyTrigger.reset(); save(hotkey, forKey: "dictationShortcut") }
+    }
     @Published var mode = DictationMode(rawValue: UserDefaults.standard.string(forKey: "dictationMode") ?? "") ?? .hold {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "dictationMode") }
     }
     /// The shortcut that re-pastes the last dictation; ⌥⇧V until the user records another.
-    @Published var pasteLastKeyCode = UserDefaults.standard.object(forKey: "pasteLastKeyCode") as? Int ?? 9 {
-        didSet { UserDefaults.standard.set(pasteLastKeyCode, forKey: "pasteLastKeyCode") }
-    }
-    @Published var pasteLastModifiers = UserDefaults.standard.object(forKey: "pasteLastModifiers") as? Int ?? Int(NSEvent.ModifierFlags.option.union(.shift).rawValue) {
-        didSet { UserDefaults.standard.set(pasteLastModifiers, forKey: "pasteLastModifiers") }
+    @Published var pasteLast = AppController.storedShortcut("pasteLastShortcut", legacyKeyCode: "pasteLastKeyCode", legacyModifiers: "pasteLastModifiers", fallback: AppController.defaultPasteLast()) {
+        didSet { pasteTrigger.reset(); save(pasteLast, forKey: "pasteLastShortcut") }
     }
 
     let dictionary: DictionaryStore
     private let pipeline: DictationPipeline
     private var appearanceObservation: NSKeyValueObservation?
     private var hotkeyMonitor: HotkeyMonitor?
-    private var heldHotkey = false
+    private var hotkeyTrigger = ShortcutTrigger()
+    private var pasteTrigger = ShortcutTrigger()
+    /// True while the dictation shortcut is down.
+    private var heldHotkey: Bool { hotkeyTrigger.isActive }
     private var stateTask: Task<Void, Never>?
     private var levelTask: Task<Void, Never>?
     private var progressTask: Task<Void, Never>?
@@ -118,6 +121,19 @@ final class AppController: ObservableObject {
     private var resumeSetupAfterInputGrant = false
     private var activationObserver: NSObjectProtocol?
     private var terminationObserver: NSObjectProtocol?
+
+    /// The saved shortcut, or the one older versions stored as a key code plus modifier flags, or the default.
+    private static func storedShortcut(_ key: String, legacyKeyCode: String, legacyModifiers: String, fallback: Shortcut) -> Shortcut {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: key), let shortcut = try? JSONDecoder().decode(Shortcut.self, from: data), !shortcut.isEmpty { return shortcut }
+        guard let code = defaults.object(forKey: legacyKeyCode) as? Int else { return fallback }
+        return Shortcut(legacyKeyCode: code, modifiers: defaults.object(forKey: legacyModifiers) as? Int ?? 0)
+    }
+
+    private func save(_ shortcut: Shortcut, forKey key: String) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: key)
+        hotkeyMonitor?.swallowing = [hotkey, pasteLast]
+    }
 
     /// New installs get Murmur Clean; anyone who already downloaded LFM3 and never chose keeps it.
     private static func storedCleanupModel() -> CleanupModel {
@@ -179,31 +195,8 @@ final class AppController: ObservableObject {
             UserDefaults.standard.removeObject(forKey: "murmurRelaunchAfterInputGrant")
             UserDefaults.standard.set(3, forKey: "onboardingStep")
         }
-        hotkeyMonitor = HotkeyMonitor { [weak self] isDown, keyCode, modifiers in
-            guard let self else { return }
-            let actual = modifiers.intersection(.deviceIndependentFlagsMask)
-            let pasteFlags = NSEvent.ModifierFlags(rawValue: UInt(self.pasteLastModifiers)).intersection(.deviceIndependentFlagsMask)
-            if isDown, keyCode == self.pasteLastKeyCode, actual.isSuperset(of: pasteFlags) {
-                Task { @MainActor in self.pasteLastDictation() }
-                return
-            }
-            guard keyCode == self.hotkeyCode else { return }
-            let wanted = NSEvent.ModifierFlags(rawValue: UInt(self.hotkeyModifiers))
-            let matchesModifiers = keyCode == 63 ? true : actual.intersection([.command, .option, .control, .shift, .function]).rawValue == wanted.rawValue
-            switch self.mode {
-            case .toggle:
-                if isDown && matchesModifiers { self.enqueueFlow { await self.toggleRecording() } }
-            case .hold:
-                if isDown && matchesModifiers && !self.heldHotkey {
-                    self.heldHotkey = true
-                    if UserDefaults.standard.integer(forKey: "onboardingStep") == 6 && self.showOnboarding { self.isPracticing = true; self.lastResult = nil }
-                    self.enqueueFlow { await self.beginRecording() }
-                } else if !isDown && self.heldHotkey {
-                    self.heldHotkey = false
-                    self.enqueueFlow { await self.finishRecording() }
-                }
-            }
-        }
+        hotkeyMonitor = HotkeyMonitor { [weak self] tracker in self?.handleShortcuts(tracker) }
+        hotkeyMonitor?.swallowing = [hotkey, pasteLast]
         hotkeyMonitor?.onEscape = { [weak self] in
             Task { @MainActor in self?.cancelDictation() }
         }
@@ -337,6 +330,30 @@ final class AppController: ObservableObject {
         // The pipeline reports the cancelled download as an error; the user asked for it, so keep it out of the UI.
         ignoreNextPipelineError = true
         if status == .preparing { status = .idle }
+    }
+
+    /// Routes every key and mouse event to `input` and keeps it from the system while a shortcut is recorded.
+    /// Returns false when events can only be observed, not consumed.
+    func beginShortcutCapture(_ input: @escaping (ShortcutTracker.Input) -> Void) -> Bool { hotkeyMonitor?.beginCapture(input) ?? false }
+    func endShortcutCapture() { hotkeyMonitor?.endCapture() }
+
+    private func handleShortcuts(_ tracker: ShortcutTracker) {
+        if pasteTrigger.update(pasteLast, with: tracker) == .pressed {
+            // Pasting posts keystrokes; keep that out of the event tap's callback, which the system times out when slow.
+            Task { @MainActor in self.pasteLastDictation() }
+        }
+        guard let edge = hotkeyTrigger.update(hotkey, with: tracker) else { return }
+        switch (mode, edge) {
+        case (.toggle, .pressed):
+            enqueueFlow { await self.toggleRecording() }
+        case (.hold, .pressed):
+            if UserDefaults.standard.integer(forKey: "onboardingStep") == 6 && showOnboarding { isPracticing = true; lastResult = nil }
+            enqueueFlow { await self.beginRecording() }
+        case (.hold, .released):
+            enqueueFlow { await self.finishRecording() }
+        case (.toggle, .released):
+            break
+        }
     }
 
     /// Runs one recording step after the previous one, so a key release can never overtake its press.
@@ -536,12 +553,6 @@ final class AppController: ObservableObject {
         // A press mid-transition must not corrupt the flow; the next press lands once the pipeline is settled.
         case .preparing, .transcribing, .tidying: break
         }
-    }
-
-    func saveHotkey() {
-        UserDefaults.standard.set(hotkeyCode, forKey: "hotkeyCode")
-        UserDefaults.standard.set(hotkeyModifiers, forKey: "hotkeyModifiers")
-        UserDefaults.standard.set(mode.rawValue, forKey: "dictationMode")
     }
 
     func finishOnboarding() { UserDefaults.standard.set(true, forKey: "onboardingFinished") }

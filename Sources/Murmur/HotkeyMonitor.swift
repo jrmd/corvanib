@@ -1,36 +1,42 @@
 import AppKit
 import ApplicationServices
+import MurmurCore
 
-/// Watches the keyboard for the dictation hotkey.
+/// Watches the keyboard and the extra mouse buttons for the dictation shortcuts.
 ///
-/// The primary path is a session event tap, which can swallow the hotkey so the focused app never sees it
-/// (the Globe key would otherwise open the emoji picker, and a letter hotkey would type its character).
-/// Without Accessibility permission the tap cannot be created, so we fall back to NSEvent monitors, which
-/// observe but cannot consume — no worse than before the tap existed.
+/// The primary path is a session event tap, which can swallow the event that completes a shortcut so the focused
+/// app never sees it (the Globe key would otherwise open the emoji picker, a letter shortcut would type its
+/// character and a middle click would open a link). Without Accessibility permission the tap cannot be created,
+/// so we fall back to NSEvent monitors, which observe but cannot consume.
 ///
-/// Main thread only: the tap callback runs on the main run loop, so `swallowing` and `onEscape` are read and
-/// written there without locking.
+/// Every event updates a `ShortcutTracker` and then calls `handler` with it; deciding what a shortcut means is the
+/// caller's job. Main thread only: the tap callback runs on the main run loop, so `swallowing` and `onEscape`
+/// are read and written there without locking.
 final class HotkeyMonitor {
     private static let escapeKeyCode = 53
-    /// Modifiers compared when matching `swallowing`; caps lock and the numeric pad must not break a match.
-    private static let matchMask: NSEvent.ModifierFlags = [.command, .option, .control, .shift, .function]
 
-    private let handler: (_ isDown: Bool, _ keyCode: Int, _ modifiers: NSEvent.ModifierFlags) -> Void
+    private let handler: (_ tracker: ShortcutTracker) -> Void
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var monitors: [Any] = []
-    /// Last reported state per modifier key code. Left and right share one flag, so the flag alone cannot say
-    /// which side was released while the other is still held.
-    private var modifierDown: [Int: Bool] = [:]
+    private var tracker = ShortcutTracker()
+    /// Keys and buttons whose press was consumed, so their repeats, drags and release are consumed too and the app
+    /// never sees half a click.
+    private var swallowedKeys: Set<Int> = []
+    private var swallowedButtons: Set<Int> = []
+    /// Set while a shortcut is being recorded: the tap hands it every event and consumes them all, so nothing the
+    /// user presses reaches the system (fn would open the emoji picker) and no existing shortcut fires.
+    private var capture: ((ShortcutTracker.Input) -> Void)?
+    private var isCapturing = false
 
-    /// Key combos whose keyDown/keyUp are swallowed. Non-modifier hotkeys only: swallowing flagsChanged would
-    /// leave the system's modifier state wrong. Main thread only.
-    var swallowing: [(keyCode: Int, modifiers: NSEvent.ModifierFlags)] = []
+    /// Shortcuts whose completing key or button press is swallowed. Modifier-only shortcuts are never swallowed:
+    /// consuming a flagsChanged would leave the system's modifier state wrong. Main thread only.
+    var swallowing: [Shortcut] = []
     var onEscape: (() -> Void)?
 
     var isUsingEventTap: Bool { tap != nil }
 
-    init(handler: @escaping (_ isDown: Bool, _ keyCode: Int, _ modifiers: NSEvent.ModifierFlags) -> Void) {
+    init(handler: @escaping (_ tracker: ShortcutTracker) -> Void) {
         self.handler = handler
         // One path at a time, so no event is reported twice.
         if !startEventTap() { startMonitors() }
@@ -41,37 +47,38 @@ final class HotkeyMonitor {
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
     }
 
-    // MARK: Modifier state
-
-    /// The flag a modifier key code sets, or nil for ordinary keys.
-    static func modifierFlag(for keyCode: Int) -> NSEvent.ModifierFlags? {
-        switch keyCode {
-        case 63: return .function
-        case 54, 55: return .command
-        case 58, 61: return .option
-        case 59, 62: return .control
-        case 56, 60: return .shift
-        case 57: return .capsLock
-        default: return nil
-        }
+    /// Starts handing every key and mouse event to `input` and consuming it. Returns false when there is no event tap
+    /// to consume with; the events then still arrive through normal delivery and the shortcuts stay paused.
+    func beginCapture(_ input: @escaping (ShortcutTracker.Input) -> Void) -> Bool {
+        isCapturing = true
+        releaseEverything()
+        capture = isUsingEventTap ? input : nil
+        return isUsingEventTap
     }
 
-    /// Whether `keyCode` is down after a flagsChanged event carrying `flags`.
-    ///
-    /// A set flag only means "this key went down" when it was not already down: left and right share one flag,
-    /// so a set flag on an already-down key means that side was released while the other still holds it.
-    /// Caps lock is a toggle, so its flag is the state.
-    static func isModifierDown(keyCode: Int, flags: NSEvent.ModifierFlags, previouslyDown: Bool) -> Bool {
-        guard let flag = modifierFlag(for: keyCode), flags.contains(flag) else { return false }
-        return keyCode == 57 || !previouslyDown
+    func endCapture() {
+        isCapturing = false
+        capture = nil
+        releaseEverything()
+    }
+
+    /// Forgets what was held, since events were missed, and lets any active shortcut end.
+    private func releaseEverything() {
+        tracker.reset()
+        swallowedKeys.removeAll()
+        swallowedButtons.removeAll()
+        handler(tracker)
+    }
+
+    private static func modifiers(_ raw: UInt) -> ShortcutModifiers {
+        ShortcutModifiers(rawValue: Int(raw)).intersection(.all)
     }
 
     // MARK: Event tap
 
     private func startEventTap() -> Bool {
-        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
-            | CGEventMask(1 << CGEventType.keyUp.rawValue)
-            | CGEventMask(1 << CGEventType.flagsChanged.rawValue)
+        let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .otherMouseDown, .otherMouseUp, .otherMouseDragged]
+        let mask = types.reduce(CGEventMask(0)) { $0 | CGEventMask(1) << CGEventMask($1.rawValue) }
         // An active tap (not .listenOnly) is what allows returning nil to consume the event.
         guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                           eventsOfInterest: mask, callback: hotkeyTapCallback,
@@ -95,75 +102,107 @@ final class HotkeyMonitor {
 
     fileprivate func handleTap(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         let pass = Unmanaged.passUnretained(event)
+        let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
+        let button = Int(event.getIntegerValueField(.mouseEventButtonNumber))
+        let flags = Self.modifiers(UInt(event.flags.rawValue))
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            // The system disables a tap whose callback was slow or interrupted; without this the hotkey dies.
+            // The system disables a tap whose callback was slow or interrupted; without this the shortcut dies.
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            modifierDown.removeAll() // events were missed while it was off
+            // Events were missed while it was off: let go of everything so no hold can stay stuck.
+            releaseEverything()
             return pass
-        case .keyDown, .keyUp, .flagsChanged:
-            break
         default:
-            return pass
+            break
         }
-        let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
-        let flags = NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue)).intersection(.deviceIndependentFlagsMask)
-        let isDown: Bool
+        if let capture { return captureEvent(type, keyCode: keyCode, button: button, flags: flags, event: event, into: capture) }
         switch type {
         case .flagsChanged:
-            isDown = HotkeyMonitor.isModifierDown(keyCode: keyCode, flags: flags, previouslyDown: modifierDown[keyCode] ?? false)
-            modifierDown[keyCode] = isDown
-            // Forget keys whose flag is gone, so a missed event cannot leave a stale "down" behind.
-            modifierDown = modifierDown.filter { !$0.value || flags.contains(HotkeyMonitor.modifierFlag(for: $0.key) ?? []) }
+            update(.flagsChanged(keyCode, flags: flags))
+            return pass
         case .keyDown:
-            guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return pass }
-            isDown = true
+            // A repeat of a consumed key stays consumed; any other repeat changes nothing.
+            if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return swallowedKeys.contains(keyCode) ? nil : pass }
+            keyDown(keyCode, flags: flags)
+            if isSwallowed(key: keyCode) { swallowedKeys.insert(keyCode); return nil }
+            return pass
+        case .keyUp:
+            update(.keyUp(keyCode, flags: flags))
+            return swallowedKeys.remove(keyCode) == nil ? pass : nil
+        case .otherMouseDown:
+            update(.buttonDown(button, flags: flags))
+            if isSwallowed(button: button) { swallowedButtons.insert(button); return nil }
+            return pass
+        case .otherMouseUp:
+            update(.buttonUp(button, flags: flags))
+            return swallowedButtons.remove(button) == nil ? pass : nil
+        case .otherMouseDragged:
+            return swallowedButtons.contains(button) ? nil : pass
         default:
-            isDown = false
+            return pass
         }
-        report(isDown: isDown, keyCode: keyCode, modifiers: flags)
-        // Swallow ordinary keys only: a consumed flagsChanged would corrupt the system's modifier state.
-        if type != .flagsChanged, isSwallowed(keyCode: keyCode, modifiers: flags) { return nil }
-        return pass
+    }
+
+    /// While recording, every event goes to the recorder and none reaches the system or any app.
+    private func captureEvent(_ type: CGEventType, keyCode: Int, button: Int, flags: ShortcutModifiers, event: CGEvent,
+                              into capture: (ShortcutTracker.Input) -> Void) -> Unmanaged<CGEvent>? {
+        switch type {
+        case .flagsChanged: capture(.flagsChanged(keyCode, flags: flags))
+        case .keyDown: if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { capture(.keyDown(keyCode, flags: flags)) }
+        case .keyUp: capture(.keyUp(keyCode, flags: flags))
+        case .otherMouseDown: capture(.buttonDown(button, flags: flags))
+        case .otherMouseUp: capture(.buttonUp(button, flags: flags))
+        default: break
+        }
+        return nil
     }
 
     // MARK: NSEvent fallback
 
     private func startMonitors() {
-        let down: (NSEvent) -> Void = { [weak self] event in self?.handle(event: event, isDown: true) }
-        let up: (NSEvent) -> Void = { [weak self] event in self?.handle(event: event, isDown: false) }
-        let flags: (NSEvent) -> Void = { [weak self] event in self?.handleFlags(event) }
-        let masks: [(NSEvent.EventTypeMask, (NSEvent) -> Void)] = [(.keyDown, down), (.keyUp, up), (.flagsChanged, flags)]
-        for (mask, body) in masks {
-            if let token = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: body) { monitors.append(token) }
-            if let token = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { body($0); return $0 }) { monitors.append(token) }
+        let masks: [NSEvent.EventTypeMask] = [.keyDown, .keyUp, .flagsChanged, .otherMouseDown, .otherMouseUp]
+        for mask in masks {
+            if let token = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] in self?.handle($0) }) { monitors.append(token) }
+            if let token = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] in self?.handle($0); return $0 }) { monitors.append(token) }
         }
     }
 
-    private func handle(event: NSEvent, isDown: Bool) {
-        guard !event.isARepeat else { return }
-        report(isDown: isDown, keyCode: Int(event.keyCode), modifiers: event.modifierFlags)
-    }
-
-    private func handleFlags(_ event: NSEvent) {
-        let keyCode = Int(event.keyCode)
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let isDown = HotkeyMonitor.isModifierDown(keyCode: keyCode, flags: flags, previouslyDown: modifierDown[keyCode] ?? false)
-        modifierDown[keyCode] = isDown
-        report(isDown: isDown, keyCode: keyCode, modifiers: flags)
+    private func handle(_ event: NSEvent) {
+        // Without a tap nothing can be consumed, but a recording must still not trigger the shortcuts.
+        guard !isCapturing else { return }
+        let flags = Self.modifiers(event.modifierFlags.rawValue)
+        switch event.type {
+        case .keyDown:
+            guard !event.isARepeat else { return }
+            keyDown(Int(event.keyCode), flags: flags)
+        case .keyUp: update(.keyUp(Int(event.keyCode), flags: flags))
+        case .flagsChanged: update(.flagsChanged(Int(event.keyCode), flags: flags))
+        case .otherMouseDown: update(.buttonDown(event.buttonNumber, flags: flags))
+        case .otherMouseUp: update(.buttonUp(event.buttonNumber, flags: flags))
+        default: break
+        }
     }
 
     // MARK: Reporting
 
-    private func report(isDown: Bool, keyCode: Int, modifiers: NSEvent.ModifierFlags) {
-        handler(isDown, keyCode, modifiers.intersection(.deviceIndependentFlagsMask))
+    private func keyDown(_ keyCode: Int, flags: ShortcutModifiers) {
+        update(.keyDown(keyCode, flags: flags))
         // Esc cancels whatever is running; it is never swallowed and needs no Murmur key held.
-        if isDown, keyCode == Self.escapeKeyCode { onEscape?() }
+        if keyCode == Self.escapeKeyCode { onEscape?() }
     }
 
-    private func isSwallowed(keyCode: Int, modifiers: NSEvent.ModifierFlags) -> Bool {
-        let actual = modifiers.intersection(Self.matchMask)
-        return swallowing.contains { $0.keyCode == keyCode && $0.modifiers.intersection(Self.matchMask) == actual }
+    private func update(_ input: ShortcutTracker.Input) {
+        tracker.apply(input)
+        handler(tracker)
+    }
+
+    /// The press that completes a shortcut is consumed; earlier presses of a chord already reached the app.
+    private func isSwallowed(key keyCode: Int) -> Bool {
+        keyCode != Self.escapeKeyCode && swallowing.contains { $0.plainKeys.contains(keyCode) && tracker.matches($0) }
+    }
+
+    private func isSwallowed(button: Int) -> Bool {
+        swallowing.contains { $0.buttons.contains(button) && tracker.matches($0) }
     }
 }
 

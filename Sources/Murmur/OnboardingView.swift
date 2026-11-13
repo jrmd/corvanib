@@ -33,6 +33,7 @@ struct OnboardingView: View {
     @State private var accessibilityRequested = false
     @State private var inputRequested = false
     @State private var capturing = false
+    @State private var held: Shortcut?
     @State private var downloadStart: Date?
 
     init(controller: AppController, onFinish: @escaping () -> Void) {
@@ -183,7 +184,7 @@ struct OnboardingView: View {
                 }
             }
         case .shortcut:
-            PrimaryButton(title: "Continue") { controller.saveHotkey(); next() }
+            PrimaryButton(title: "Continue") { next() }
         case .models:
             switch modelsPhase {
             case .ready: PrimaryButton(title: "Continue") { next() }
@@ -374,12 +375,12 @@ struct OnboardingView: View {
                 shortcutKeycaps
                 VStack(spacing: 6) {
                     Button(capturing ? "Press a key…" : "Record…") { capturing.toggle() }.buttonStyle(GlassCapsuleStyle(small: true))
-                    Button("Reset") { capturing = false; controller.hotkeyCode = AppController.defaultHotkeyCode; controller.hotkeyModifiers = AppController.defaultHotkeyModifiers }
+                    Button("Reset") { capturing = false; controller.hotkey = AppController.defaultHotkey }
                         .buttonStyle(GlassCapsuleStyle(small: true))
                 }
             }
             .padding(.horizontal, 18).padding(.vertical, 14).obCard()
-            .background(KeyRecorder(capturing: $capturing, keyCode: $controller.hotkeyCode, modifiers: $controller.hotkeyModifiers))
+            .background(KeyRecorder(controller: controller, capturing: $capturing, shortcut: $controller.hotkey, onProgress: { held = $0 }))
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "sparkles").font(.system(size: 11)).foregroundStyle(OB.tertiary).padding(.top, 2).accessibilityHidden(true)
                 Text("fn (\(Text(Image(systemName: "globe")))) is the default because it rarely clashes with other apps. If it opens the emoji picker or starts system dictation, set System Settings › Keyboard › “Press \(Text(Image(systemName: "globe"))) to” to “Do Nothing”.")
@@ -389,7 +390,8 @@ struct OnboardingView: View {
     }
 
     private var shortcutKeycaps: some View {
-        let parts = ShortcutLabel.parts(code: controller.hotkeyCode, modifiers: controller.hotkeyModifiers)
+        // While recording, show what is held so far so a chord visibly builds up.
+        let parts = ShortcutLabel.parts(for: capturing ? held ?? controller.hotkey : controller.hotkey)
         return HStack(spacing: 6) {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in Keycap(label: part.label, symbol: part.symbol, active: true) }
         }
@@ -511,7 +513,7 @@ struct OnboardingView: View {
             guard let r = controller.lastResult, !listening, !working else { return nil }
             return DictationResultView(final: r.final, raw: r.raw, seconds: controller.cleanupDuration)
         }()
-        let shortcut = ShortcutLabel.parts(code: controller.hotkeyCode, modifiers: controller.hotkeyModifiers).map(\.label).joined(separator: " ")
+        let shortcut = ShortcutLabel.name(of: controller.hotkey, separator: " ")
         let instruction = controller.mode == .toggle
             ? Text("Give it a go. Press \(Text(shortcut).bold()) to start, say something, then press it again.")
             : Text("Give it a go. Hold \(Text(shortcut).bold()), say something, then let go.")
@@ -722,30 +724,37 @@ private struct DictationResultView {
 enum ShortcutLabel {
     struct Part { let label: String; let symbol: String? }
 
-    /// Modifier keys that can be a shortcut on their own, left and right. Caps lock is deliberately absent.
-    private static let modifierKeys: [Int: String] = [55: "⌘", 54: "⌘", 58: "⌥", 61: "⌥", 59: "⌃", 62: "⌃", 56: "⇧", 60: "⇧"]
-
-    /// True for fn and for the modifier keys, which are recorded on their own rather than as a combination.
-    static func isModifierKey(_ code: Int) -> Bool { code == 63 || modifierKeys[code] != nil }
-
-    /// The paste shortcut needs a real key plus ⌘, ⌥ or ⌃, so a stray keypress can never paste over your work.
-    static func isValidPasteShortcut(code: Int, modifiers: Int) -> Bool {
-        if code == 63 { return true }
-        guard !isModifierKey(code) else { return false }
-        return !NSEvent.ModifierFlags(rawValue: UInt(modifiers)).intersection([.command, .option, .control]).isEmpty
+    /// The paste shortcut needs a real key or button plus ⌘, ⌥ or ⌃, so a stray keypress can never paste over your work.
+    static func isValidPasteShortcut(_ shortcut: Shortcut) -> Bool {
+        if shortcut == .fn { return true }
+        return !shortcut.isModifierOnly && !shortcut.requiredModifiers.isDisjoint(with: [.command, .option, .control])
     }
 
-    static func parts(code: Int, modifiers: Int) -> [Part] {
-        if code == 63 { return [Part(label: "fn", symbol: "globe")] }
-        if let symbol = modifierKeys[code] { return [Part(label: symbol, symbol: nil)] }
-        let flags = NSEvent.ModifierFlags(rawValue: UInt(modifiers))
+    /// One keycap per modifier, key and button, in the order macOS writes them.
+    static func parts(for shortcut: Shortcut) -> [Part] {
+        // A lone modifier on one side says which side, since that is a choice the user can make.
+        if let lone = shortcut.loneModifier, lone.side != .either {
+            let symbol = parts(for: Shortcut(modifiers: lone.modifier))[0].label
+            return [Part(label: lone.side == .left ? String(localized: "Left \(symbol)", comment: "Keycap for the left-hand modifier key; the placeholder is the key's symbol, such as ⌘.")
+                                                   : String(localized: "Right \(symbol)", comment: "Keycap for the right-hand modifier key; the placeholder is the key's symbol, such as ⌘."), symbol: nil)]
+        }
         var parts: [Part] = []
-        if flags.contains(.control) { parts.append(Part(label: "⌃", symbol: nil)) }
-        if flags.contains(.option) { parts.append(Part(label: "⌥", symbol: nil)) }
-        if flags.contains(.shift) { parts.append(Part(label: "⇧", symbol: nil)) }
-        if flags.contains(.command) { parts.append(Part(label: "⌘", symbol: nil)) }
-        parts.append(Part(label: keyName(code), symbol: nil))
+        let modifiers = shortcut.requiredModifiers
+        if modifiers.contains(.function) { parts.append(Part(label: "fn", symbol: "globe")) }
+        for (flag, label) in [(ShortcutModifiers.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")] where modifiers.contains(flag) {
+            parts.append(Part(label: label, symbol: nil))
+        }
+        parts += shortcut.plainKeys.map { Part(label: keyName($0), symbol: nil) }
+        parts += shortcut.buttons.map { Part(label: buttonName($0), symbol: "computermouse") }
         return parts
+    }
+
+    static func name(of shortcut: Shortcut, separator: String = "") -> String { parts(for: shortcut).map(\.label).joined(separator: separator) }
+
+    /// macOS numbers buttons from 0 (left), so 2 is the middle button and 3 the first side button, "button 4".
+    private static func buttonName(_ button: Int) -> String {
+        button == 2 ? String(localized: "Middle Click", comment: "Name of the middle mouse button shown on a shortcut keycap.")
+            : String(localized: "Mouse Button \(button + 1)", comment: "Name of an extra mouse button shown on a shortcut keycap; the number is the button's position, 4 for the first side button.")
     }
 
     private static func keyName(_ code: Int) -> String {
@@ -761,81 +770,118 @@ enum ShortcutLabel {
     }
 }
 
+/// Records a shortcut from whatever is pressed next: keys, modifiers and the extra mouse buttons.
+///
+/// The shortcut is everything pressed during the recording, taken once all of it has been released, so ⌘V, ⌥⌘ or
+/// fn plus a middle click are all one gesture. Esc cancels. A local monitor sees the events anywhere in the app's
+/// windows and consumes them, so the middle click is not also delivered to whatever is under the pointer.
+///
+/// With the event tap running, the tap itself feeds the recorder and consumes everything, which is the only way to
+/// keep fn from opening the emoji picker. Without it the recorder falls back to a local monitor.
 struct KeyRecorder: NSViewRepresentable {
+    let controller: AppController
     @Binding var capturing: Bool
-    @Binding var keyCode: Int
-    @Binding var modifiers: Int
+    @Binding var shortcut: Shortcut
     /// Rejects a capture without changing the shortcut, so the user can try again.
-    var validate: ((Int, Int) -> Bool)?
+    var validate: ((Shortcut) -> Bool)?
     var onRejected: (() -> Void)?
+    /// What is held so far, for a live preview; nil once nothing is held.
+    var onProgress: ((Shortcut?) -> Void)?
 
     func makeNSView(context: Context) -> RecorderView {
         let view = RecorderView()
-        view.onCapture = { code, flags in keyCode = code; modifiers = flags; capturing = false }
+        view.controller = controller
+        view.onCapture = { shortcut = $0; capturing = false }
         view.onCancel = { capturing = false }
         return view
     }
     func updateNSView(_ view: RecorderView, context: Context) {
-        view.capturing = capturing
         view.validate = validate
         view.onRejected = onRejected
-        if capturing { DispatchQueue.main.async { view.window?.makeFirstResponder(view) } }
+        view.onProgress = onProgress
+        view.capturing = capturing
     }
 
     final class RecorderView: NSView {
-        var capturing = false { didSet { if capturing != oldValue { pendingModifier = nil } } }
-        var validate: ((Int, Int) -> Bool)?
+        weak var controller: AppController?
+        var validate: ((Shortcut) -> Bool)?
         var onRejected: (() -> Void)?
-        var onCapture: ((Int, Int) -> Void)?
+        var onProgress: ((Shortcut?) -> Void)?
+        var onCapture: ((Shortcut) -> Void)?
         var onCancel: (() -> Void)?
-        /// A modifier held on its own, kept until the key is released so ⌘V still records as a combination.
-        private var pendingModifier: (keyCode: UInt16, flags: NSEvent.ModifierFlags)?
-        override var acceptsFirstResponder: Bool { true }
+        var capturing = false { didSet { if capturing != oldValue { capturing ? start() : stop() } } }
 
-        override func keyDown(with event: NSEvent) {
-            guard capturing else { return }
+        private var monitor: Any?
+        private var resignObserver: NSObjectProtocol?
+        private var tracker = ShortcutTracker()
+        private var pressedKeys: Set<Int> = []
+        private var pressedButtons: Set<Int> = []
+
+        deinit { stop() }
+
+        private func start() {
+            tracker.reset()
+            pressedKeys = []
+            pressedButtons = []
+            let tapped = controller?.beginShortcutCapture { [weak self] in self?.handle($0) } ?? false
+            if !tapped {
+                let types: NSEvent.EventTypeMask = [.keyDown, .keyUp, .flagsChanged, .otherMouseDown, .otherMouseUp]
+                monitor = NSEvent.addLocalMonitorForEvents(matching: types) { [weak self] in self?.handle($0) ?? $0 }
+            }
+            // A key let go in another app would never reach us, so leaving the window ends the recording.
+            resignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] note in
+                guard let self, note.object as? NSWindow === self.window else { return }
+                self.onCancel?()
+            }
+        }
+
+        private func stop() {
+            controller?.endShortcutCapture()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+            monitor = nil
+            resignObserver = nil
+            onProgress?(nil)
+        }
+
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            let flags = ShortcutModifiers(rawValue: Int(event.modifierFlags.rawValue)).intersection(.all)
+            switch event.type {
+            case .keyDown:
+                // Esc cancels even as a repeat; any other repeat changes nothing.
+                guard !event.isARepeat || event.keyCode == 53 else { return nil }
+                handle(.keyDown(Int(event.keyCode), flags: flags))
+            case .keyUp: handle(.keyUp(Int(event.keyCode), flags: flags))
+            case .flagsChanged: handle(.flagsChanged(Int(event.keyCode), flags: flags))
+            case .otherMouseDown: handle(.buttonDown(event.buttonNumber, flags: flags))
+            case .otherMouseUp: handle(.buttonUp(event.buttonNumber, flags: flags))
+            default: return event
+            }
+            return nil
+        }
+
+        private func handle(_ input: ShortcutTracker.Input) {
             // Esc leaves the shortcut as it was.
-            if event.keyCode == 53 { onCancel?(); return }
-            pendingModifier = nil
-            report(event.keyCode, event.modifierFlags)
-        }
-
-        /// Modifier keys arrive here rather than in `keyDown`; the flag for the key tells a press from a release.
-        override func flagsChanged(with event: NSEvent) {
-            guard capturing, let flag = Self.flag(for: event.keyCode) else { return }
-            if event.modifierFlags.contains(flag) {
-                // fn is a shortcut on its own; the other modifiers wait for the release, so a following key wins.
-                if event.keyCode == 63 { report(event.keyCode, event.modifierFlags) }
-                else { pendingModifier = (event.keyCode, event.modifierFlags) }
-            } else if let pending = pendingModifier, pending.keyCode == event.keyCode {
-                pendingModifier = nil
-                report(pending.keyCode, pending.flags)
+            if case let .keyDown(code, _) = input, code == 53 { onCancel?(); return }
+            tracker.apply(input)
+            pressedKeys.formUnion(tracker.heldKeys)
+            pressedButtons.formUnion(tracker.heldButtons)
+            let recorded = Shortcut.recorded(keys: pressedKeys, buttons: pressedButtons)
+            if tracker.heldKeys.isEmpty, tracker.heldButtons.isEmpty {
+                finish(recorded)
+            } else {
+                onProgress?(recorded)
             }
         }
 
-        private func report(_ code: UInt16, _ flags: NSEvent.ModifierFlags) {
-            let keyCode = Int(code), modifiers = Self.modifiers(flags, keyCode: keyCode)
-            guard validate?(keyCode, modifiers) ?? true else { onRejected?(); return }
-            onCapture?(keyCode, modifiers)
-        }
-
-        /// The modifier flag a key code stands for; caps lock is absent so it can never become a shortcut.
-        private static func flag(for keyCode: UInt16) -> NSEvent.ModifierFlags? {
-            switch keyCode {
-            case 55, 54: .command
-            case 58, 61: .option
-            case 59, 62: .control
-            case 56, 60: .shift
-            case 63: .function
-            default: nil
-            }
-        }
-
-        /// A modifier key is its own shortcut, stored as the flag it stands for; anything else keeps the held
-        /// modifiers without fn, which only counts as a shortcut key.
-        private static func modifiers(_ flags: NSEvent.ModifierFlags, keyCode: Int) -> Int {
-            if let flag = flag(for: UInt16(keyCode)) { return Int(flag.rawValue) }
-            return Int(flags.intersection(.deviceIndependentFlagsMask).subtracting(.function).rawValue)
+        /// Everything has been released: take what was pressed, or keep listening if it cannot be a shortcut.
+        private func finish(_ recorded: Shortcut?) {
+            pressedKeys = []
+            pressedButtons = []
+            onProgress?(nil)
+            guard let recorded else { return }
+            guard validate?(recorded) ?? true else { onRejected?(); return }
+            onCapture?(recorded)
         }
     }
 }

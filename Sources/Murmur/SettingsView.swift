@@ -91,12 +91,22 @@ private struct GeneralSettings: View {
             Section {
                 LabeledContent("Dictation shortcut") {
                     HStack(spacing: 8) {
-                        ShortcutField(capturing: $capturing, keyCode: $controller.hotkeyCode, modifiers: $controller.hotkeyModifiers)
+                        ShortcutField(controller: controller, capturing: $capturing, shortcut: $controller.hotkey)
                         ResetShortcutButton(title: "Reset to fn") {
                             capturing = false
-                            controller.hotkeyCode = AppController.defaultHotkeyCode
-                            controller.hotkeyModifiers = AppController.defaultHotkeyModifiers
+                            controller.hotkey = AppController.defaultHotkey
                         }
+                    }
+                }
+                if let lone = controller.hotkey.loneModifier {
+                    LabeledContent {
+                        Picker("Key", selection: Binding(get: { lone.side }, set: { controller.hotkey = controller.hotkey.with(side: $0) })) {
+                            Text("Either").tag(ModifierSide.either)
+                            Text("Left").tag(ModifierSide.left)
+                            Text("Right").tag(ModifierSide.right)
+                        }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                    } label: {
+                        SettingLabel(title: "Which key", subtitle: "Listen to the left key, the right key, or either one.")
                     }
                 }
                 LabeledContent {
@@ -109,13 +119,12 @@ private struct GeneralSettings: View {
                 }
                 LabeledContent {
                     HStack(spacing: 8) {
-                        ShortcutField(capturing: $capturingPaste, keyCode: $controller.pasteLastKeyCode, modifiers: $controller.pasteLastModifiers,
+                        ShortcutField(controller: controller, capturing: $capturingPaste, shortcut: $controller.pasteLast,
                                       validate: ShortcutLabel.isValidPasteShortcut,
                                       onRejected: { pasteHint = "Hold ⌘, ⌥ or ⌃ with another key." })
                         ResetShortcutButton(title: "Reset to ⌥⇧V") {
                             capturingPaste = false
-                            controller.pasteLastKeyCode = Int(PasteKeyCode.current())
-                            controller.pasteLastModifiers = Int(NSEvent.ModifierFlags.option.union(.shift).rawValue)
+                            controller.pasteLast = AppController.defaultPasteLast(keyCode: Int(PasteKeyCode.current()))
                         }
                     }
                 } label: {
@@ -152,31 +161,30 @@ private struct GeneralSettings: View {
         .formStyle(.grouped)
         .frame(height: 640)
         .onAppear { launchAtLogin = controller.launchAtLogin; controller.refreshPermissions() }
-        .onChange(of: controller.hotkeyCode) { _, _ in controller.saveHotkey() }
-        .onChange(of: controller.hotkeyModifiers) { _, _ in controller.saveHotkey() }
-        .onChange(of: controller.mode) { _, _ in controller.saveHotkey() }
         .onChange(of: capturingPaste) { _, on in if on { pasteHint = nil } }
-        .onChange(of: controller.pasteLastKeyCode) { _, _ in pasteHint = nil }
+        .onChange(of: controller.pasteLast) { _, _ in pasteHint = nil }
     }
 
-    private var shortcutName: String { ShortcutLabel.parts(code: controller.hotkeyCode, modifiers: controller.hotkeyModifiers).map(\.label).joined() }
+    private var shortcutName: String { ShortcutLabel.name(of: controller.hotkey) }
 }
 
 /// Keycaps that turn into a recorder on click; Esc cancels without changing the shortcut.
 private struct ShortcutField: View {
+    let controller: AppController
     @Binding var capturing: Bool
-    @Binding var keyCode: Int
-    @Binding var modifiers: Int
+    @Binding var shortcut: Shortcut
     /// Rejects a capture without changing the shortcut, so the user can try again.
-    var validate: ((Int, Int) -> Bool)?
+    var validate: ((Shortcut) -> Bool)?
     var onRejected: (() -> Void)?
+    /// What is held while recording, so the keycaps build up as the chord does.
+    @State private var held: Shortcut?
 
     var body: some View {
         Button { capturing.toggle() } label: {
             HStack(spacing: 8) {
-                if capturing { Text("Press a key…").foregroundStyle(Color.murmurCoral) }
+                if capturing, held == nil { Text("Press a key…").foregroundStyle(Color.murmurCoral) }
                 else {
-                    ForEach(Array(ShortcutLabel.parts(code: keyCode, modifiers: modifiers).enumerated()), id: \.offset) { _, part in
+                    ForEach(Array(ShortcutLabel.parts(for: capturing ? held ?? shortcut : shortcut).enumerated()), id: \.offset) { _, part in
                         HStack(spacing: 4) {
                             Text(part.label).font(.system(size: 12, weight: .semibold))
                             if let symbol = part.symbol { Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(.secondary).accessibilityHidden(true) }
@@ -184,7 +192,7 @@ private struct ShortcutField: View {
                         .padding(.horizontal, 7).frame(height: 22)
                         .background(.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
-                    Text("Click to record").font(.system(size: 12)).foregroundStyle(.tertiary)
+                    if !capturing { Text("Click to record").font(.system(size: 12)).foregroundStyle(.tertiary) }
                 }
             }
             .padding(.horizontal, 6).frame(height: 28)
@@ -193,9 +201,9 @@ private struct ShortcutField: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(capturing ? "Recording shortcut, press a key" : "Record shortcut")
-        .accessibilityValue(ShortcutLabel.parts(code: keyCode, modifiers: modifiers).map(\.label).joined())
+        .accessibilityValue(ShortcutLabel.name(of: shortcut))
         .help(capturing ? "Press the key or combination you want. Esc cancels." : "Click, then press the key or combination you want.")
-        .background(KeyRecorder(capturing: $capturing, keyCode: $keyCode, modifiers: $modifiers, validate: validate, onRejected: onRejected))
+        .background(KeyRecorder(controller: controller, capturing: $capturing, shortcut: $shortcut, validate: validate, onRejected: onRejected, onProgress: { held = $0 }))
     }
 }
 
