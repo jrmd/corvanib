@@ -61,20 +61,33 @@ private final class Capture: @unchecked Sendable {
     private var observer: NSObjectProtocol?
     private var stopped = false
     private var limitSent = false
+    private var restarts = 0
+    /// Serializes starting, restarting and stopping the engine, which a route change would otherwise race with.
+    private let control = DispatchQueue(label: "murmur.capture.control")
+    private static let maxRestarts = 8
+    private static let restartAttempts = 5
+    private static let restartDelay: TimeInterval = 0.2
     private let levels: Broadcast<Float>
     private let onLimit: @Sendable () -> Void
     init(levels: Broadcast<Float>, onLimit: @escaping @Sendable () -> Void) { self.levels = levels; self.onLimit = onLimit }
+    /// Starts the engine and keeps it running across route changes. Bluetooth headsets switch from their output
+    /// profile to the hands-free one the moment the microphone opens, which changes the format and stops the engine;
+    /// that is expected, so the capture restarts itself on the new format instead of failing.
     func start() throws {
+        try control.sync {
+            observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+                self?.control.async { self?.restart() }
+            }
+            do { try installTapAndStart() } catch { removeObserver(); throw error }
+        }
+    }
+    /// Reads the input's current format, taps it and starts the engine. Must run on `control`.
+    private func installTapAndStart() throws {
         let input = engine.inputNode
         let source = input.outputFormat(forBus: 0)
         guard source.sampleRate > 0, source.channelCount > 0,
               let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false),
               let converter = AVAudioConverter(from: source, to: target) else { throw DictationError(.noMicrophone, "The microphone format is unavailable.") }
-        // AirPods connecting mid-recording stop the engine; remember it so stop() can say why the audio ended.
-        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
-            guard let self, !self.engine.isRunning else { return }
-            self.lock.lock(); if self.failure == nil { self.failure = DictationError(.microphoneChanged, "The microphone changed during recording.") }; self.lock.unlock()
-        }
         input.installTap(onBus: 0, bufferSize: 4096, format: source) { [weak self] buffer, _ in
             guard let self else { return }
             let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * 16000 / source.sampleRate)) + 32
@@ -97,12 +110,31 @@ private final class Capture: @unchecked Sendable {
             if reachedLimit { self.onLimit() }
             self.levels.send(min(1, rms * 5))
         }
-        do { engine.prepare(); try engine.start() } catch { input.removeTap(onBus: 0); removeObserver(); throw DictationError(.other, error.localizedDescription) }
+        do { engine.prepare(); try engine.start() } catch { input.removeTap(onBus: 0); throw DictationError(.other, error.localizedDescription) }
+    }
+    /// The route changed: rebuild the tap for the new format and carry on, keeping what was already recorded.
+    /// The device can take a moment to settle (its format may read as 0 Hz meanwhile), so a failed attempt is retried.
+    private func restart() {
+        guard !isFinished else { return }
+        lock.lock(); restarts += 1; let tooMany = restarts > Self.maxRestarts; lock.unlock()
+        guard !tooMany else { fail(); return }
+        if engine.isRunning { engine.stop() }
+        engine.inputNode.removeTap(onBus: 0)
+        for attempt in 0..<Self.restartAttempts {
+            if attempt > 0 { Thread.sleep(forTimeInterval: Self.restartDelay) }
+            guard !isFinished else { return }
+            if (try? installTapAndStart()) != nil { return }
+        }
+        fail()
+    }
+    private var isFinished: Bool { lock.lock(); defer { lock.unlock() }; return stopped || failure != nil }
+    private func fail() {
+        lock.lock(); if failure == nil { failure = DictationError(.microphoneChanged, "The microphone changed during recording.") }; lock.unlock()
     }
     func stop() throws -> [Float] {
         lock.lock(); let alreadyStopped = stopped; stopped = true; lock.unlock()
         removeObserver()
-        if !alreadyStopped { engine.stop(); engine.inputNode.removeTap(onBus: 0); levels.send(0) }
+        if !alreadyStopped { control.sync { engine.stop(); engine.inputNode.removeTap(onBus: 0) }; levels.send(0) }
         lock.lock(); defer { lock.unlock() }
         if let failure { throw failure }; return samples
     }
