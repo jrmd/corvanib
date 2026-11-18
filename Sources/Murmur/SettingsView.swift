@@ -82,6 +82,7 @@ private func openPane(_ pane: String) {
 private struct GeneralSettings: View {
     @ObservedObject var controller: AppController
     @State private var capturing = false
+    @State private var capturingAlternate = false
     @State private var capturingPaste = false
     @State private var pasteHint: LocalizedStringKey?
     @State private var launchAtLogin = false
@@ -89,7 +90,7 @@ private struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Dictation shortcut") {
+                LabeledContent {
                     HStack(spacing: 8) {
                         ShortcutField(controller: controller, capturing: $capturing, shortcut: $controller.hotkey)
                         ResetShortcutButton(title: "Reset to fn") {
@@ -97,18 +98,23 @@ private struct GeneralSettings: View {
                             controller.hotkey = AppController.defaultHotkey
                         }
                     }
+                } label: {
+                    SettingLabel(title: "Dictation shortcut", subtitle: "Starts and stops dictation.")
                 }
-                if let lone = controller.hotkey.loneModifier {
-                    LabeledContent {
-                        Picker("Key", selection: Binding(get: { lone.side }, set: { controller.hotkey = controller.hotkey.with(side: $0) })) {
-                            Text("Either").tag(ModifierSide.either)
-                            Text("Left").tag(ModifierSide.left)
-                            Text("Right").tag(ModifierSide.right)
-                        }.labelsHidden().pickerStyle(.segmented).fixedSize()
-                    } label: {
-                        SettingLabel(title: "Which key", subtitle: "Listen to the left key, the right key, or either one.")
+                ModifierSideRow(shortcut: $controller.hotkey)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        ShortcutField(controller: controller, capturing: $capturingAlternate, shortcut: $controller.alternateHotkey)
+                        ResetShortcutButton(title: "Clear alternative shortcut", symbol: "xmark") {
+                            capturingAlternate = false
+                            controller.alternateHotkey = Shortcut()
+                        }
+                        .disabled(controller.alternateHotkey.isEmpty)
                     }
+                } label: {
+                    SettingLabel(title: "Alternative shortcut", subtitle: "Optional. Does the same as the shortcut above.")
                 }
+                ModifierSideRow(shortcut: $controller.alternateHotkey)
                 LabeledContent {
                     Picker("Mode", selection: $controller.mode) {
                         Text("Hold to dictate").tag(DictationMode.hold)
@@ -168,6 +174,28 @@ private struct GeneralSettings: View {
     private var shortcutName: String { ShortcutLabel.name(of: controller.hotkey) }
 }
 
+/// Left, right or either, for a shortcut that is a single ⌘, ⌥, ⌃ or ⇧ key. Sits under its shortcut and takes no
+/// space for any other kind.
+private struct ModifierSideRow: View {
+    @Binding var shortcut: Shortcut
+
+    var body: some View {
+        if let lone = shortcut.loneModifier {
+            LabeledContent {
+                Picker("Key", selection: Binding(get: { lone.side }, set: { shortcut = shortcut.with(side: $0) })) {
+                    Text("Either").tag(ModifierSide.either)
+                    Text("Left").tag(ModifierSide.left)
+                    Text("Right").tag(ModifierSide.right)
+                }.labelsHidden().pickerStyle(.segmented).fixedSize().controlSize(.small)
+            } label: {
+                Label("Which key", systemImage: "arrow.turn.down.right")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .padding(.leading, 12)
+            }
+        }
+    }
+}
+
 /// Keycaps that turn into a recorder on click; Esc cancels without changing the shortcut.
 private struct ShortcutField: View {
     let controller: AppController
@@ -209,11 +237,12 @@ private struct ShortcutField: View {
 
 private struct ResetShortcutButton: View {
     let title: LocalizedStringKey
+    var symbol = "arrow.counterclockwise"
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.counterclockwise").font(.system(size: 11, weight: .semibold))
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
         }
         .buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.small)
         .help(title)

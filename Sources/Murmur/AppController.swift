@@ -87,6 +87,10 @@ final class AppController: ObservableObject {
     @Published var hotkey = AppController.storedShortcut("dictationShortcut", legacyKeyCode: "hotkeyCode", legacyModifiers: "hotkeyModifiers", fallback: AppController.defaultHotkey) {
         didSet { hotkeyTrigger.reset(); save(hotkey, forKey: "dictationShortcut") }
     }
+    /// A second shortcut that does the same as `hotkey`. Empty until the user records one.
+    @Published var alternateHotkey = AppController.storedShortcut("alternateDictationShortcut", legacyKeyCode: "", legacyModifiers: "", fallback: Shortcut()) {
+        didSet { alternateTrigger.reset(); save(alternateHotkey, forKey: "alternateDictationShortcut") }
+    }
     @Published var mode = DictationMode(rawValue: UserDefaults.standard.string(forKey: "dictationMode") ?? "") ?? .hold {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "dictationMode") }
     }
@@ -100,9 +104,10 @@ final class AppController: ObservableObject {
     private var appearanceObservation: NSKeyValueObservation?
     private var hotkeyMonitor: HotkeyMonitor?
     private var hotkeyTrigger = ShortcutTrigger()
+    private var alternateTrigger = ShortcutTrigger()
     private var pasteTrigger = ShortcutTrigger()
-    /// True while the dictation shortcut is down.
-    private var heldHotkey: Bool { hotkeyTrigger.isActive }
+    /// True while either dictation shortcut is down.
+    private var heldHotkey: Bool { hotkeyTrigger.isActive || alternateTrigger.isActive }
     private var stateTask: Task<Void, Never>?
     private var levelTask: Task<Void, Never>?
     private var progressTask: Task<Void, Never>?
@@ -132,7 +137,7 @@ final class AppController: ObservableObject {
 
     private func save(_ shortcut: Shortcut, forKey key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: key)
-        hotkeyMonitor?.swallowing = [hotkey, pasteLast]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast]
     }
 
     /// New installs get Murmur Clean; anyone who already downloaded LFM3 and never chose keeps it.
@@ -196,7 +201,7 @@ final class AppController: ObservableObject {
             UserDefaults.standard.set(3, forKey: "onboardingStep")
         }
         hotkeyMonitor = HotkeyMonitor { [weak self] tracker in self?.handleShortcuts(tracker) }
-        hotkeyMonitor?.swallowing = [hotkey, pasteLast]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast]
         hotkeyMonitor?.onEscape = { [weak self] in
             Task { @MainActor in self?.cancelDictation() }
         }
@@ -342,7 +347,15 @@ final class AppController: ObservableObject {
             // Pasting posts keystrokes; keep that out of the event tap's callback, which the system times out when slow.
             Task { @MainActor in self.pasteLastDictation() }
         }
-        guard let edge = hotkeyTrigger.update(hotkey, with: tracker) else { return }
+        // Both shortcuts drive one dictation: it starts on the first press and, in hold mode, ends once both are up.
+        let wasHeld = heldHotkey
+        let primary = hotkeyTrigger.update(hotkey, with: tracker)
+        let alternate = alternateTrigger.update(alternateHotkey, with: tracker)
+        let edge: ShortcutTrigger.Edge?
+        if primary == .pressed || alternate == .pressed { edge = wasHeld ? nil : .pressed }
+        else if primary == .released || alternate == .released { edge = heldHotkey ? nil : .released }
+        else { edge = nil }
+        guard let edge else { return }
         switch (mode, edge) {
         case (.toggle, .pressed):
             enqueueFlow { await self.toggleRecording() }

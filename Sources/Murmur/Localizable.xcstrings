@@ -1506,6 +1506,10 @@
         }
       }
     },
+    "A second shortcut that works exactly like the first.": {
+      "comment": "Subtitle under the alternative shortcut setting; the first shortcut is the dictation shortcut above it.",
+      "extractionState": "extracted_with_value"
+    },
     "A soft tick when Murmur starts and stops listening.": {
       "comment": "Subtitle of the play-sounds toggle.",
       "extractionState": "extracted_with_value",
@@ -4055,6 +4059,10 @@
           }
         }
       }
+    },
+    "Alternative shortcut": {
+      "comment": "Label of the optional second dictation shortcut recorder in Settings.",
+      "extractionState": "extracted_with_value"
     },
     "Back": {
       "comment": "Setup footer: go to the previous step.",
@@ -6755,6 +6763,10 @@
           }
         }
       }
+    },
+    "Clear alternative shortcut": {
+      "comment": "Tooltip of the button that removes the alternative dictation shortcut.",
+      "extractionState": "extracted_with_value"
     },
     "Click %@ below.": {
       "comment": "Setup instruction. The placeholder is the name of a button on the same screen.",
