@@ -751,6 +751,11 @@
         }
       }
     },
+    "%lld": {
+      "comment": "A bare number, such as a count. Nothing to translate.",
+      "extractionState": "extracted_with_value",
+      "shouldTranslate": false
+    },
     "%lld words": {
       "comment": "Dictionary footer: how many words the dictionary holds.",
       "extractionState": "extracted_with_value",
@@ -6764,6 +6769,10 @@
         }
       }
     },
+    "Clear History": {
+      "comment": "Button that forgets all remembered dictations, in the menu and in Settings.",
+      "extractionState": "extracted_with_value"
+    },
     "Clear alternative shortcut": {
       "comment": "Tooltip of the button that removes the alternative dictation shortcut.",
       "extractionState": "extracted_with_value"
@@ -7818,6 +7827,10 @@
         }
       }
     },
+    "Copied": {
+      "comment": "Brief confirmation next to a dictation in the menu after it was copied to the clipboard.",
+      "extractionState": "extracted_with_value"
+    },
     "Copied to clipboard": {
       "comment": "Overlay label after a dictation was copied instead of pasted.",
       "extractionState": "extracted_with_value",
@@ -7967,6 +7980,14 @@
           }
         }
       }
+    },
+    "Copies this dictation to the clipboard": {
+      "comment": "Accessibility hint for a recent dictation in the menu.",
+      "extractionState": "extracted_with_value"
+    },
+    "Copy to clipboard": {
+      "comment": "Tooltip on a recent dictation in the menu.",
+      "extractionState": "extracted_with_value"
     },
     "Copy to clipboard only": {
       "comment": "Output option: only put the text on the clipboard.",
@@ -9475,6 +9496,10 @@
           }
         }
       }
+    },
+    "Dictation history": {
+      "comment": "Title of the setting that chooses how many recent dictations Murmur remembers.",
+      "extractionState": "extracted_with_value"
     },
     "Dictation shortcut": {
       "comment": "Label of the dictation shortcut recorder.",
@@ -11275,6 +11300,10 @@
           }
         }
       }
+    },
+    "Export local app events and crash summaries to help diagnose a problem. You choose whether to share the file.": {
+      "comment": "Subtitle under the diagnostic log setting in About. Reassures the user the log holds no audio, text or personal details and is only shared if they send it.",
+      "extractionState": "extracted_with_value"
     },
     "Export…": {
       "comment": "Menu item that exports the dictionary as CSV.",
@@ -13381,6 +13410,10 @@
         }
       }
     },
+    "History": {
+      "comment": "Section header in Settings.",
+      "extractionState": "extracted_with_value"
+    },
     "Hold": {
       "comment": "Menu header before the shortcut keycaps, as in “Hold fn to dictate”.",
       "extractionState": "extracted_with_value",
@@ -14730,10 +14763,6 @@
           }
         }
       }
-    },
-    "Export local app events and crash summaries to help diagnose a problem. You choose whether to share the file.": {
-      "comment": "Subtitle under the diagnostic log setting in About. Reassures the user the log holds no audio, text or personal details and is only shared if they send it.",
-      "extractionState": "extracted_with_value"
     },
     "Import or export": {
       "comment": "Tooltip on the dictionary menu.",
@@ -16089,6 +16118,30 @@
       "comment": "A model name. Never translate.",
       "extractionState": "extracted_with_value",
       "shouldTranslate": false
+    },
+    "Last %lld dictations": {
+      "comment": "Choice in the dictation history menu, e.g. 'Last 10 dictations'.",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Last %lld dictation"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Last %lld dictations"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Last checked": {
       "comment": "Label of the last update check date.",
@@ -23304,6 +23357,10 @@
         }
       }
     },
+    "Off": {
+      "comment": "Choice in the dictation history menu: remember nothing.",
+      "extractionState": "extracted_with_value"
+    },
     "On": {
       "comment": "Column header in the dictionary table: whether the entry is active.",
       "extractionState": "extracted_with_value",
@@ -29464,6 +29521,14 @@
         }
       }
     },
+    "Recent Dictations": {
+      "comment": "Menu row that expands to list the last few dictations, each one copyable.",
+      "extractionState": "extracted_with_value"
+    },
+    "Recent dictations to copy from the menu bar. Kept in memory only, and forgotten when Murmur quits.": {
+      "comment": "Subtitle under the dictation history setting. Nothing is written to disk.",
+      "extractionState": "extracted_with_value"
+    },
     "Record shortcut": {
       "comment": "Accessibility label of the shortcut recorder button.",
       "extractionState": "extracted_with_value",
@@ -30213,6 +30278,10 @@
           }
         }
       }
+    },
+    "Remember": {
+      "comment": "Accessibility label for the menu choosing how many dictations to keep.",
+      "extractionState": "extracted_with_value"
     },
     "Remove": {
       "comment": "Button that deletes a downloaded model.",
@@ -38164,6 +38233,10 @@
         }
       }
     },
+    "The file includes local app events and crash summaries for this build. Review it before sharing.": {
+      "comment": "Message in the save panel when exporting the diagnostic log.",
+      "extractionState": "extracted_with_value"
+    },
     "The microphone changed while Murmur was listening. Try again.": {
       "comment": "Error shown when the audio input route changed mid-recording.",
       "extractionState": "extracted_with_value",
@@ -38463,10 +38536,6 @@
           }
         }
       }
-    },
-    "The file includes local app events and crash summaries for this build. Review it before sharing.": {
-      "comment": "Message in the save panel when exporting the diagnostic log.",
-      "extractionState": "extracted_with_value"
     },
     "This is a large file. Smaller models respond faster, which matters for dictation.": {
       "comment": "Warning shown when the chosen GGUF file is very large.",

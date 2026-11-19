@@ -155,6 +155,10 @@
       "comment": "Download progress. The first placeholder is a percentage, the second a file size."
     },
     {
+      "key": "A second shortcut that works exactly like the first.",
+      "comment": "Subtitle under the alternative shortcut setting; the first shortcut is the dictation shortcut above it."
+    },
+    {
       "key": "A soft tick when Murmur starts and stops listening.",
       "comment": "Subtitle of the play-sounds toggle."
     },
@@ -221,6 +225,10 @@
     {
       "key": "Almost there",
       "comment": "Setup step title after skipping the model download."
+    },
+    {
+      "key": "Alternative shortcut",
+      "comment": "Label of the optional second dictation shortcut recorder in Settings."
     },
     {
       "key": "Back",
@@ -295,6 +303,14 @@
       "comment": "Practice area placeholder while the clean-up model runs."
     },
     {
+      "key": "Clear History",
+      "comment": "Button that forgets all remembered dictations, in the menu and in Settings."
+    },
+    {
+      "key": "Clear alternative shortcut",
+      "comment": "Tooltip of the button that removes the alternative dictation shortcut."
+    },
+    {
       "key": "Click %@ below.",
       "comment": "Setup instruction. The placeholder is the name of a button on the same screen."
     },
@@ -323,8 +339,20 @@
       "comment": "Setup footer: go to the next step."
     },
     {
+      "key": "Copied",
+      "comment": "Brief confirmation next to a dictation in the menu after it was copied to the clipboard."
+    },
+    {
       "key": "Copied to clipboard",
       "comment": "Overlay label after a dictation was copied instead of pasted."
+    },
+    {
+      "key": "Copies this dictation to the clipboard",
+      "comment": "Accessibility hint for a recent dictation in the menu."
+    },
+    {
+      "key": "Copy to clipboard",
+      "comment": "Tooltip on a recent dictation in the menu."
     },
     {
       "key": "Copy to clipboard only",
@@ -363,8 +391,20 @@
       "comment": "Button in the menu that reveals the technical detail of a failure."
     },
     {
+      "key": "Diagnostic log",
+      "comment": "Label of the button that exports a private log of what Murmur was doing, to send when the app crashes."
+    },
+    {
+      "key": "Diagnostics",
+      "comment": "Section header in About, above the button that exports the diagnostic log."
+    },
+    {
       "key": "Dictation failed",
       "comment": "Menu banner title when a dictation failed."
+    },
+    {
+      "key": "Dictation history",
+      "comment": "Title of the setting that chooses how many recent dictations Murmur remembers."
     },
     {
       "key": "Dictation shortcut",
@@ -413,6 +453,10 @@
     {
       "key": "Error",
       "comment": "Dictation state: the last dictation failed."
+    },
+    {
+      "key": "Export local app events and crash summaries to help diagnose a problem. You choose whether to share the file.",
+      "comment": "Subtitle under the diagnostic log setting in About. Reassures the user the log holds no audio, text or personal details and is only shared if they send it."
     },
     {
       "key": "Export…",
@@ -469,6 +513,10 @@
     {
       "key": "Heard",
       "comment": "Column header in the dictionary table."
+    },
+    {
+      "key": "History",
+      "comment": "Section header in Settings."
     },
     {
       "key": "Hold",
@@ -535,6 +583,14 @@
       "comment": "Lead paragraph on the input monitoring step."
     },
     {
+      "key": "Last %lld dictations",
+      "comment": "Choice in the dictation history menu, e.g. 'Last 10 dictations'.",
+      "plural": {
+        "one": "Last %lld dictation",
+        "other": "Last %lld dictations"
+      }
+    },
+    {
       "key": "Last checked",
       "comment": "Label of the last update check date."
     },
@@ -573,6 +629,10 @@
     {
       "key": "Local models not downloaded",
       "comment": "Menu header note: the models are not on disk yet."
+    },
+    {
+      "key": "Log file",
+      "comment": "Label of the button that shows the diagnostic log file in Finder."
     },
     {
       "key": "Mail, Slack, Notes, your code editor…",
@@ -725,6 +785,10 @@
     {
       "key": "OK",
       "comment": "Button that dismisses an alert."
+    },
+    {
+      "key": "Off",
+      "comment": "Choice in the dictation history menu: remember nothing."
     },
     {
       "key": "On",
@@ -891,6 +955,14 @@
       "comment": "Status pill: the model is downloaded and ready to use."
     },
     {
+      "key": "Recent Dictations",
+      "comment": "Menu row that expands to list the last few dictations, each one copyable."
+    },
+    {
+      "key": "Recent dictations to copy from the menu bar. Kept in memory only, and forgotten when Murmur quits.",
+      "comment": "Subtitle under the dictation history setting. Nothing is written to disk."
+    },
+    {
       "key": "Record shortcut",
       "comment": "Accessibility label of the shortcut recorder button."
     },
@@ -909,6 +981,10 @@
     {
       "key": "Relaunch Murmur",
       "comment": "Setup footer: restart the app so macOS applies the input monitoring permission."
+    },
+    {
+      "key": "Remember",
+      "comment": "Accessibility label for the menu choosing how many dictations to keep."
     },
     {
       "key": "Remove",
@@ -1121,6 +1197,10 @@
     {
       "key": "That’s it. Murmur asks once and remembers.",
       "comment": "Setup step: the last instruction on the microphone step."
+    },
+    {
+      "key": "The file includes local app events and crash summaries for this build. Review it before sharing.",
+      "comment": "Message in the save panel when exporting the diagnostic log."
     },
     {
       "key": "The microphone changed while Murmur was listening. Try again.",

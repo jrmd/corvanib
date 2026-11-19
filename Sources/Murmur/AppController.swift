@@ -43,6 +43,14 @@ final class AppController: ObservableObject {
     @Published private(set) var lastResult: DictationResult?
     @Published private(set) var cleanupDuration: TimeInterval?
     @Published private(set) var lastInserted: String?
+    /// Recent dictations for the menu; in memory only, so quitting forgets them.
+    @Published private(set) var history = DictationHistory(limit: AppController.storedHistoryLimit())
+    @Published var historyLimit = AppController.storedHistoryLimit() {
+        didSet {
+            UserDefaults.standard.set(historyLimit, forKey: "historyLimit")
+            history.limit = historyLimit
+        }
+    }
     @Published private(set) var cleanupNotice: String?
     /// A short, non-error message for the menu, such as the recording hitting its length limit.
     @Published private(set) var notice: String?
@@ -138,6 +146,10 @@ final class AppController: ObservableObject {
     private func save(_ shortcut: Shortcut, forKey key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: key)
         hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast]
+    }
+
+    private static func storedHistoryLimit() -> Int {
+        UserDefaults.standard.object(forKey: "historyLimit") as? Int ?? DictationHistory.defaultLimit
     }
 
     /// New installs get Murmur Clean; anyone who already downloaded LFM3 and never chose keeps it.
@@ -427,7 +439,10 @@ final class AppController: ObservableObject {
             guard !result.final.isEmpty else { DiagnosticLog.log(.app, "finish: nothing to insert"); return }
             lastResult = result
             cleanupDuration = result.cleanupDuration
-            if isPracticing { isPracticing = false } else { deliver(result.final, seconds: result.cleanupDuration) }
+            if isPracticing { isPracticing = false } else {
+                history.record(result.final)
+                deliver(result.final, seconds: result.cleanupDuration)
+            }
         } catch {
             DiagnosticLog.log(.app, "finish failed: \(DiagnosticLog.describe(error))")
             errorMessage = AppController.localizedMessage(for: error)
@@ -451,6 +466,11 @@ final class AppController: ObservableObject {
         guard let text = lastInserted, !text.isEmpty else { return }
         deliver(text, seconds: nil)
     }
+
+    /// Puts an earlier dictation on the clipboard without pasting it or moving it in the history.
+    func copy(_ entry: DictationHistoryEntry) { TextInserter.copyOnly(entry.text) }
+
+    func clearHistory() { history.clear() }
 
     private func deliver(_ text: String, seconds: Double?) {
         lastInserted = text

@@ -28,6 +28,9 @@ struct MenuContent: View {
                 .disabled(!controller.modelsReady).opacity(controller.modelsReady ? 1 : 0.45)
             MenuRow(symbol: "doc.on.clipboard", title: "Paste Last Dictation", subtitle: controller.lastInserted.map { "“\($0.replacingOccurrences(of: "\n", with: " "))”" },
                     shortcut: pasteLastShortcut, enabled: controller.lastInserted != nil) { controller.pasteLastDictation() }
+            if controller.historyLimit > 0 {
+                HistorySubmenu(controller: controller)
+            }
             Rule()
             MenuRow(symbol: "gearshape", title: "Settings…", shortcut: "⌘,") { NSApp.activate(); openSettings() }
                 .keyboardShortcut(",")
@@ -216,6 +219,118 @@ private struct MenuRow: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.45)
         .onHover { hovering = $0 }
+    }
+}
+
+/// "Recent Dictations" row that opens a flyout beside the menu, like a submenu, so the menu itself never changes size.
+private struct HistorySubmenu: View {
+    @ObservedObject var controller: AppController
+    @State private var open = false
+    @State private var overRow = false
+    @State private var overFlyout = false
+    @State private var pending: Task<Void, Never>?
+    private var hasEntries: Bool { !controller.history.entries.isEmpty }
+
+    var body: some View {
+        Button { pending?.cancel(); open.toggle() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "clock.arrow.circlepath").font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 18)
+                Text("Recent Dictations").font(.system(size: 13.5))
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(overRow || open ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasEntries)
+        .opacity(hasEntries ? 1 : 0.45)
+        .onHover { overRow = $0 }
+        // Clearing the history from inside the flyout leaves nothing to show, so close it.
+        .onChange(of: hasEntries) { _, has in if !has { pending?.cancel(); open = false } }
+        .onChange(of: overRow || overFlyout) { _, over in
+            // Open shortly after the pointer arrives and close shortly after it leaves both the row and the flyout,
+            // so crossing the gap between them does not dismiss it.
+            pending?.cancel()
+            guard hasEntries else { return }
+            pending = Task {
+                try? await Task.sleep(for: .milliseconds(over ? 150 : 350))
+                if !Task.isCancelled { open = over }
+            }
+        }
+        .popover(isPresented: $open, arrowEdge: .leading) {
+            HistoryFlyout(controller: controller).onHover { overFlyout = $0 }
+        }
+    }
+}
+
+private struct HistoryFlyout: View {
+    @ObservedObject var controller: AppController
+    @State private var copiedID: UUID?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(controller.history.entries) { entry in
+                        HistoryRow(entry: entry, copied: copiedID == entry.id) { copy(entry) }
+                    }
+                }
+            }
+            .frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
+            Rule()
+            Button { copiedID = nil; controller.clearHistory() } label: {
+                Text("Clear History").font(.system(size: 12.5)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 10).padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(8)
+        .frame(width: 300)
+    }
+
+    private func copy(_ entry: DictationHistoryEntry) {
+        controller.copy(entry)
+        copiedID = entry.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if copiedID == entry.id { copiedID = nil } }
+    }
+}
+
+private struct HistoryRow: View {
+    let entry: DictationHistoryEntry
+    let copied: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: entry.text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 12.5)).lineLimit(2).truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                    TimelineView(.everyMinute) { _ in
+                        Text(entry.date, format: .relative(presentation: .named, unitsStyle: .abbreviated)).font(.system(size: 11)).foregroundStyle(.tertiary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Group {
+                    if copied { Label("Copied", systemImage: "checkmark").labelStyle(.titleAndIcon).foregroundStyle(Color.murmurGreen) }
+                    else if hovering { Image(systemName: "doc.on.doc").foregroundStyle(.secondary) }
+                }
+                .font(.system(size: 11.5, weight: .medium)).padding(.top, 1)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(hovering ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Copy to clipboard")
+        .accessibilityLabel(Text(verbatim: entry.text))
+        .accessibilityHint("Copies this dictation to the clipboard")
     }
 }
 

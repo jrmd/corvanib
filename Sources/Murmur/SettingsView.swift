@@ -152,6 +152,19 @@ private struct GeneralSettings: View {
                 Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: { value in controller.setLaunchAtLogin(value); launchAtLogin = controller.launchAtLogin }))
             }
 
+            Section {
+                LabeledContent {
+                    Picker("Remember", selection: $controller.historyLimit) {
+                        ForEach(DictationHistory.limits, id: \.self) { limit in
+                            if limit == 0 { Text("Off").tag(limit) } else { Text("Last \(limit) dictations").tag(limit) }
+                        }
+                    }.labelsHidden().pickerStyle(.menu).fixedSize()
+                } label: {
+                    SettingLabel(title: "Dictation history", subtitle: "Recent dictations to copy from the menu bar. Kept in memory only, and forgotten when Murmur quits.")
+                }
+                Button("Clear History") { controller.clearHistory() }.disabled(controller.history.entries.isEmpty)
+            } header: { Text("History") }
+
             Section("Permissions") {
                 PermissionRow(symbol: "mic.fill", colors: [.murmurCoral, .murmurCoralDeep], title: "Microphone", subtitle: "Hear what you say.", granted: controller.microphoneGranted) {
                     if controller.microphoneAuthorization == .denied { openPane("Privacy_Microphone") } else { Task { await controller.requestMicrophone() } }
