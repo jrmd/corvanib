@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import MurmurCore
 
 enum TextInserter {
     /// How long the dictation stays on the clipboard before the old contents come back. Long enough for slow apps
@@ -19,7 +20,9 @@ enum TextInserter {
         let pasteboard = NSPasteboard.general
         let snapshot = PasteboardSnapshot(pasteboard)
         let changeCount = pasteboard.writeDictation(text, concealed: true)
+        DiagnosticLog.log(.insert, "inserting \(text.count) characters · clipboard saved: \(snapshot.summary) · accessibility \(AXIsProcessTrusted())")
         if postPaste() {
+            DiagnosticLog.log(.insert, "pasted with ⌘V")
             // Restore only if the clipboard still holds the dictation, so anything the user copied meanwhile survives.
             DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
                 guard pasteboard.changeCount == changeCount else { return }
@@ -27,8 +30,10 @@ enum TextInserter {
             }
             return true
         }
+        DiagnosticLog.log(.insert, "⌘V could not be posted; trying accessibility")
         snapshot.restore(to: pasteboard)
-        if insertViaAccessibility(text) { return true }
+        if insertViaAccessibility(text) { DiagnosticLog.log(.insert, "inserted through accessibility"); return true }
+        DiagnosticLog.log(.insert, "accessibility insert failed; typing the text instead")
         return typeUnicode(text)
     }
 

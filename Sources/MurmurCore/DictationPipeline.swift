@@ -61,7 +61,10 @@ private final class Capture: @unchecked Sendable {
     private var observer: NSObjectProtocol?
     private var stopped = false
     private var limitSent = false
+    private var tapInstalled = false // Accessed only on control.
     private var restarts = 0
+    private var loggedConversionFailure = false
+    private let startedAt = Date()
     /// Serializes starting, restarting and stopping the engine, which a route change would otherwise race with.
     private let control = DispatchQueue(label: "murmur.capture.control")
     private static let maxRestarts = 8
@@ -75,21 +78,42 @@ private final class Capture: @unchecked Sendable {
     /// that is expected, so the capture restarts itself on the new format instead of failing.
     func start() throws {
         try control.sync {
+            DiagnosticLog.log(.audio, "capture starting · \(AudioDevices.summary())")
             observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+                DiagnosticLog.log(.audio, "engine configuration change · \(AudioDevices.summary())")
                 self?.control.async { self?.restart() }
             }
-            do { try installTapAndStart() } catch { removeObserver(); throw error }
+            do {
+                try startWhenInputSettles()
+            } catch {
+                DiagnosticLog.log(.audio, "capture failed to start: \(DiagnosticLog.describe(error))")
+                lock.lock(); stopped = true; lock.unlock()
+                removeObserver()
+                throw error
+            }
         }
     }
     /// Reads the input's current format, taps it and starts the engine. Must run on `control`.
     private func installTapAndStart() throws {
-        let input = engine.inputNode
-        let source = input.outputFormat(forBus: 0)
-        guard source.sampleRate > 0, source.channelCount > 0,
-              let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false),
-              let converter = AVAudioConverter(from: source, to: target) else { throw DictationError(.noMicrophone, "The microphone format is unavailable.") }
-        input.installTap(onBus: 0, bufferSize: 4096, format: source) { [weak self] buffer, _ in
+        guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false) else {
+            throw DictationError(.other, "Could not create the transcription audio format.")
+        }
+        var converter: AVAudioConverter?
+        var lastFormat: AVAudioFormat?
+        try MicrophoneInput.start(engine, bufferSize: 4096) { [weak self] buffer, _ in
             guard let self else { return }
+            let source = buffer.format
+            if lastFormat != source {
+                lastFormat = source
+                converter = AVAudioConverter(from: source, to: target)
+                self.control.async { [rate = source.sampleRate, channels = source.channelCount] in
+                    DiagnosticLog.log(.audio, "tap format \(rate) Hz, \(channels) ch")
+                }
+            }
+            guard let converter else {
+                self.lock.lock(); self.failure = DictationError(.other, "Unsupported microphone format."); self.lock.unlock()
+                return
+            }
             let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * 16000 / source.sampleRate)) + 32
             guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
             var supplied = false, error: NSError?
@@ -97,7 +121,15 @@ private final class Capture: @unchecked Sendable {
                 if supplied { inputStatus.pointee = .noDataNow; return nil }
                 supplied = true; inputStatus.pointee = .haveData; return buffer
             }
-            if status == .error { self.lock.lock(); self.failure = DictationError(.other, error?.localizedDescription ?? "Audio conversion failed."); self.lock.unlock(); return }
+            if status == .error {
+                self.lock.lock(); self.failure = DictationError(.other, error?.localizedDescription ?? "Audio conversion failed."); let first = !self.loggedConversionFailure; self.loggedConversionFailure = true; self.lock.unlock()
+                if first {
+                    self.control.async { [error] in
+                        DiagnosticLog.log(.audio, "audio conversion failed: \(error?.localizedDescription ?? "unknown")")
+                    }
+                }
+                return
+            }
             guard let channel = converted.floatChannelData?[0] else { return }
             let data = Array(UnsafeBufferPointer(start: channel, count: Int(converted.frameLength)))
             let rms = data.isEmpty ? 0 : sqrt(data.reduce(Float(0)) { $0 + $1 * $1 } / Float(data.count))
@@ -110,22 +142,45 @@ private final class Capture: @unchecked Sendable {
             if reachedLimit { self.onLimit() }
             self.levels.send(min(1, rms * 5))
         }
-        do { engine.prepare(); try engine.start() } catch { input.removeTap(onBus: 0); throw DictationError(.other, error.localizedDescription) }
+        tapInstalled = true
+        DiagnosticLog.log(.audio, "engine running")
     }
     /// The route changed: rebuild the tap for the new format and carry on, keeping what was already recorded.
     /// The device can take a moment to settle (its format may read as 0 Hz meanwhile), so a failed attempt is retried.
     private func restart() {
         guard !isFinished else { return }
         lock.lock(); restarts += 1; let tooMany = restarts > Self.maxRestarts; lock.unlock()
-        guard !tooMany else { fail(); return }
+        DiagnosticLog.log(.audio, "route change \(restarts): rebuilding the capture (engine running: \(engine.isRunning))")
+        guard !tooMany else { DiagnosticLog.log(.audio, "giving up: too many route changes"); fail(); return }
         if engine.isRunning { engine.stop() }
-        engine.inputNode.removeTap(onBus: 0)
-        for attempt in 0..<Self.restartAttempts {
-            if attempt > 0 { Thread.sleep(forTimeInterval: Self.restartDelay) }
+        removeTapIfInstalled()
+        do {
+            try startWhenInputSettles()
+        } catch {
             guard !isFinished else { return }
-            if (try? installTapAndStart()) != nil { return }
+            DiagnosticLog.log(.audio, "giving up: the capture could not be restarted")
+            fail()
         }
-        fail()
+    }
+    private func startWhenInputSettles() throws {
+        var attempt = 1
+        while true {
+            guard !isFinished else { throw CancellationError() }
+            do {
+                try installTapAndStart()
+                return
+            } catch {
+                DiagnosticLog.log(.audio, "capture attempt \(attempt) failed: \(DiagnosticLog.describe(error))")
+                guard attempt < Self.restartAttempts else { throw error }
+                attempt += 1
+                Thread.sleep(forTimeInterval: Self.restartDelay)
+            }
+        }
+    }
+    private func removeTapIfInstalled() {
+        guard tapInstalled else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        tapInstalled = false
     }
     private var isFinished: Bool { lock.lock(); defer { lock.unlock() }; return stopped || failure != nil }
     private func fail() {
@@ -134,8 +189,9 @@ private final class Capture: @unchecked Sendable {
     func stop() throws -> [Float] {
         lock.lock(); let alreadyStopped = stopped; stopped = true; lock.unlock()
         removeObserver()
-        if !alreadyStopped { control.sync { engine.stop(); engine.inputNode.removeTap(onBus: 0) }; levels.send(0) }
+        if !alreadyStopped { control.sync { engine.stop(); removeTapIfInstalled() }; levels.send(0) }
         lock.lock(); defer { lock.unlock() }
+        DiagnosticLog.log(.audio, "capture stopped · \(samples.count) samples (\(String(format: "%.1f", Double(samples.count) / Double(PipelineRules.sampleRate))) s of audio) over \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s · route changes: \(restarts) · failed: \(failure != nil)")
         if let failure { throw failure }; return samples
     }
     private func removeObserver() {
@@ -191,7 +247,11 @@ public actor DictationPipeline {
     public var state: AsyncStream<DictationState> { stateEvents.stream() }
     /// Recording events the app has to act on, such as the recording hitting its maximum length.
     public var events: AsyncStream<PipelineEvent> { pipelineEvents.stream() }
-    private func setState(_ value: DictationState) { currentState = value; stateEvents.send(value) }
+    private func setState(_ value: DictationState) {
+        currentState = value; stateEvents.send(value)
+        if case .error(let error) = value { DiagnosticLog.log(.pipeline, "state error · \(error.kind): \(error.message)") }
+        else { DiagnosticLog.log(.pipeline, "state \(value)") }
+    }
     /// A failure the app can switch on: our own errors keep their kind, anything from another layer becomes `.other`.
     private static func published(_ error: Error) -> DictationError {
         if let error = error as? DictationError { return error }
@@ -201,25 +261,33 @@ public actor DictationPipeline {
         guard currentState == .idle || isError else { throw DictationError(.busy, "Dictation is busy.") }
         let generation = modelGeneration
         setState(.preparing)
+        let began = Date()
+        func took() -> String { String(format: "%.1f s", Date().timeIntervalSince(began)) }
+        DiagnosticLog.log(.models, "prepare begin · speech \(speechModel.shortName) (installed: \(speechModel.isInstalled)) · clean-up \(cleanupModel.shortName) · \(DiagnosticLog.memory())")
         do {
             let speechName = speechModel.shortName
             progressEvents.send(.init(phase: "Preparing \(speechName)"))
             let events = progressEvents
             let models = try await AsrModels.downloadAndLoad(version: speechModel.asrVersion, progressHandler: { p in events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: p.fractionCompleted)) })
             try ensureCurrent(generation)
+            DiagnosticLog.log(.models, "speech model files ready after \(took()) · \(DiagnosticLog.memory())")
             let manager = AsrManager(config: .default); try await manager.loadModels(models)
             try ensureCurrent(generation)
+            DiagnosticLog.log(.models, "speech model loaded after \(took()) · \(DiagnosticLog.memory())")
             let cleanupName = cleanupModel.shortName
             progressEvents.send(.init(phase: "Loading \(cleanupName)"))
             try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0)) })
             try ensureCurrent(generation)
             self.manager = manager
+            DiagnosticLog.log(.models, "prepare done after \(took()) · \(DiagnosticLog.memory())")
             progressEvents.send(.init(phase: "Ready", fractionCompleted: 1)); setState(.idle)
         } catch let error as CancellationError {
             // A cancelled prepare is not a failure to show; the caller asked for it.
+            DiagnosticLog.log(.models, "prepare cancelled after \(took())")
             setState(.idle); throw error
         } catch {
             // A model swapped out from under us is not a failure the user should see as an error.
+            DiagnosticLog.log(.models, "prepare failed after \(took()): \(DiagnosticLog.describe(error))")
             guard generation == modelGeneration else { setState(.idle); throw DictationError(.modelChanged, "The model changed while it was loading.") }
             setState(.error(Self.published(error))); throw error
         }
@@ -235,10 +303,12 @@ public actor DictationPipeline {
         setState(.listening)
         do {
             let granted: Bool
-            if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized { granted = true }
+            let authorization = AVCaptureDevice.authorizationStatus(for: .audio)
+            DiagnosticLog.log(.pipeline, "start · microphone authorization \(authorization.rawValue) (3 = allowed) · \(DiagnosticLog.memory())")
+            if authorization == .authorized { granted = true }
             else { granted = await AVCaptureDevice.requestAccess(for: .audio) }
             // stop() or cancel() may have run while the permission prompt was up; then this recording is already over.
-            guard PipelineRules.isCurrent(start: token, current: startToken) else { return }
+            guard PipelineRules.isCurrent(start: token, current: startToken) else { DiagnosticLog.log(.pipeline, "start overtaken by a stop or cancel"); return }
             guard granted else { throw DictationError(.microphoneDenied, "Microphone access was denied.") }
             let events = pipelineEvents
             let capture = Capture(levels: levelEvents, onLimit: { events.send(.maxDurationReached) })
@@ -256,29 +326,40 @@ public actor DictationPipeline {
         do {
             let samples = try capture.stop()
             // An accidental tap of the hotkey is not an error, it is just nothing to transcribe.
-            guard PipelineRules.isTranscribable(samples.count) else { setState(.idle); return Self.emptyResult }
+            guard PipelineRules.isTranscribable(samples.count) else { DiagnosticLog.log(.pipeline, "recording too short to transcribe (\(samples.count) samples)"); setState(.idle); return Self.emptyResult }
             guard let manager else { throw DictationError(.modelsNotReady, "The speech model was unloaded during recording.") }
             var decoderState = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
+            let transcribeStart = Date()
+            DiagnosticLog.log(.pipeline, "transcribing \(samples.count) samples · \(DiagnosticLog.memory())")
             let raw = try await manager.transcribe(samples, decoderState: &decoderState).text
+            DiagnosticLog.log(.pipeline, "transcribed in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(raw.count) characters · \(DiagnosticLog.memory())")
             let selectedStore = dictionary
             // A dictionary file that failed to load must not cost the user their dictation: carry on with what did load.
             let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
             let corrected = DictionaryReplacer.apply(raw, entries: entries)
+            DiagnosticLog.log(.pipeline, "dictionary: \(entries.count) entries · clean-up \(cleanupEnabled ? "on (\(cleanupLevel))" : "off")")
             if cleanupEnabled { setState(.tidying) }
             var final = corrected, failure: String?, duration: TimeInterval?
             if cleanupEnabled, !corrected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let tidied = try await Self.tidy(corrected, using: tidier, dictionary: entries, level: cleanupLevel)
                 final = tidied.text; failure = tidied.failure; duration = tidied.duration
             }
+            let cleanupSummary: String
+            if let failure { cleanupSummary = "failed: \(failure)" }
+            else if let duration { cleanupSummary = String(format: "finished in %.2f s", duration) }
+            else { cleanupSummary = "skipped" }
+            DiagnosticLog.log(.pipeline, "dictation finished · \(final.count) characters · clean-up \(cleanupSummary)")
             setState(.idle); return DictationResult(raw: raw, final: final, cleanupFailure: failure, cleanupDuration: duration)
         } catch let error as CancellationError {
+            DiagnosticLog.log(.pipeline, "dictation cancelled")
             setState(.idle); throw error
-        } catch { setState(.error(Self.published(error))); throw error }
+        } catch { DiagnosticLog.log(.pipeline, "dictation failed: \(DiagnosticLog.describe(error))"); setState(.error(Self.published(error))); throw error }
     }
     /// Abandons the current recording without transcribing it.
     public func cancel() async {
         // Past this point the audio is already being transcribed; only a recording can be abandoned.
         guard currentState == .listening else { return }
+        DiagnosticLog.log(.pipeline, "recording cancelled")
         startToken &+= 1
         if let capture { self.capture = nil; _ = try? capture.stop() }
         setState(.idle)

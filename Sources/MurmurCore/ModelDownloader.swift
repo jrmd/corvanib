@@ -37,10 +37,14 @@ public final class ModelDownloader: @unchecked Sendable {
         try Task.checkCancellation()
         try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         let partURL = Self.partURL(for: destination)
-        try await transfer(from: url, to: partURL, progress: progress, mayRestart: true)
-        try verify(partURL, expectedSHA256: expectedSHA256, name: destination.lastPathComponent)
+        DiagnosticLog.log(.models, "download begin (resuming from \(fileSize(partURL) / 1_048_576) MB)")
+        do {
+            try await transfer(from: url, to: partURL, progress: progress, mayRestart: true)
+            try verify(partURL, expectedSHA256: expectedSHA256, name: destination.lastPathComponent)
+        } catch { DiagnosticLog.log(.models, "download failed: \(DiagnosticLog.describe(error))"); throw error }
         if fileManager.fileExists(atPath: destination.path) { try fileManager.removeItem(at: destination) }
         try fileManager.moveItem(at: partURL, to: destination)
+        DiagnosticLog.log(.models, "download complete and verified")
     }
 
     private func transfer(from url: URL, to partURL: URL, progress: ProgressHandler?, mayRestart: Bool) async throws {

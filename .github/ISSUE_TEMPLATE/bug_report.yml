@@ -77,7 +77,7 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Relevant lines from Console.app filtered by "Murmur", or a crash report.
+      description: For a crash, attach the file from Settings → About → Diagnostics → Export…. Review the exported app events and crash summaries before attaching. Otherwise, relevant lines from Console.app filtered by "Murmur".
       render: text
     validations:
       required: false

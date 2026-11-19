@@ -14,6 +14,10 @@ Speech recognition and clean-up both run on your Mac. There is no account and no
 
 Models are downloaded from Hugging Face on first use and stored locally. Nothing you say is sent anywhere.
 
+### If Murmur crashes
+
+Murmur keeps a small local log of recording events, timings, audio formats and memory usage in `~/Library/Logs/Murmur/murmur.log`. Open **Settings › About › Diagnostics › Export…** to save the log with recent crash summaries for the installed build. Review the file before sharing it.
+
 ## Requirements
 
 - Apple Silicon Mac running macOS 26 or later

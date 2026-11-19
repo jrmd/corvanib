@@ -9318,6 +9318,14 @@
         }
       }
     },
+    "Diagnostic log": {
+      "comment": "Label of the button that exports a private log of what Murmur was doing, to send when the app crashes.",
+      "extractionState": "extracted_with_value"
+    },
+    "Diagnostics": {
+      "comment": "Section header in About, above the button that exports the diagnostic log.",
+      "extractionState": "extracted_with_value"
+    },
     "Dictation failed": {
       "comment": "Menu banner title when a dictation failed.",
       "extractionState": "extracted_with_value",
@@ -14723,6 +14731,10 @@
         }
       }
     },
+    "Export local app events and crash summaries to help diagnose a problem. You choose whether to share the file.": {
+      "comment": "Subtitle under the diagnostic log setting in About. Reassures the user the log holds no audio, text or personal details and is only shared if they send it.",
+      "extractionState": "extracted_with_value"
+    },
     "Import or export": {
       "comment": "Tooltip on the dictionary menu.",
       "extractionState": "extracted_with_value",
@@ -17577,6 +17589,10 @@
           }
         }
       }
+    },
+    "Log file": {
+      "comment": "Label of the button that shows the diagnostic log file in Finder.",
+      "extractionState": "extracted_with_value"
     },
     "Mail, Slack, Notes, your code editor…": {
       "comment": "Setup tip listing apps dictation works in.",
@@ -38447,6 +38463,10 @@
           }
         }
       }
+    },
+    "The file includes local app events and crash summaries for this build. Review it before sharing.": {
+      "comment": "Message in the save panel when exporting the diagnostic log.",
+      "extractionState": "extracted_with_value"
     },
     "This is a large file. Smaller models respond faster, which matters for dictation.": {
       "comment": "Warning shown when the chosen GGUF file is very large.",

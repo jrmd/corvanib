@@ -16,7 +16,8 @@ let package = Package(
             url: "https://github.com/ggml-org/llama.cpp/releases/download/b11960/llama-b11960-xcframework.zip",
             checksum: "feba05e0b7cb5e682ae3354abb455bf9723ae2cc95c69e24d073264e6a34d759"
         ),
-        .target(name: "MurmurCore", dependencies: [.product(name: "FluidAudio", package: "FluidAudio"), "llama"]),
+        .target(name: "MicrophoneBridge"),
+        .target(name: "MurmurCore", dependencies: ["MicrophoneBridge", .product(name: "FluidAudio", package: "FluidAudio"), "llama"]),
         .testTarget(name: "MurmurCoreTests", dependencies: ["MurmurCore"])
     ],
     swiftLanguageModes: [.v5]

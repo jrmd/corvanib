@@ -39,7 +39,8 @@ final class HotkeyMonitor {
     init(handler: @escaping (_ tracker: ShortcutTracker) -> Void) {
         self.handler = handler
         // One path at a time, so no event is reported twice.
-        if !startEventTap() { startMonitors() }
+        if startEventTap() { DiagnosticLog.log(.hotkey, "event tap installed") }
+        else { DiagnosticLog.log(.hotkey, "event tap unavailable (accessibility?); falling back to passive monitors"); startMonitors() }
     }
 
     deinit {
@@ -108,6 +109,7 @@ final class HotkeyMonitor {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             // The system disables a tap whose callback was slow or interrupted; without this the shortcut dies.
+            DiagnosticLog.log(.hotkey, "event tap disabled by the system (\(type == .tapDisabledByTimeout ? "callback too slow" : "user input")); re-enabling")
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             // Events were missed while it was off: let go of everything so no hold can stay stuck.
             releaseEverything()

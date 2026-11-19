@@ -717,6 +717,16 @@ private struct AboutSettings: View {
                 LabeledContent("Last checked", value: updates.lastChecked.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? String(localized: "Never", comment: "Shown as the last update check time when Murmur has never checked."))
                 Button("Check for Updates…") { updates.check() }.disabled(!updates.canCheck)
             }
+            Section("Diagnostics") {
+                LabeledContent {
+                    Button("Export…") { Diagnostics.export() }
+                } label: {
+                    SettingLabel(title: "Diagnostic log", subtitle: "Export local app events and crash summaries to help diagnose a problem. You choose whether to share the file.")
+                }
+                LabeledContent {
+                    Button("Show in Finder") { Diagnostics.revealLog() }
+                } label: { Text("Log file") }
+            }
             Section("Open source") {
                 LabeledContent { LinkButton(title: "GitHub", url: "https://github.com/jrmd/murmur") } label: {
                     SettingLabel(title: "Source code", subtitle: "Murmur is free and open source under the MIT License.")
@@ -742,7 +752,7 @@ private struct AboutSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 590)
+        .frame(height: 700)
         .sheet(isPresented: $showAcknowledgements) { AcknowledgementsView() }
     }
 }

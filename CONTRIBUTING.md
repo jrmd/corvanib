@@ -44,6 +44,7 @@ These are not negotiable, and a pull request that breaks one will be declined:
 
 - **Nothing leaves the device.** Audio, transcripts and cleaned text stay on the Mac. No analytics, no crash reporting, no accounts, no sync.
 - **No telemetry.** Not even anonymous usage counts.
+- **The diagnostic log stays local.** Murmur keeps a small log of what it was doing (states, timings, audio formats, memory) in `~/Library/Logs/Murmur` to help fix crashes. It never holds audio, transcripts, clipboard contents, device or app names, and `Scrubber` removes home folders, account names and email addresses from anything that could carry them. Nothing uploads it: the user exports it from Settings › About and sends it themselves. Log events and counts, never content, and keep it that way.
 - **Model downloads only from Hugging Face**, on first use, over HTTPS, into local storage. No other network calls at runtime except the Sparkle update check against the appcast.
 - **Permissions are asked for once, explained, and used for one thing.** Microphone to record, Input Monitoring to see the dictation key, Accessibility to paste.
 

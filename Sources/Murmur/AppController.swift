@@ -185,6 +185,7 @@ final class AppController: ObservableObject {
     }
 
     init() {
+        Diagnostics.start()
         let store = DictionaryStore()
         dictionary = store
         pipeline = DictationPipeline(dictionary: store, cleanupModel: AppController.storedCleanupModel())
@@ -194,6 +195,7 @@ final class AppController: ObservableObject {
             await pipeline.setSpeechModel(model)
         }
         refreshPermissions()
+        logSettings()
         inputGrantedAtLaunch = inputMonitoringGranted
         if UserDefaults.standard.bool(forKey: "murmurRelaunchAfterInputGrant") {
             resumeSetupAfterInputGrant = true
@@ -215,7 +217,7 @@ final class AppController: ObservableObject {
         }
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             // An edit made in the last debounce window would otherwise be lost on quit.
-            MainActor.assumeIsolated { self?.dictionary.flush() }
+            MainActor.assumeIsolated { self?.dictionary.flush(); Diagnostics.end() }
         }
         if modelsReady { Task { await prepare() } }
         #if DEBUG
@@ -240,10 +242,21 @@ final class AppController: ObservableObject {
     }
 
     func refreshPermissions() {
+        let before = (microphoneGranted, inputMonitoringGranted, accessibilityGranted)
         microphoneGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         let access = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)
         inputMonitoringGranted = CGPreflightListenEventAccess() || access == kIOHIDAccessTypeGranted
         accessibilityGranted = AXIsProcessTrusted()
+        if before != (microphoneGranted, inputMonitoringGranted, accessibilityGranted) {
+            DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
+        }
+    }
+
+    /// The choices that change which code paths dictation takes; none of them identify the user.
+    private func logSettings() {
+        DiagnosticLog.log(.settings, "speech \(speechModel.shortName) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · alternate shortcut \(!alternateHotkey.isEmpty) · sounds \(playSounds)")
+        DiagnosticLog.log(.settings, "models on disk: speech \(speechModel.isInstalled) · clean-up \(cleanupModel.isInstalled) · flagged ready \(modelsReady) · launch at login \(launchAtLogin)")
+        DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
     }
 
     /// Keeps the fast permission poll running while a window that shows permission state is open.
@@ -296,6 +309,7 @@ final class AppController: ObservableObject {
 
     func prepare() async {
         guard !isPreparing else { return }
+        DiagnosticLog.log(.models, "app: prepare requested")
         isPreparing = true
         errorMessage = nil
         lastError = nil
@@ -324,6 +338,7 @@ final class AppController: ObservableObject {
     /// Abandons an in-flight download or model load. The downloader keeps its `.part` file, so the next attempt resumes.
     func cancelPreparing() {
         guard isPreparing else { return }
+        DiagnosticLog.log(.models, "app: prepare cancelled by the user")
         prepareGeneration &+= 1
         prepareTask?.cancel()
         prepareTask = nil
@@ -356,6 +371,7 @@ final class AppController: ObservableObject {
         else if primary == .released || alternate == .released { edge = heldHotkey ? nil : .released }
         else { edge = nil }
         guard let edge else { return }
+        DiagnosticLog.log(.hotkey, "dictation shortcut \(edge) (\(mode.rawValue) mode) · status \(status)")
         switch (mode, edge) {
         case (.toggle, .pressed):
             enqueueFlow { await self.toggleRecording() }
@@ -379,13 +395,14 @@ final class AppController: ObservableObject {
     }
 
     func beginRecording() async {
-        guard permissionsReady else { showOnboarding = true; return }
+        guard permissionsReady else { DiagnosticLog.log(.app, "begin ignored: permissions missing (mic \(microphoneGranted), input monitoring \(inputMonitoringGranted), accessibility \(accessibilityGranted))"); showOnboarding = true; return }
         // After "Skip for now" the shortcut must not start a large download on its own.
         if !modelsReady && modelsSkipped { errorMessage = String(localized: "Download the models in Settings › Models to start dictating.", comment: "Error shown when the user skipped the model download and then presses the dictation shortcut."); status = .error; return }
         errorMessage = nil
         lastError = nil
         notice = nil
         if !pipelineLoaded {
+            DiagnosticLog.log(.app, "begin: models not loaded in this process yet, preparing first")
             await prepare()
             // The shortcut may have been released while the models were loading.
             guard pipelineLoaded, mode == .toggle || heldHotkey else { return }
@@ -393,8 +410,9 @@ final class AppController: ObservableObject {
         do {
             try await pipeline.start()
             // The key may have been released while the microphone was opening; never leave it recording.
-            if mode == .hold && !heldHotkey { await finishRecording() }
+            if mode == .hold && !heldHotkey { DiagnosticLog.log(.app, "shortcut released while the microphone was opening"); await finishRecording() }
         } catch {
+            DiagnosticLog.log(.app, "begin failed: \(DiagnosticLog.describe(error))")
             errorMessage = AppController.localizedMessage(for: error)
             status = .error
         }
@@ -406,11 +424,12 @@ final class AppController: ObservableObject {
             errorMessage = nil
             cleanupNotice = result.cleanupFailure
             // A tap or a no-op produces an empty result: nothing to paste, nothing to report, and the practice stays open.
-            guard !result.final.isEmpty else { return }
+            guard !result.final.isEmpty else { DiagnosticLog.log(.app, "finish: nothing to insert"); return }
             lastResult = result
             cleanupDuration = result.cleanupDuration
             if isPracticing { isPracticing = false } else { deliver(result.final, seconds: result.cleanupDuration) }
         } catch {
+            DiagnosticLog.log(.app, "finish failed: \(DiagnosticLog.describe(error))")
             errorMessage = AppController.localizedMessage(for: error)
             status = .error
         }
@@ -423,6 +442,7 @@ final class AppController: ObservableObject {
     }
 
     private func cancelListening() async {
+        DiagnosticLog.log(.app, "Esc pressed while listening")
         await pipeline.cancel()
         OverlayPresenter.shared.dismiss()
     }
@@ -442,6 +462,7 @@ final class AppController: ObservableObject {
         }
         let app = NSWorkspace.shared.frontmostApplication?.localizedName
         guard TextInserter.insert(text) else {
+            DiagnosticLog.log(.insert, "no insertion route worked; text left on the clipboard")
             // Nothing could be posted: leave the text on the clipboard so the user can paste it themselves.
             TextInserter.copyOnly(text)
             let failure = DictationError(.other, String(localized: "Couldn't paste — text copied to clipboard", comment: "Error shown when Murmur could not paste the text and left it on the clipboard instead."))
@@ -461,6 +482,7 @@ final class AppController: ObservableObject {
     /// Switches the clean-up model without downloading it; used while onboarding, where the download is its own step.
     func chooseCleanupModel(_ model: CleanupModel) async {
         guard !isPreparing, model != cleanupModel else { return }
+        DiagnosticLog.log(.models, "app: clean-up model changed to \(model.shortName)")
         UserDefaults.standard.set(model.rawValue, forKey: "cleanupModel")
         cleanupModel = model
         await pipeline.setCleanupModel(model)
@@ -480,6 +502,7 @@ final class AppController: ObservableObject {
     /// Switches the speech model without downloading it; used while onboarding, where the download is its own step.
     func chooseSpeechModel(_ model: SpeechModel) async {
         guard !isPreparing, model != speechModel else { return }
+        DiagnosticLog.log(.models, "app: speech model changed to \(model.shortName)")
         UserDefaults.standard.set(model.rawValue, forKey: "speechModel")
         speechModel = model
         await pipeline.setSpeechModel(model)
@@ -604,18 +627,18 @@ final class AppController: ObservableObject {
         stopMicrophoneMeter()
         inputDeviceName = AVCaptureDevice.default(for: .audio)?.localizedName ?? String(localized: "Default microphone", comment: "Name shown for the microphone when macOS does not report a device name.")
         let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            guard let samples = buffer.floatChannelData?[0] else { return }
-            let count = Int(buffer.frameLength)
-            guard count > 0 else { return }
-            var sum: Float = 0
-            for i in 0..<count { sum += samples[i] * samples[i] }
-            let rms = sqrt(sum / Float(count))
-            DispatchQueue.main.async { self?.microphoneLevel = min(1, max(0, rms * 8)) }
+        do {
+            try MicrophoneInput.start(engine, bufferSize: 1024) { [weak self] buffer, _ in
+                guard let samples = buffer.floatChannelData?[0] else { return }
+                let count = Int(buffer.frameLength)
+                guard count > 0 else { return }
+                var sum: Float = 0
+                for i in 0..<count { sum += samples[i] * samples[i] }
+                let rms = sqrt(sum / Float(count))
+                DispatchQueue.main.async { self?.microphoneLevel = min(1, max(0, rms * 8)) }
+            }
+            meterEngine = engine
         }
-        do { try engine.start(); meterEngine = engine }
         catch { inputDeviceName = String(localized: "Microphone unavailable", comment: "Shown instead of the microphone name when the input device could not be opened.") }
     }
 
@@ -665,6 +688,7 @@ final class AppController: ObservableObject {
             for await event in stream {
                 switch event {
                 case .maxDurationReached:
+                    DiagnosticLog.log(.app, "maximum recording length reached; finishing")
                     // The recording hit its length limit: finish it rather than lose what was said.
                     let limit = String(localized: "Reached the 5-minute limit", comment: "Notice shown when a recording hit Murmur's maximum length and was stopped automatically.")
                     notice = limit

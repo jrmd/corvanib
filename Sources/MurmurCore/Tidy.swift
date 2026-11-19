@@ -333,12 +333,19 @@ public actor LlamaTidier: TextTidying {
             let downloader = ModelDownloader(expectedBytes: expected > 0 ? expected : nil)
             try await downloader.download(from: cleanupModel.downloadURL, to: modelURL, expectedSHA256: cleanupModel.sha256, progress: progress)
         }
+        let fileBytes = (try? FileManager.default.attributesOfItem(atPath: modelURL.path)[.size] as? Int64) ?? nil
+        DiagnosticLog.log(.cleanup, "loading \(cleanupModel.shortName) (file \(fileBytes.map { "\($0 / 1_048_576) MB" } ?? "missing")) with GPU offload · \(DiagnosticLog.memory())")
         llama_backend_init()
         var params = llama_model_default_params(); params.n_gpu_layers = 99
-        guard let loaded = llama_model_load_from_file(modelURL.path, params) else { throw CoreError.message("Could not load \(cleanupModel.displayName) at \(modelURL.path).") }
+        guard let loaded = llama_model_load_from_file(modelURL.path, params) else {
+            DiagnosticLog.log(.cleanup, "llama could not load the model file")
+            throw CoreError.message("Could not load \(cleanupModel.displayName) at \(modelURL.path).")
+        }
         model = loaded
+        DiagnosticLog.log(.cleanup, "model loaded · \(DiagnosticLog.memory())")
     }
     public func unload() async {
+        DiagnosticLog.log(.cleanup, "unloading \(cleanupModel.shortName)")
         if let context { llama_free(context); self.context = nil }
         if let model { llama_model_free(model); self.model = nil }
     }
@@ -400,6 +407,7 @@ public actor LlamaTidier: TextTidying {
     /// The context for this model, created on first use and reused by every later dictation.
     private func ensureContext(_ model: OpaquePointer) throws -> OpaquePointer {
         if let context { return context }
+        DiagnosticLog.log(.cleanup, "creating context (n_ctx \(TidyPrompt.Limits.nContext)) · \(DiagnosticLog.memory())")
         var params = llama_context_default_params()
         params.n_ctx = UInt32(TidyPrompt.Limits.nContext)
         params.n_batch = UInt32(TidyPrompt.Limits.batchSize)
@@ -422,6 +430,7 @@ public actor LlamaTidier: TextTidying {
             var batch = Array(prompt[offset..<min(offset + TidyPrompt.Limits.batchSize, prompt.count)])
             let status = batch.withUnsafeMutableBufferPointer { llama_decode(context, llama_batch_get_one($0.baseAddress, Int32($0.count))) }
             guard status == 0 else {
+                DiagnosticLog.log(.cleanup, "llama_decode (prompt) returned \(status)")
                 discardContext()
                 throw CoreError.message("\(cleanupModel.shortName) prompt decoding failed (\(status)).")
             }
@@ -444,6 +453,7 @@ public actor LlamaTidier: TextTidying {
             // A small model that starts looping a phrase will not stop on its own, so the loop ends the answer.
             if cleanupModel == .lfm3, TidyPrompt.isRepeating(String(decoding: bytes, as: UTF8.self)) { ended = true; break }
             guard llama_decode(context, llama_batch_get_one(&token, 1)) == 0 else {
+                DiagnosticLog.log(.cleanup, "llama_decode (generation) failed after \(bytes.count) bytes")
                 discardContext()
                 throw CoreError.message("\(cleanupModel.shortName) generation failed.")
             }

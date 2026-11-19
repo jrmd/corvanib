@@ -35,6 +35,9 @@ struct PasteboardSnapshot {
         } ?? []
     }
 
+    /// How much the snapshot holds, for the diagnostic log: how many items and how many megabytes.
+    var summary: String { "\(items.count) item(s), \(items.flatMap(\.values).reduce(0) { $0 + $1.count } / 1_048_576) MB" }
+
     /// Puts the snapshot back. An empty snapshot leaves the pasteboard cleared, as it was.
     func restore(to pasteboard: NSPasteboard = .general) {
         pasteboard.clearContents()
