@@ -48,6 +48,13 @@ final class TidyCommentaryTests: XCTestCase {
         XCTAssertFalse(TidyPrompt.isRepeating(String(repeating: "also, the room is booked. ", count: 2)))
     }
 
+    func testTheByteLevelScanUsedInTheGenerationLoopAgreesForASCII() {
+        let looped = String(repeating: "also, the room is booked. ", count: 5)
+        XCTAssertTrue(TidyPrompt.isRepeating(Array(looped.utf8)))
+        XCTAssertFalse(TidyPrompt.isRepeating(Array("Set a timer for 25 minutes.".utf8)))
+        XCTAssertFalse(TidyPrompt.isRepeating([UInt8]()))
+    }
+
     // MARK: Salvage
 
     func testOnlyAFinishedSentenceIsSalvaged() {

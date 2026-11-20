@@ -151,6 +151,15 @@ private final class DownloadDelegate: NSObject, URLSessionDataDelegate, @uncheck
     private let lock = NSLock()
     private var downloads: [Int: Download] = [:]
 
+    /// The total size in a `Content-Range` header (`bytes 100-199/500` -> 500), or nil when absent or `*`.
+    private static func contentRangeTotal(_ response: HTTPURLResponse) -> Int64? {
+        guard let header = response.value(forHTTPHeaderField: "Content-Range"),
+              let slash = header.lastIndex(of: "/"), slash != header.startIndex else { return nil }
+        let total = header[header.index(after: slash)...]
+        guard total != "*" else { return nil }
+        return Int64(total)
+    }
+
     func register(_ download: Download, for task: URLSessionTask) {
         lock.lock(); downloads[task.taskIdentifier] = download; lock.unlock()
     }
@@ -172,7 +181,11 @@ private final class DownloadDelegate: NSObject, URLSessionDataDelegate, @uncheck
         download.statusCode = http.statusCode
         switch http.statusCode {
         case 206:
-            download.total = download.received + max(response.expectedContentLength, 0)
+            // With an unknown Content-Length, `received + 0` would make the total what is already on disk and
+            // progress would jump to 100% at once; the real total is in Content-Range ("bytes 100-199/500").
+            if let total = Self.contentRangeTotal(http) { download.total = total }
+            else if response.expectedContentLength >= 0 { download.total = download.received + response.expectedContentLength }
+            else { download.total = download.expectedBytes }
         case 200:
             // The server ignored the Range header, so the body is the whole file: start the `.part` file again.
             try? download.handle.truncate(atOffset: 0)

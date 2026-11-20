@@ -189,7 +189,13 @@ private struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .frame(height: 640)
-        .onAppear { launchAtLogin = controller.launchAtLogin; controller.refreshPermissions() }
+        .onAppear {
+            launchAtLogin = controller.launchAtLogin
+            controller.refreshPermissions()
+            // The permissions section is live, so poll at the fast rate while this tab is visible.
+            controller.setPermissionPolling(active: true)
+        }
+        .onDisappear { controller.setPermissionPolling(active: false) }
         .onChange(of: capturing) { _, target in if target == .paste { pasteHint = nil } }
         .onChange(of: controller.pasteLast) { _, _ in pasteHint = nil }
     }

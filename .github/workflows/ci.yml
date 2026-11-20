@@ -22,6 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Missing or malformed translations fail the PR before any build time is spent.
+      - name: Check translations
+        run: python3 Packaging/l10n.py check
+
       - name: Cache SwiftPM build
         uses: actions/cache@v4
         with:

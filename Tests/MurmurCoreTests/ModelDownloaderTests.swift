@@ -83,6 +83,63 @@ final class ModelDownloaderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), body)
     }
 
+    // MARK: Partial content
+
+    func testA206ResumeTakesTheTotalFromContentRange() async throws {
+        let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        let destination = folder.appendingPathComponent("model.gguf")
+        let head = ggufBody(100), tail = Data(repeating: 2, count: 400)
+        try head.write(to: ModelDownloader.partURL(for: destination))
+        // No Content-Length, so the total can only come from Content-Range.
+        let total = head.count + tail.count
+        StubURLProtocol.handler = { _ in
+            .init(status: 206, body: tail, headers: ["Content-Range": "bytes \(head.count)-\(total - 1)/\(total)"])
+        }
+        let progress = ProgressRecorder()
+
+        try await ModelDownloader(configuration: .stubbed, expectedBytes: 99_999).download(from: source, to: destination, progress: { progress.record($0) })
+
+        XCTAssertEqual(try Data(contentsOf: destination), head + tail)
+        XCTAssertEqual(progress.values.last, 1)
+        XCTAssertEqual(StubURLProtocol.requests.last?.value(forHTTPHeaderField: "Range"), "bytes=\(head.count)-")
+    }
+
+    func testA206WithoutContentLengthDoesNotReportCompleteAtOnce() async throws {
+        let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        let destination = folder.appendingPathComponent("model.gguf")
+        let head = ggufBody(100), partial = Data(repeating: 2, count: 200)
+        try head.write(to: ModelDownloader.partURL(for: destination))
+        // Only part of the remaining range arrives. With the total from Content-Range (500) progress is
+        // received/500 and the download fails as incomplete; a total of received + 0 would "complete" at once.
+        StubURLProtocol.handler = { _ in .init(status: 206, body: partial, headers: ["Content-Range": "bytes \(head.count)-499/500"]) }
+        let progress = ProgressRecorder()
+
+        await XCTAssertThrowsErrorAsync(try await ModelDownloader(configuration: .stubbed, expectedBytes: 99_999).download(from: source, to: destination, progress: { progress.record($0) })) { error in
+            XCTAssertTrue(error.localizedDescription.contains("stopped before the whole file"), error.localizedDescription)
+        }
+
+        XCTAssertEqual(progress.values.last, Double(head.count + partial.count) / 500, "the total is 500 from Content-Range, not received + 0")
+        XCTAssertTrue(progress.values.allSatisfy { $0 < 1 }, "progress must not jump to 100% before the file is complete")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    func testA206WithoutContentRangeOrLengthFallsBackToExpectedBytes() async throws {
+        let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        let destination = folder.appendingPathComponent("model.gguf")
+        let head = ggufBody(100), partial = Data(repeating: 2, count: 200)
+        try head.write(to: ModelDownloader.partURL(for: destination))
+        // Neither Content-Range nor Content-Length: the caller's expected size is the total.
+        StubURLProtocol.handler = { _ in .init(status: 206, body: partial, headers: [:]) }
+        let progress = ProgressRecorder()
+
+        await XCTAssertThrowsErrorAsync(try await ModelDownloader(configuration: .stubbed, expectedBytes: 500).download(from: source, to: destination, progress: { progress.record($0) })) { error in
+            XCTAssertTrue(error.localizedDescription.contains("stopped before the whole file"), error.localizedDescription)
+        }
+
+        XCTAssertEqual(progress.values.last, Double(head.count + partial.count) / 500, "the total is the expected 500 bytes")
+        XCTAssertTrue(progress.values.allSatisfy { $0 < 1 })
+    }
+
     // MARK: Failures
 
     func testChecksumMismatchDeletesTheFileAndThrows() async throws {
@@ -224,6 +281,8 @@ final class StubURLProtocol: URLProtocol {
         var body = Data()
         /// false leaves the transfer open, so a test can cancel it mid-flight.
         var finishes = true
+        /// Response headers; when set, they replace the default Content-Length, so a test can omit it.
+        var headers: [String: String]?
     }
     static var handler: (URLRequest) -> Stub = { _ in Stub() }
     static var requests: [URLRequest] = []
@@ -240,7 +299,8 @@ final class StubURLProtocol: URLProtocol {
     override func startLoading() {
         StubURLProtocol.requests.append(request)
         let stub = StubURLProtocol.handler(request)
-        let response = HTTPURLResponse(url: request.url!, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Length": String(stub.body.count)])!
+        let fields = stub.headers ?? ["Content-Length": String(stub.body.count)]
+        let response = HTTPURLResponse(url: request.url!, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: fields)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if !stub.body.isEmpty {
             client?.urlProtocol(self, didLoad: stub.body)

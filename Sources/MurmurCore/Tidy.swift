@@ -264,14 +264,23 @@ public enum TidyPrompt {
 
     /// True when the text ends in a phrase it has already repeated: how a small model loops instead of stopping.
     static func isRepeating(_ text: String, window: Int = 24, repeats: Int = 3) -> Bool {
-        let characters = Array(text)
-        guard characters.count >= window * repeats else { return false }
-        let tail = String(characters.suffix(window))
+        isRepeating(Array(text), window: window, repeats: repeats)
+    }
+
+    /// The same scan over any equatable units. The generation loop calls this on raw UTF-8 bytes, so it never
+    /// has to decode and re-slice the whole buffer per token; for ASCII output bytes and characters agree.
+    static func isRepeating<C: Collection>(_ units: C, window: Int = 24, repeats: Int = 3) -> Bool where C.Element: Equatable, C.Index == Int {
+        guard units.count >= window * repeats else { return false }
+        let tail = Array(units.suffix(window))
         var count = 0, index = 0
-        while index + window <= characters.count {
-            if String(characters[index..<(index + window)]) == tail { count += 1; index += window } else { index += 1 }
+        while index + window <= units.count {
+            if Array(units[index..<(index + window)]) == tail {
+                count += 1
+                if count >= repeats { return true }
+                index += window
+            } else { index += 1 }
         }
-        return count >= repeats
+        return false
     }
 
     /// Whether a run that hit the token limit still produced a finished cleanup rather than a half-written thought.
@@ -502,7 +511,8 @@ public actor LlamaTidier: TextTidying {
             // LFM3 sometimes closes a (disabled) think block and repeats its answer; the text before the tag is the answer.
             if cleanupModel != .custom, bytes.suffix(8).elementsEqual("</think>".utf8) { bytes.removeLast(8); ended = true; break }
             // A small model that starts looping a phrase will not stop on its own, so the loop ends the answer.
-            if cleanupModel == .lfm3, TidyPrompt.isRepeating(String(decoding: bytes, as: UTF8.self)) { ended = true; break }
+            // Byte-level, so the growing buffer is scanned in place instead of decoded per token.
+            if cleanupModel == .lfm3, TidyPrompt.isRepeating(bytes) { ended = true; break }
             guard llama_decode(context, llama_batch_get_one(&token, 1)) == 0 else {
                 DiagnosticLog.log(.cleanup, "llama_decode (generation) failed after \(bytes.count) bytes")
                 discardContext()

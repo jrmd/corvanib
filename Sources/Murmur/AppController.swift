@@ -30,7 +30,6 @@ final class AppController: ObservableObject {
     static func defaultPasteLast(keyCode: Int = 9) -> Shortcut { Shortcut(keys: [keyCode], modifiers: [.option, .shift]) }
 
     @Published private(set) var status: DictationStatus = .idle { didSet { OverlayPresenter.shared.update(controller: self) } }
-    @Published private(set) var menuSymbol = "waveform"
     @Published var errorMessage: String?
     /// The typed error behind `errorMessage`; the overlay picks its screen from `kind`, never from the text.
     @Published private(set) var lastError: DictationError?
@@ -94,7 +93,6 @@ final class AppController: ObservableObject {
             else { isPracticing = false; stopMicrophoneMeter(); OnboardingWindowPresenter.shared.close() }
         }
     }
-    @Published var showSettings = false
     @Published private(set) var microphoneGranted = false
     @Published private(set) var inputMonitoringGranted = false
     @Published private(set) var accessibilityGranted = false
@@ -113,7 +111,7 @@ final class AppController: ObservableObject {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "dictationMode") }
     }
     /// The shortcut that re-pastes the last dictation; ⌥⇧V until the user records another.
-    @Published var pasteLast = AppController.storedShortcut("pasteLastShortcut", legacyKeyCode: "pasteLastKeyCode", legacyModifiers: "pasteLastModifiers", fallback: AppController.defaultPasteLast()) {
+    @Published var pasteLast = AppController.storedShortcut("pasteLastShortcut", legacyKeyCode: "pasteLastKeyCode", legacyModifiers: "pasteLastModifiers", fallback: AppController.defaultPasteLast(keyCode: Int(PasteKeyCode.current()))) {
         didSet { pasteTrigger.reset(); save(pasteLast, forKey: "pasteLastShortcut") }
     }
 
@@ -303,7 +301,7 @@ final class AppController: ObservableObject {
     func setPermissionPolling(active: Bool) { permissionPollingActive = active }
 
     /// A missing permission is worth a one-second poll; once everything is granted, back off to five.
-    private var needsFastPermissionPolling: Bool { !permissionsReady || showOnboarding || showSettings || permissionPollingActive }
+    private var needsFastPermissionPolling: Bool { !permissionsReady || showOnboarding || permissionPollingActive }
 
     private func startPermissionPolling() {
         permissionPollTask?.cancel()
@@ -693,13 +691,6 @@ final class AppController: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
     }
 
-    func startPractice() {
-        lastResult = nil
-        cleanupDuration = nil
-        isPracticing = true
-        enqueueFlow { await self.beginRecording() }
-    }
-
     func openMicrophoneMeter() { if microphoneGranted { startMicrophoneMeter() } }
 
     func stopMicrophoneMeter() {
@@ -742,28 +733,28 @@ final class AppController: ObservableObject {
                 switch state {
                 case .idle:
                     ignoreNextPipelineError = false
-                    status = .idle; menuSymbol = "waveform"
+                    status = .idle
                 case .preparing:
                     ignoreNextPipelineError = false
-                    status = .preparing; menuSymbol = "arrow.down.circle"
+                    status = .preparing
                 case .listening:
                     ignoreNextPipelineError = false
-                    listeningStartedAt = Date(); status = .listening; menuSymbol = "waveform.circle.fill"; tick("Tink")
+                    listeningStartedAt = Date(); status = .listening; tick("Tink")
                 case .transcribing:
                     ignoreNextPipelineError = false
-                    status = .transcribing; menuSymbol = "ellipsis"; tick("Pop")
+                    status = .transcribing; tick("Pop")
                 case .tidying:
                     ignoreNextPipelineError = false
-                    status = .tidying; menuSymbol = "sparkles"
+                    status = .tidying
                 case .error(let error):
                     if ignoreNextPipelineError {
                         // The download the user cancelled reports itself as an error; it is not one.
                         ignoreNextPipelineError = false
-                        status = .idle; menuSymbol = "waveform"
+                        status = .idle
                     } else {
                         lastError = error
                         errorMessage = AppController.localizedMessage(for: error)
-                        status = .error; menuSymbol = "exclamationmark.triangle"
+                        status = .error
                     }
                 }
             }

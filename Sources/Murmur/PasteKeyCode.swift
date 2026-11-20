@@ -31,6 +31,24 @@ enum PasteKeyCode {
         }
     }
 
+    /// The single character `keyCode` types on the current layout, or nil for keys that produce nothing
+    /// (modifiers, function keys) or when the layout cannot be read. Keycaps show this instead of a
+    /// hard-coded QWERTY letter, so ⌥⇧V reads as the key that actually types V.
+    static func character(for keyCode: CGKeyCode) -> Character? {
+        guard keyCode >= 0, keyCode < 128, let layout = currentLayout() else { return nil }
+        return layout.data.withUnsafeBytes { buffer -> Character? in
+            guard let base = buffer.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return nil }
+            var deadKeyState: UInt32 = 0
+            var length = 0
+            var characters = [UniChar](repeating: 0, count: 4)
+            let status = UCKeyTranslate(base, UInt16(keyCode), UInt16(kUCKeyActionDown), 0, layout.keyboardType,
+                                        OptionBits(kUCKeyTranslateNoDeadKeysBit), &deadKeyState,
+                                        characters.count, &length, &characters)
+            guard status == noErr, length == 1, let scalar = UnicodeScalar(characters[0]) else { return nil }
+            return Character(scalar)
+        }
+    }
+
     private static func currentLayout() -> (data: Data, keyboardType: UInt32)? {
         let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()
             ?? TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue()

@@ -28,6 +28,7 @@ private struct DebugPreview {
 struct OnboardingView: View {
     @ObservedObject var controller: AppController
     let onFinish: () -> Void
+    @Environment(\.openSettings) private var openSettings
 
     @State private var step: SetupStep
     @State private var accessibilityRequested = false
@@ -35,6 +36,8 @@ struct OnboardingView: View {
     @State private var capturing = false
     @State private var held: Shortcut?
     @State private var downloadStart: Date?
+    /// When the clean-up model's own download started, so its row can show the same ETA as the speech row.
+    @State private var cleanupStart: Date?
 
     init(controller: AppController, onFinish: @escaping () -> Void) {
         self.controller = controller
@@ -81,6 +84,10 @@ struct OnboardingView: View {
         if controller.errorMessage != nil { return .failed }
         return .notDownloaded
     }
+    /// True while the phase description names the clean-up model, i.e. its download is the active one.
+    private var cleanupActive: Bool {
+        modelsPhase == .downloading && controller.prepareDescription.contains(controller.cleanupModel.shortName)
+    }
 
     // MARK: Body
 
@@ -113,12 +120,6 @@ struct OnboardingView: View {
         }
         .ignoresSafeArea()
         .tint(.murmurCoral)
-        .task {
-            while !Task.isCancelled {
-                controller.refreshPermissions()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
         .onChange(of: step) { _, value in
             UserDefaults.standard.set(value.rawValue, forKey: "onboardingStep")
             if value == .microphone { controller.openMicrophoneMeter() } else { controller.stopMicrophoneMeter() }
@@ -128,6 +129,7 @@ struct OnboardingView: View {
             if shown, step == .microphone { controller.openMicrophoneMeter() }
             else if !shown { controller.stopMicrophoneMeter() }
         }
+        .onChange(of: cleanupActive) { _, active in cleanupStart = active ? (cleanupStart ?? Date()) : nil }
         .onAppear {
             if step == .microphone { controller.openMicrophoneMeter() }
             UserDefaults.standard.set(step.rawValue, forKey: "onboardingStep")
@@ -434,7 +436,6 @@ struct OnboardingView: View {
         let desc = controller.prepareDescription
         let cleanup = controller.cleanupModel
         let parakeetDone = modelsPhase == .ready || desc.contains(cleanup.shortName)
-        let cleanupActive = modelsPhase == .downloading && desc.contains(cleanup.shortName)
         let debugFraction: Double? = DebugPreview.models == "downloading" ? 0.64 : nil
         let fraction = debugFraction ?? controller.prepareFraction
         let speech = controller.speechModel
@@ -451,7 +452,7 @@ struct OnboardingView: View {
                              choices: AnyView(ChoiceControl(options: SpeechModel.allCases, selection: Binding(get: { controller.speechModel }, set: { model in Task { await controller.chooseSpeechModel(model) } }),
                                                             label: \.shortName, enabled: !locked)))
                     ModelRow(symbol: "sparkles", name: "Clean-up model", detail: "\(cleanup.summary) · \(cleanupSize)", size: cleanupSize,
-                             state: modelsPhase == .ready ? .ready : cleanupActive ? .downloading(nil, started: nil) : modelsPhase == .downloading ? .queued : .idle,
+                             state: modelsPhase == .ready ? .ready : cleanupActive ? .downloading(fraction, started: cleanupStart) : modelsPhase == .downloading ? .queued : .idle,
                              choices: AnyView(ChoiceControl(options: CleanupModel.builtIn, selection: Binding(get: { controller.cleanupModel }, set: { model in Task { await controller.chooseCleanupModel(model) } }),
                                                             label: \.displayName, enabled: !locked)))
                 }
@@ -499,7 +500,7 @@ struct OnboardingView: View {
                     Text("Speech recognition and clean-up, about \(total) in total.").font(.system(size: 12.5)).foregroundStyle(OB.secondary)
                 }
                 Spacer(minLength: 8)
-                Button("Open Settings") { NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) }.buttonStyle(GlassCapsuleStyle(small: true))
+                Button("Open Settings") { NSApp.activate(); openSettings() }.buttonStyle(GlassCapsuleStyle(small: true))
             }
             .padding(14).obCard()
         }
@@ -557,10 +558,21 @@ struct OnboardingView: View {
             GlassEffectContainer(spacing: 12) {
                 HStack(spacing: 12) {
                     tip(AnyView(Image("MenuBarIcon").resizable().renderingMode(.template).frame(width: 16, height: 16).foregroundStyle(Color.murmurCoral)), "Murmur lives in your menu bar", "Settings, history and models are there.")
-                    tip(AnyView(Text(verbatim: "fn").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.murmurCoral)), "Hold \(shortcut) anywhere", "Mail, Slack, Notes, your code editor…")
+                    let shortcutTip: LocalizedStringKey = controller.mode == .toggle ? "Press \(shortcut) anywhere" : "Hold \(shortcut) anywhere"
+                    tip(shortcutTipIcon(for: controller.hotkey), shortcutTip, "Mail, Slack, Notes, your code editor…")
                 }
             }
         }
+    }
+
+    /// The shortcut as a small badge: an SF symbol for a mouse button, else the keycap labels, so the tip
+    /// shows the shortcut the user actually recorded instead of a hard-coded fn.
+    private func shortcutTipIcon(for shortcut: Shortcut) -> AnyView {
+        let parts = ShortcutLabel.parts(for: shortcut)
+        if !shortcut.buttons.isEmpty, let symbol = parts.compactMap(\.symbol).first {
+            return AnyView(Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.murmurCoral))
+        }
+        return AnyView(Text(verbatim: ShortcutLabel.name(of: shortcut, separator: " ")).font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.murmurCoral))
     }
 
     private func tip(_ icon: AnyView, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
@@ -762,16 +774,30 @@ enum ShortcutLabel {
             : String(localized: "Mouse Button \(button + 1)", comment: "Name of an extra mouse button shown on a shortcut keycap; the number is the button's position, 4 for the first side button.")
     }
 
+    /// Keys whose label is not the character they type: control keys, arrows and function keys.
+    private static let specialKeyNames: [Int: String] = [
+        49: "Space", 36: "Return", 48: "Tab", 53: "Esc", 51: "Delete", 76: "Enter", 123: "←", 124: "→", 125: "↓", 126: "↑",
+        122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
+    ]
+
+    /// QWERTY labels for printable keys, used when the active layout cannot be read.
+    private static let fallbackKeyNames: [Int: String] = [
+        0: "A", 11: "B", 8: "C", 2: "D", 14: "E", 3: "F", 5: "G", 4: "H", 34: "I", 38: "J", 40: "K", 37: "L", 46: "M",
+        45: "N", 31: "O", 35: "P", 12: "Q", 15: "R", 1: "S", 17: "T", 32: "U", 9: "V", 13: "W", 7: "X", 16: "Y", 6: "Z",
+        18: "1", 19: "2", 20: "3", 21: "4", 23: "5", 22: "6", 26: "7", 28: "8", 25: "9", 29: "0",
+        27: "-", 24: "=", 33: "[", 30: "]", 41: ";", 39: "'", 43: ",", 47: ".", 44: "/", 42: "\\", 50: "`",
+    ]
+
+    /// The keycap label for a key code: the character it types on the active keyboard layout, so a shortcut
+    /// recorded on AZERTY shows the AZERTY letter, falling back to the names above.
     private static func keyName(_ code: Int) -> String {
-        let names: [Int: String] = [
-            49: "Space", 36: "Return", 48: "Tab", 53: "Esc", 51: "Delete", 76: "Enter", 123: "←", 124: "→", 125: "↓", 126: "↑",
-            122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
-            0: "A", 11: "B", 8: "C", 2: "D", 14: "E", 3: "F", 5: "G", 4: "H", 34: "I", 38: "J", 40: "K", 37: "L", 46: "M",
-            45: "N", 31: "O", 35: "P", 12: "Q", 15: "R", 1: "S", 17: "T", 32: "U", 9: "V", 13: "W", 7: "X", 16: "Y", 6: "Z",
-            18: "1", 19: "2", 20: "3", 21: "4", 23: "5", 22: "6", 26: "7", 28: "8", 25: "9", 29: "0",
-            27: "-", 24: "=", 33: "[", 30: "]", 41: ";", 39: "'", 43: ",", 47: ".", 44: "/", 42: "\\", 50: "`",
-        ]
-        return names[code] ?? "Key \(code)"
+        if let name = specialKeyNames[code] { return name }
+        if let character = PasteKeyCode.character(for: CGKeyCode(code)), !character.isWhitespace,
+           character.isLetter || character.isNumber || character.isPunctuation || character.isSymbol {
+            let upper = String(character).uppercased()
+            return upper.count == 1 ? upper : String(character)
+        }
+        return fallbackKeyNames[code] ?? "Key \(code)"
     }
 }
 
