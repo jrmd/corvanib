@@ -55,6 +55,22 @@ public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
     public func remove(id: UUID) { entries.removeAll { $0.id == id }; flushIfNeeded() }
     public func update(_ entry: DictionaryEntry) { if let i = entries.firstIndex(where: { $0.id == entry.id }) { entries[i] = entry } }
 
+    /// Adds a spelling, or updates the entry whose `heard` matches ignoring case. Returns false when `heard` is blank.
+    @discardableResult
+    public func upsert(heard: String, replacement: String, caseSensitive: Bool = false) -> Bool {
+        let heard = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        let replacement = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !heard.isEmpty else { return false }
+        if var existing = entries.first(where: { $0.heard.caseInsensitiveCompare(heard) == .orderedSame }) {
+            existing.replacement = replacement; existing.caseSensitive = caseSensitive; existing.enabled = true
+            update(existing)
+            flush()
+        } else {
+            add(DictionaryEntry(heard: heard, replacement: replacement, caseSensitive: caseSensitive))
+        }
+        return true
+    }
+
     /// Replaces the whole dictionary with the JSON file's contents.
     public func `import`(from url: URL) throws {
         entries = try JSONDecoder().decode([DictionaryEntry].self, from: Data(contentsOf: url))
@@ -233,5 +249,16 @@ private final class RegexCache: @unchecked Sendable {
         storage[key] = regex
         lock.unlock()
         return regex
+    }
+}
+
+public enum DictationWords {
+    /// Unique words in order of first use, without outer punctuation; inner apostrophes and hyphens stay.
+    public static func tokens(in text: String) -> [String] {
+        var seen = Set<String>()
+        return text.split(whereSeparator: \.isWhitespace).compactMap { raw in
+            let word = raw.trimmingCharacters(in: CharacterSet.letters.union(.decimalDigits).inverted)
+            return word.isEmpty || !seen.insert(word.lowercased()).inserted ? nil : word
+        }
     }
 }

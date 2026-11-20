@@ -236,4 +236,48 @@ final class DictionaryStoreTests: XCTestCase {
         XCTAssertEqual(DictionaryReplacer.apply("a b", entries: entries), "first")
         XCTAssertEqual(DictionaryReplacer.apply("a b c", entries: [DictionaryEntry(heard: "a", replacement: "1"), DictionaryEntry(heard: "a b", replacement: "2")]), "2 c")
     }
+
+    // MARK: Quick add
+
+    func testUpsertInsertsTrimmedEnabledEntryAndFlushes() throws {
+        let (store, url) = makeStore()
+        XCTAssertTrue(store.upsert(heard: "  g p u i \n", replacement: " GPUI ", caseSensitive: true))
+        let saved = try persisted(url)
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(saved[0].heard, "g p u i")
+        XCTAssertEqual(saved[0].replacement, "GPUI")
+        XCTAssertTrue(saved[0].caseSensitive)
+        XCTAssertTrue(saved[0].enabled)
+    }
+
+    func testUpsertUpdatesExistingEntryIgnoringCase() throws {
+        let (store, url) = makeStore()
+        let original = DictionaryEntry(heard: "Jerome Duncan", replacement: "old", caseSensitive: true, enabled: false)
+        store.add(original)
+        XCTAssertTrue(store.upsert(heard: "jerome duncan", replacement: "Jerome Duncan"))
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertEqual(store.entries[0].id, original.id)
+        XCTAssertEqual(store.entries[0].heard, "Jerome Duncan")
+        XCTAssertEqual(store.entries[0].replacement, "Jerome Duncan")
+        XCTAssertFalse(store.entries[0].caseSensitive)
+        XCTAssertTrue(store.entries[0].enabled)
+        XCTAssertEqual(try persisted(url), store.entries)
+    }
+
+    func testUpsertRejectsBlankHeard() throws {
+        let (store, url) = makeStore()
+        XCTAssertFalse(store.upsert(heard: "  \n ", replacement: "x"))
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testDictationWordsStripOuterPunctuationAndKeepInnerMarks() {
+        XCTAssertEqual(DictationWords.tokens(in: "Hello, \u{201C}world\u{201D}! It's a well-known (GPU) thing..."),
+                       ["Hello", "world", "It's", "a", "well-known", "GPU", "thing"])
+    }
+
+    func testDictationWordsAreUniqueIgnoringCaseAndSkipPunctuationOnly() {
+        XCTAssertEqual(DictationWords.tokens(in: "the The THE — cat, - cat\nsat"), ["the", "cat", "sat"])
+        XCTAssertEqual(DictationWords.tokens(in: " ... ").count, 0)
+    }
 }

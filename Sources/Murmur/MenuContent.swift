@@ -31,6 +31,9 @@ struct MenuContent: View {
             if controller.historyLimit > 0 {
                 HistorySubmenu(controller: controller)
             }
+            MenuRow(symbol: "text.book.closed", title: "Add to Dictionary…", subtitle: controller.lastInserted == nil ? nil : String(localized: "Fix a misheard word from your last dictation")) {
+                QuickDictionaryPresenter.shared.show(controller: controller)
+            }
             Rule()
             MenuRow(symbol: "gearshape", title: "Settings…", shortcut: "⌘,") { NSApp.activate(); openSettings() }
                 .keyboardShortcut(",")
