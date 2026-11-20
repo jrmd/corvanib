@@ -155,6 +155,10 @@
       "comment": "Download progress. The first placeholder is a percentage, the second a file size."
     },
     {
+      "key": "30 seconds left",
+      "comment": "VoiceOver: the dictation will stop recording in 30 seconds."
+    },
+    {
       "key": "A second shortcut that works exactly like the first.",
       "comment": "Subtitle under the alternative shortcut setting; the first shortcut is the dictation shortcut above it."
     },
@@ -187,6 +191,10 @@
       "comment": "Title of the sheet listing third-party components."
     },
     {
+      "key": "Add",
+      "comment": ""
+    },
+    {
       "key": "Add Word",
       "comment": "Button that adds a dictionary entry."
     },
@@ -195,8 +203,32 @@
       "comment": "Dictionary empty state detail."
     },
     {
+      "key": "Add to Dictionary",
+      "comment": "Title of the quick-add panel, also used as its accessibility title."
+    },
+    {
+      "key": "Add to Dictionary…",
+      "comment": ""
+    },
+    {
       "key": "Add word",
       "comment": "Tooltip on the button that adds a dictionary entry."
+    },
+    {
+      "key": "Added",
+      "comment": ""
+    },
+    {
+      "key": "After 1 hour",
+      "comment": ""
+    },
+    {
+      "key": "After 15 minutes",
+      "comment": ""
+    },
+    {
+      "key": "After 30 minutes",
+      "comment": ""
     },
     {
       "key": "After a one-time model download, no internet needed.",
@@ -351,12 +383,24 @@
       "comment": "Accessibility hint for a recent dictation in the menu."
     },
     {
+      "key": "Copies what was said, before clean-up",
+      "comment": ""
+    },
+    {
+      "key": "Copy raw transcript",
+      "comment": ""
+    },
+    {
       "key": "Copy to clipboard",
       "comment": "Tooltip on a recent dictation in the menu."
     },
     {
       "key": "Copy to clipboard only",
       "comment": "Output option: only put the text on the clipboard."
+    },
+    {
+      "key": "Copy to clipboard. ⌥-click to paste.",
+      "comment": ""
     },
     {
       "key": "Core ML speech recognition runtime for Apple silicon · Apache 2.0",
@@ -384,7 +428,7 @@
     },
     {
       "key": "Denied",
-      "comment": "Permission state: the user refused it."
+      "comment": "Permission state: the user refused it.\nStatus pill: the permission was refused."
     },
     {
       "key": "Details",
@@ -447,6 +491,10 @@
       "comment": "Button that opens the custom clean-up model sheet."
     },
     {
+      "key": "Either",
+      "comment": ""
+    },
+    {
       "key": "Enabled for %@",
       "comment": "Accessibility label of a dictionary checkbox. The placeholder is the word."
     },
@@ -479,8 +527,16 @@
       "comment": "Setup footer: close setup."
     },
     {
+      "key": "Fix a misheard word from your last dictation",
+      "comment": ""
+    },
+    {
       "key": "Fix names and jargon Murmur mishears.\nReplacements run on your Mac before text is pasted.",
       "comment": "Header of the dictionary tab."
+    },
+    {
+      "key": "Frees RAM while you aren’t dictating. The models reload on your next dictation, which then starts a few seconds later.",
+      "comment": ""
     },
     {
       "key": "General",
@@ -500,7 +556,7 @@
     },
     {
       "key": "Granted",
-      "comment": "Permission state: the user allowed it."
+      "comment": "Permission state: the user allowed it.\nStatus pill: the permission was granted."
     },
     {
       "key": "Grant…",
@@ -575,12 +631,20 @@
       "comment": "Badge on the model row that dictation is currently using."
     },
     {
+      "key": "Input",
+      "comment": ""
+    },
+    {
       "key": "Input Monitoring",
       "comment": "Settings permission row, and the name of the macOS Input Monitoring pane."
     },
     {
       "key": "Input Monitoring lets Murmur notice your shortcut while another app is in front.",
       "comment": "Lead paragraph on the input monitoring step."
+    },
+    {
+      "key": "Key",
+      "comment": ""
     },
     {
       "key": "Last %lld dictations",
@@ -601,6 +665,14 @@
     {
       "key": "Launch at login: %@",
       "comment": "Error shown when turning launch at login on or off failed. The placeholder is the system's own reason."
+    },
+    {
+      "key": "Left",
+      "comment": ""
+    },
+    {
+      "key": "Left %@",
+      "comment": "Keycap for the left-hand modifier key; the placeholder is the key's symbol, such as ⌘."
     },
     {
       "key": "Licence",
@@ -679,6 +751,10 @@
       "comment": "Shown instead of the microphone name when the input device could not be opened."
     },
     {
+      "key": "Middle Click",
+      "comment": "Name of the middle mouse button shown on a shortcut keycap."
+    },
+    {
       "key": "Mode",
       "comment": "Label of the dictation mode picker."
     },
@@ -693,6 +769,10 @@
     {
       "key": "Models not ready",
       "comment": "Title of the dictation overlay when the models are still loading."
+    },
+    {
+      "key": "Mouse Button %lld",
+      "comment": "Name of an extra mouse button shown on a shortcut keycap; the number is the button's position, 4 for the first side button."
     },
     {
       "key": "Murmur app icon",
@@ -737,6 +817,14 @@
     {
       "key": "Murmur · %@",
       "comment": "Accessibility label of the menu-bar item: the app name, a middle dot, then the current state such as Listening."
+    },
+    {
+      "key": "Mute audio while listening",
+      "comment": ""
+    },
+    {
+      "key": "Mutes system sound while you dictate, then restores it.",
+      "comment": ""
     },
     {
       "key": "NVIDIA speech recognition models · CC BY 4.0",
@@ -831,12 +919,20 @@
       "comment": "Accessibility hint on a link button."
     },
     {
+      "key": "Optional. Does the same as the shortcut above.",
+      "comment": ""
+    },
+    {
       "key": "Output",
       "comment": "Section header in Settings."
     },
     {
       "key": "PRACTICE AREA",
       "comment": "Heading above the practice result in setup."
+    },
+    {
+      "key": "Paste",
+      "comment": ""
     },
     {
       "key": "Paste Last Dictation",
@@ -851,6 +947,10 @@
       "comment": "Output option: paste the text into the frontmost app."
     },
     {
+      "key": "Paste into the app you were using",
+      "comment": ""
+    },
+    {
       "key": "Paste last dictation",
       "comment": "Label of the paste-last-dictation shortcut setting."
     },
@@ -861,6 +961,10 @@
     {
       "key": "Pasted",
       "comment": "Overlay label after a dictation was pasted into the frontmost app."
+    },
+    {
+      "key": "Pastes this dictation into the previous app",
+      "comment": ""
     },
     {
       "key": "Pastes your last dictation again, without recording.",
@@ -877,6 +981,10 @@
     {
       "key": "Pick how you start dictating. You can change this later in Settings.",
       "comment": "Lead paragraph on the shortcut step."
+    },
+    {
+      "key": "Pick one to stop a Bluetooth headset switching to phone quality while you dictate.",
+      "comment": ""
     },
     {
       "key": "Pick your models and download them once. Dictation then works offline.",
@@ -901,6 +1009,10 @@
     {
       "key": "Press",
       "comment": "Menu header before the shortcut keycaps, as in “Press ⌥V to dictate”."
+    },
+    {
+      "key": "Press %@ anywhere",
+      "comment": ""
     },
     {
       "key": "Press a key…",
@@ -945,6 +1057,10 @@
     {
       "key": "Quit Murmur",
       "comment": "Menu row that quits the app."
+    },
+    {
+      "key": "Raw copied",
+      "comment": ""
     },
     {
       "key": "Reached the 5-minute limit",
@@ -1033,6 +1149,14 @@
     {
       "key": "Retry",
       "comment": "Setup footer: try the model download again."
+    },
+    {
+      "key": "Right",
+      "comment": ""
+    },
+    {
+      "key": "Right %@",
+      "comment": "Keycap for the right-hand modifier key; the placeholder is the key's symbol, such as ⌘."
     },
     {
       "key": "Run any GGUF model from Hugging Face with your own prompt, for example one that covers more languages.",
@@ -1135,6 +1259,10 @@
       "comment": "Shown in the menu while a model download is starting."
     },
     {
+      "key": "Starts and stops dictation.",
+      "comment": ""
+    },
+    {
       "key": "Status: %@",
       "comment": "Accessibility label of a status pill. The placeholder is the pill's own text."
     },
@@ -1187,8 +1315,16 @@
       "comment": "Label of the clean-up strictness picker."
     },
     {
+      "key": "System Default",
+      "comment": ""
+    },
+    {
       "key": "System prompt",
       "comment": "Label of the system prompt editor."
+    },
+    {
+      "key": "Tap what Murmur misheard",
+      "comment": ""
     },
     {
       "key": "That doesn’t look like a Hugging Face link. Paste a model page URL or owner/name.",
@@ -1197,6 +1333,10 @@
     {
       "key": "That’s it. Murmur asks once and remembers.",
       "comment": "Setup step: the last instruction on the microphone step."
+    },
+    {
+      "key": "The chosen microphone isn’t connected, so Murmur uses the system default.",
+      "comment": ""
     },
     {
       "key": "The file includes local app events and crash summaries for this build. Review it before sharing.",
@@ -1239,8 +1379,20 @@
       "comment": "Setup instruction. The placeholder is the app name."
     },
     {
+      "key": "Unavailable microphone",
+      "comment": ""
+    },
+    {
+      "key": "Unload from memory when idle",
+      "comment": ""
+    },
+    {
       "key": "Updates",
       "comment": "Section header in About."
+    },
+    {
+      "key": "Updates the existing entry",
+      "comment": ""
     },
     {
       "key": "Use",
@@ -1261,6 +1413,18 @@
     {
       "key": "Welcome to Murmur",
       "comment": "Title of the setup window, also used as its accessibility title."
+    },
+    {
+      "key": "What Murmur wrote",
+      "comment": ""
+    },
+    {
+      "key": "What you meant",
+      "comment": ""
+    },
+    {
+      "key": "Which key",
+      "comment": ""
     },
     {
       "key": "Working…",
@@ -1345,6 +1509,10 @@
     {
       "key": "”",
       "comment": "Closing curly quote that ends the words the user dictated in the practice result."
+    },
+    {
+      "key": "⌥-click to paste",
+      "comment": ""
     }
   ]
 }
