@@ -29,7 +29,13 @@ final class AppController: ObservableObject {
     /// ⌥⇧V, with the key code of whichever key types V on the current layout.
     static func defaultPasteLast(keyCode: Int = 9) -> Shortcut { Shortcut(keys: [keyCode], modifiers: [.option, .shift]) }
 
-    @Published private(set) var status: DictationStatus = .idle { didSet { OverlayPresenter.shared.update(controller: self) } }
+    @Published private(set) var status: DictationStatus = .idle {
+        didSet {
+            // Every way out of listening passes here, before the stop sound, so the speakers are back for it.
+            if oldValue == .listening && status != .listening { restoreOutput() }
+            OverlayPresenter.shared.update(controller: self)
+        }
+    }
     @Published var errorMessage: String?
     /// The typed error behind `errorMessage`; the overlay picks its screen from `kind`, never from the text.
     @Published private(set) var lastError: DictationError?
@@ -67,6 +73,12 @@ final class AppController: ObservableObject {
     }
     @Published private(set) var inputDevices = AudioDevices.inputDevices()
     @Published var playSounds = UserDefaults.standard.object(forKey: "playSounds") as? Bool ?? true { didSet { UserDefaults.standard.set(playSounds, forKey: "playSounds") } }
+    @Published var muteWhileListening = UserDefaults.standard.bool(forKey: "muteWhileListening") {
+        didSet {
+            UserDefaults.standard.set(muteWhileListening, forKey: "muteWhileListening")
+            if muteWhileListening { if status == .listening { muteOutput() } } else { restoreOutput() }
+        }
+    }
     @Published var cleanupLevel = AppController.storedCleanupLevel() {
         didSet {
             UserDefaults.standard.set(cleanupLevel.rawValue, forKey: "cleanupLevel")
@@ -134,6 +146,8 @@ final class AppController: ObservableObject {
     /// True while either dictation shortcut is down.
     private var heldHotkey: Bool { hotkeyTrigger.isActive || alternateTrigger.isActive }
     private var stateTask: Task<Void, Never>?
+    private let outputMuter = OutputMuter()
+    private var muteTask: Task<Void, Never>?
     private var levelTask: Task<Void, Never>?
     private var progressTask: Task<Void, Never>?
     private var eventsTask: Task<Void, Never>?
@@ -264,7 +278,7 @@ final class AppController: ObservableObject {
         }
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             // An edit made in the last debounce window would otherwise be lost on quit.
-            MainActor.assumeIsolated { self?.dictionary.flush(); Diagnostics.end() }
+            MainActor.assumeIsolated { self?.restoreOutput(); self?.dictionary.flush(); Diagnostics.end() }
         }
         if modelsReady { Task { await prepare() } }
         #if DEBUG
@@ -686,10 +700,29 @@ final class AppController: ObservableObject {
         objectWillChange.send()
     }
 
-    private func tick(_ name: String) {
-        guard playSounds, let sound = NSSound(named: NSSound.Name(name)) else { return }
+    /// Returns how long the sound plays, so muting can wait for it.
+    @discardableResult
+    private func tick(_ name: String) -> TimeInterval {
+        guard playSounds, let sound = NSSound(named: NSSound.Name(name)) else { return 0 }
         sound.volume = 0.35
         sound.play()
+        return sound.duration
+    }
+
+    private func muteOutput(after delay: TimeInterval = 0) {
+        guard muteWhileListening else { return }
+        muteTask?.cancel()
+        muteTask = Task {
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled, status == .listening, muteWhileListening else { return }
+            outputMuter.mute()
+        }
+    }
+
+    private func restoreOutput() {
+        muteTask?.cancel()
+        muteTask = nil
+        outputMuter.restore()
     }
 
     func toggleRecording() async {
@@ -775,7 +808,7 @@ final class AppController: ObservableObject {
                     status = .preparing
                 case .listening:
                     ignoreNextPipelineError = false
-                    listeningStartedAt = Date(); status = .listening; tick("Tink")
+                    listeningStartedAt = Date(); status = .listening; muteOutput(after: tick("Tink"))
                 case .transcribing:
                     ignoreNextPipelineError = false
                     status = .transcribing; tick("Pop")

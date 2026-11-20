@@ -177,6 +177,7 @@ private struct GeneralSettings: View {
                     }.labelsHidden().pickerStyle(.menu).fixedSize()
                 }
                 Toggle(isOn: $controller.playSounds) { SettingLabel(title: "Play sounds", subtitle: "A soft tick when Murmur starts and stops listening.") }
+                Toggle(isOn: $controller.muteWhileListening) { SettingLabel(title: "Mute audio while listening", subtitle: "Mutes system sound while you dictate, then restores it.") }
                 Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: { value in controller.setLaunchAtLogin(value); launchAtLogin = controller.launchAtLogin }))
             }
 

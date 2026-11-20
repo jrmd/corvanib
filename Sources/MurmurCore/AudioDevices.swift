@@ -84,7 +84,7 @@ public enum AudioDevices {
         return result?.takeRetainedValue() as String?
     }
 
-    private static func value<T>(of object: AudioObjectID, _ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope) -> T? {
+    static func value<T>(of object: AudioObjectID, _ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope) -> T? {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
         var size = UInt32(MemoryLayout<T>.size)
         let result = UnsafeMutablePointer<T>.allocate(capacity: 1)
