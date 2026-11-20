@@ -57,6 +57,15 @@ final class AppController: ObservableObject {
     @Published var outputMode = OutputMode(rawValue: UserDefaults.standard.string(forKey: "outputMode") ?? "") ?? .paste {
         didSet { UserDefaults.standard.set(outputMode.rawValue, forKey: "outputMode") }
     }
+    /// The pinned microphone's UID; nil follows the system default. Keeping Bluetooth headsets out of their phone-quality mode is the usual reason to pin one.
+    @Published var preferredInputDeviceUID = UserDefaults.standard.string(forKey: "preferredInputDeviceUID") {
+        didSet {
+            UserDefaults.standard.set(preferredInputDeviceUID, forKey: "preferredInputDeviceUID")
+            Task { [pipeline, preferredInputDeviceUID] in await pipeline.setInputDeviceUID(preferredInputDeviceUID) }
+            if meterEngine != nil { startMicrophoneMeter() }
+        }
+    }
+    @Published private(set) var inputDevices = AudioDevices.inputDevices()
     @Published var playSounds = UserDefaults.standard.object(forKey: "playSounds") as? Bool ?? true { didSet { UserDefaults.standard.set(playSounds, forKey: "playSounds") } }
     @Published var cleanupLevel = AppController.storedCleanupLevel() {
         didSet {
@@ -141,6 +150,7 @@ final class AppController: ObservableObject {
     private var meterEngine: AVAudioEngine?
     private var meterConfigObserver: NSObjectProtocol?
     private var cleanupToggleTask: Task<Void, Never>?
+    private var deviceObserver: AudioDeviceObserver?
     private var resumeSetupAfterInputGrant = false
     private var activationObserver: NSObjectProtocol?
     private var terminationObserver: NSObjectProtocol?
@@ -227,8 +237,10 @@ final class AppController: ObservableObject {
             cleanupModel: AppController.storedCleanupModel(),
             speechModel: AppController.storedSpeechModel(),
             cleanupEnabled: AppController.storedCleanupEnabled(),
-            cleanupLevel: AppController.storedCleanupLevel()
+            cleanupLevel: AppController.storedCleanupLevel(),
+            preferredInputDeviceUID: UserDefaults.standard.string(forKey: "preferredInputDeviceUID")
         )
+        deviceObserver = AudioDevices.observeChanges { [weak self] in Task { @MainActor in self?.devicesChanged() } }
         refreshPermissions()
         logSettings()
         inputGrantedAtLaunch = inputMonitoringGranted
@@ -705,6 +717,15 @@ final class AppController: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
     }
 
+    func refreshInputDevices() {
+        let devices = AudioDevices.inputDevices()
+        if devices != inputDevices { inputDevices = devices }
+    }
+
+    private func devicesChanged() {
+        refreshInputDevices()
+        if meterEngine != nil { startMicrophoneMeter() }
+    }
     func openMicrophoneMeter() { if microphoneGranted { startMicrophoneMeter() } }
 
     func stopMicrophoneMeter() {
@@ -717,10 +738,11 @@ final class AppController: ObservableObject {
 
     private func startMicrophoneMeter() {
         stopMicrophoneMeter()
-        inputDeviceName = AVCaptureDevice.default(for: .audio)?.localizedName ?? String(localized: "Default microphone", comment: "Name shown for the microphone when macOS does not report a device name.")
+        let pinned = preferredInputDeviceUID.flatMap { uid in inputDevices.first { $0.uid == uid } }
+        inputDeviceName = pinned?.name ?? AVCaptureDevice.default(for: .audio)?.localizedName ?? String(localized: "Default microphone", comment: "Name shown for the microphone when macOS does not report a device name.")
         let engine = AVAudioEngine()
         do {
-            try MicrophoneInput.start(engine, bufferSize: 1024) { [weak self] buffer, _ in
+            try MicrophoneInput.start(engine, bufferSize: 1024, preferredDeviceUID: preferredInputDeviceUID) { [weak self] buffer, _ in
                 guard let samples = buffer.floatChannelData?[0] else { return }
                 let count = Int(buffer.frameLength)
                 guard count > 0 else { return }

@@ -97,6 +97,10 @@ private struct GeneralSettings: View {
         )
     }
 
+    private var unavailableMicrophone: Bool {
+        controller.preferredInputDeviceUID.map { saved in !controller.inputDevices.contains { $0.uid == saved } } ?? false
+    }
+
     var body: some View {
         Form {
             Section {
@@ -150,6 +154,20 @@ private struct GeneralSettings: View {
                 Text("Changes save automatically. Murmur listens for the shortcut even when it’s in the background.")
             }
 
+            Section {
+                LabeledContent {
+                    Picker("Microphone", selection: $controller.preferredInputDeviceUID) {
+                        Text("System Default").tag(String?.none)
+                        ForEach(controller.inputDevices) { device in Text(device.name).tag(String?.some(device.uid)) }
+                        if let saved = controller.preferredInputDeviceUID, !controller.inputDevices.contains(where: { $0.uid == saved }) {
+                            Text("Unavailable microphone").tag(String?.some(saved))
+                        }
+                    }.labelsHidden().pickerStyle(.menu).fixedSize()
+                } label: {
+                    SettingLabel(title: "Microphone", subtitle: unavailableMicrophone ? "The chosen microphone isn’t connected, so Murmur uses the system default." : "Pick one to stop a Bluetooth headset switching to phone quality while you dictate.")
+                }
+            } header: { Text("Input") }
+
             Section("Output") {
                 Toggle(isOn: $controller.cleanupEnabled) { SettingLabel(title: "Clean up dictation", subtitle: "Removes filler words and fixes punctuation, on your Mac.") }
                 LabeledContent("After dictating") {
@@ -192,6 +210,7 @@ private struct GeneralSettings: View {
         .onAppear {
             launchAtLogin = controller.launchAtLogin
             controller.refreshPermissions()
+            controller.refreshInputDevices()
             // The permissions section is live, so poll at the fast rate while this tab is visible.
             controller.setPermissionPolling(active: true)
         }

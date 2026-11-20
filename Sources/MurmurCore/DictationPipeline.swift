@@ -90,7 +90,8 @@ private final class Capture: @unchecked Sendable {
     private static let restartDelay: TimeInterval = 0.2
     private let levels: Broadcast<Float>
     private let onLimit: @Sendable () -> Void
-    init(levels: Broadcast<Float>, onLimit: @escaping @Sendable () -> Void) { self.levels = levels; self.onLimit = onLimit }
+    private let preferredDeviceUID: String?
+    init(levels: Broadcast<Float>, preferredDeviceUID: String?, onLimit: @escaping @Sendable () -> Void) { self.levels = levels; self.preferredDeviceUID = preferredDeviceUID; self.onLimit = onLimit }
     /// Starts the engine and keeps it running across route changes. Bluetooth headsets switch from their output
     /// profile to the hands-free one the moment the microphone opens, which changes the format and stops the engine;
     /// that is expected, so the capture restarts itself on the new format instead of failing.
@@ -122,7 +123,7 @@ private final class Capture: @unchecked Sendable {
         }
         var converter: AVAudioConverter?
         var lastFormat: AVAudioFormat?
-        try MicrophoneInput.start(engine, bufferSize: 4096) { [weak self] buffer, _ in
+        try MicrophoneInput.start(engine, bufferSize: 4096, preferredDeviceUID: preferredDeviceUID) { [weak self] buffer, _ in
             guard let self else { return }
             let source = buffer.format
             // Route changes can briefly deliver 0-frame or 0 Hz buffers before the new format settles.
@@ -256,6 +257,7 @@ public actor DictationPipeline {
     private let dictionary: DictionaryStore?
     private var cleanupEnabled = true
     private var cleanupLevel = CleanupLevel.balanced
+    private var preferredInputDeviceUID: String?
     private var speechModel = SpeechModel.parakeetV3
     /// Bumped whenever the loaded models change, so a prepare() that finishes late can tell it is stale.
     private var modelGeneration = 0
@@ -270,8 +272,8 @@ public actor DictationPipeline {
         self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
         swappableTidier = false; dictionary = nil; loadSpeechOverride = nil
     }
-    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .murmurClean, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced) {
-        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
+    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .murmurClean, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil) {
+        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID
         tidier = LlamaTidier(model: cleanupModel); swappableTidier = true; loadSpeechOverride = nil
     }
     public init(dictionary: DictionaryStore, tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced) {
@@ -293,6 +295,8 @@ public actor DictationPipeline {
         }
     }
     public func setCleanupLevel(_ level: CleanupLevel) { cleanupLevel = level }
+    /// The microphone to pin, or nil for the system default. Takes effect from the next recording.
+    public func setInputDeviceUID(_ uid: String?) { preferredInputDeviceUID = uid }
     /// Choosing a different speech model unloads the current one; call `prepare()` to load it.
     public func setSpeechModel(_ model: SpeechModel) { if model != speechModel { speechModel = model; manager = nil; speechReady = false; modelGeneration &+= 1 } }
     /// Choosing a different clean-up model unloads the current one; call `prepare()` to download and load the new one.
@@ -391,7 +395,7 @@ public actor DictationPipeline {
             guard PipelineRules.isCurrent(start: token, current: startToken) else { DiagnosticLog.log(.pipeline, "start overtaken by a stop or cancel"); return }
             guard granted else { throw DictationError(.microphoneDenied, "Microphone access was denied.") }
             let events = pipelineEvents
-            let capture = Capture(levels: levelEvents, onLimit: { events.send(.maxDurationReached) })
+            let capture = Capture(levels: levelEvents, preferredDeviceUID: preferredInputDeviceUID, onLimit: { events.send(.maxDurationReached) })
             try await capture.start()
             // stop() or cancel() may have run while the microphone was opening; drop this capture cleanly.
             guard PipelineRules.isCurrent(start: token, current: startToken) else {
