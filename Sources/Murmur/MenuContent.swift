@@ -268,45 +268,55 @@ private struct HistorySubmenu: View {
 
 private struct HistoryFlyout: View {
     @ObservedObject var controller: AppController
-    @State private var copiedID: UUID?
+    @State private var flash: (id: UUID, label: LocalizedStringKey)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(controller.history.entries) { entry in
-                        HistoryRow(entry: entry, copied: copiedID == entry.id) { copy(entry) }
+                        HistoryRow(entry: entry, flash: flash?.id == entry.id ? flash?.label : nil,
+                                   copy: { NSEvent.modifierFlags.contains(.option) ? controller.paste(entry) : show("Copied", for: entry) { controller.copy(entry) } },
+                                   paste: { controller.paste(entry) },
+                                   copyRaw: { show("Raw copied", for: entry) { controller.copyRaw(entry) } })
                     }
                 }
             }
             .frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
             Rule()
-            Button { copiedID = nil; controller.clearHistory() } label: {
-                Text("Clear History").font(.system(size: 12.5)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 10).padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            HStack {
+                Button { flash = nil; controller.clearHistory() } label: {
+                    Text("Clear History").font(.system(size: 12.5)).foregroundStyle(.secondary).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 8)
+                Text("⌥-click to paste").font(.system(size: 11.5)).foregroundStyle(.tertiary)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 10).padding(.vertical, 4)
         }
         .padding(8)
         .frame(width: 300)
     }
 
-    private func copy(_ entry: DictationHistoryEntry) {
-        controller.copy(entry)
-        copiedID = entry.id
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if copiedID == entry.id { copiedID = nil } }
+    private func show(_ label: LocalizedStringKey, for entry: DictationHistoryEntry, _ action: () -> Void) {
+        action()
+        flash = (entry.id, label)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if flash?.id == entry.id { flash = nil } }
     }
 }
 
 private struct HistoryRow: View {
     let entry: DictationHistoryEntry
-    let copied: Bool
-    let action: () -> Void
+    /// Confirmation shown in place of the hover actions right after one ran.
+    let flash: LocalizedStringKey?
+    let copy: () -> Void
+    let paste: () -> Void
+    let copyRaw: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 4) {
+            Button(action: copy) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: entry.text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 12.5)).lineLimit(2).truncationMode(.tail)
                         .multilineTextAlignment(.leading)
@@ -314,23 +324,39 @@ private struct HistoryRow: View {
                         Text(entry.date, format: .relative(presentation: .named, unitsStyle: .abbreviated)).font(.system(size: 11)).foregroundStyle(.tertiary)
                     }
                 }
-                Spacer(minLength: 8)
-                Group {
-                    if copied { Label("Copied", systemImage: "checkmark").labelStyle(.titleAndIcon).foregroundStyle(Color.murmurGreen) }
-                    else if hovering { Image(systemName: "doc.on.doc").foregroundStyle(.secondary) }
-                }
-                .font(.system(size: 11.5, weight: .medium)).padding(.top, 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(hovering ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .help("Copy to clipboard. ⌥-click to paste.")
+            .accessibilityLabel(Text(verbatim: entry.text))
+            .accessibilityHint("Copies this dictation to the clipboard")
+            .accessibilityAction(named: Text("Paste")) { paste() }
+            if let flash {
+                Label { Text(flash) } icon: { Image(systemName: "checkmark") }.labelStyle(.titleAndIcon)
+                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Color.murmurGreen).padding(.top, 1)
+            } else if hovering {
+                HStack(spacing: 2) {
+                    if entry.hasDistinctRaw {
+                        iconButton("waveform", help: "Copy raw transcript", hint: "Copies what was said, before clean-up", action: copyRaw)
+                    }
+                    iconButton("arrow.down.doc", help: "Paste into the app you were using", hint: "Pastes this dictation into the previous app", action: paste)
+                }
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(hovering ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }
-        .help("Copy to clipboard")
-        .accessibilityLabel(Text(verbatim: entry.text))
-        .accessibilityHint("Copies this dictation to the clipboard")
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: Text("Copy raw transcript")) { if entry.hasDistinctRaw { copyRaw() } }
+    }
+
+    private func iconButton(_ symbol: String, help: LocalizedStringKey, hint: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary).frame(width: 22, height: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(help).accessibilityLabel(Text(help)).accessibilityHint(Text(hint))
     }
 }
 

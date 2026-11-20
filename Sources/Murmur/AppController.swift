@@ -479,7 +479,7 @@ final class AppController: ObservableObject {
             lastResult = result
             cleanupDuration = result.cleanupDuration
             if isPracticing { isPracticing = false } else {
-                history.record(result.final)
+                history.record(result.final, raw: result.raw)
                 deliver(result.final, seconds: result.cleanupDuration)
             }
         } catch {
@@ -509,6 +509,20 @@ final class AppController: ObservableObject {
 
     /// Puts an earlier dictation on the clipboard without pasting it or moving it in the history.
     func copy(_ entry: DictationHistoryEntry) { TextInserter.copyOnly(entry.text) }
+
+    /// Puts what was said before clean-up on the clipboard, for when clean-up changed too much.
+    func copyRaw(_ entry: DictationHistoryEntry) { TextInserter.copyOnly(entry.raw ?? entry.text) }
+
+    /// Pastes an earlier dictation into the app that was frontmost before the menu opened, without adding a second history entry.
+    func paste(_ entry: DictationHistoryEntry) {
+        // The menu bar window holds key focus; close it and hand activation back so ⌘V reaches the app the user was typing in.
+        (NSApp.keyWindow.map { $0.parent ?? $0 })?.close()
+        NSApp.deactivate()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            deliver(entry.text, seconds: nil)
+        }
+    }
 
     func clearHistory() { history.clear() }
 

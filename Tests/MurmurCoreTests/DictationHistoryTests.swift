@@ -59,4 +59,21 @@ final class DictationHistoryTests: XCTestCase {
         XCTAssertTrue(history.entries.isEmpty)
         XCTAssertEqual(history.limit, 3)
     }
+
+    func testStoresRawAlongsideText() {
+        var history = DictationHistory(limit: 3)
+        history.record("Hello, world.", raw: "hello world")
+        XCTAssertEqual(history.entries[0].raw, "hello world")
+        history.record("plain")
+        XCTAssertNil(history.entries[0].raw)
+    }
+
+    func testHasDistinctRaw() {
+        func entry(_ text: String, _ raw: String?) -> DictationHistoryEntry { DictationHistoryEntry(text: text, raw: raw) }
+        XCTAssertTrue(entry("Hello, world.", "hello world").hasDistinctRaw)
+        XCTAssertFalse(entry("same", "same").hasDistinctRaw)
+        XCTAssertFalse(entry("same", "  same\n").hasDistinctRaw, "whitespace-only differences are not worth a raw copy")
+        XCTAssertFalse(entry("text", nil).hasDistinctRaw)
+        XCTAssertFalse(entry("text", "  \n").hasDistinctRaw)
+    }
 }
