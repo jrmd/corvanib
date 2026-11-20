@@ -45,6 +45,15 @@ private actor SpeechLoaderSpy {
     func record(_ model: SpeechModel) { loadedModels.append(model) }
 }
 
+private final class CountingTidier: TextTidying, @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var unloads: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func prepare() async throws {}
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String { text }
+    func unload() async { lock.lock(); count += 1; lock.unlock() }
+}
+
 final class PipelineTests: XCTestCase {
     func testRecordingLimitsMatchFluidAudio() {
         XCTAssertEqual(PipelineRules.minimumSamples, 4_800, "0.3 s at 16 kHz, the shortest audio FluidAudio accepts")
@@ -219,6 +228,53 @@ final class PipelineTests: XCTestCase {
         let fallback = try await pipeline.tidyPrepared("raw transcript", dictionary: [], level: .balanced)
         XCTAssertEqual(fallback.text, "raw transcript")
         XCTAssertEqual(fallback.failure, "offline")
+    }
+    func testUnloadIfIdleFreesTheModelsWhenIdle() async {
+        let tidier = CountingTidier()
+        let pipeline = DictationPipeline(tidier: tidier)
+        let unloaded = await pipeline.unloadIfIdle(reason: "test")
+        XCTAssertTrue(unloaded)
+        XCTAssertEqual(tidier.unloads, 1)
+        let loaded = await pipeline.isLoaded
+        XCTAssertFalse(loaded)
+    }
+    func testUnloadIfIdleAlsoWorksAfterAnError() async {
+        let tidier = CountingTidier()
+        let pipeline = DictationPipeline(tidier: tidier)
+        await pipeline.setState(.error(DictationError(.other, "boom")))
+        let unloaded = await pipeline.unloadIfIdle(reason: "test")
+        XCTAssertTrue(unloaded)
+        XCTAssertEqual(tidier.unloads, 1)
+    }
+    func testUnloadIfIdleRefusesWhileBusy() async {
+        for state in [DictationState.preparing, .listening, .transcribing, .tidying] {
+            let tidier = CountingTidier()
+            let pipeline = DictationPipeline(tidier: tidier)
+            await pipeline.setState(state)
+            let unloaded = await pipeline.unloadIfIdle(reason: "test")
+            XCTAssertFalse(unloaded, "\(state) must keep its models")
+            XCTAssertEqual(tidier.unloads, 0)
+        }
+    }
+    func testOnlyIdleAndErrorStatesMayUnload() {
+        XCTAssertTrue(PipelineRules.canUnload(in: .idle))
+        XCTAssertTrue(PipelineRules.canUnload(in: .error(DictationError(.other, "x"))))
+        for state in [DictationState.preparing, .listening, .transcribing, .tidying] { XCTAssertFalse(PipelineRules.canUnload(in: state)) }
+    }
+    func testStartAfterUnloadAsksForPrepare() async {
+        let pipeline = DictationPipeline(tidier: CountingTidier())
+        await pipeline.unloadIfIdle(reason: "test")
+        do { try await pipeline.start(); XCTFail("start() must need the models reloaded") }
+        catch let error as DictationError { XCTAssertEqual(error.kind, .modelsNotReady) }
+        catch { XCTFail("unexpected \(error)") }
+    }
+    func testIdleUnloadTimeoutOptions() {
+        XCTAssertEqual(IdleUnloadTimeout.allCases.map(\.rawValue), [0, 15, 30, 60], "raw values are idle minutes and are persisted")
+        XCTAssertEqual(IdleUnloadTimeout.default, .never)
+        XCTAssertNil(IdleUnloadTimeout.never.interval)
+        XCTAssertEqual(IdleUnloadTimeout.fifteenMinutes.interval, .seconds(900))
+        XCTAssertEqual(IdleUnloadTimeout.oneHour.interval, .seconds(3600))
+        XCTAssertNil(IdleUnloadTimeout(rawValue: 7))
     }
     private func latestState(of pipeline: DictationPipeline) async -> DictationState? {
         let stream = await pipeline.state

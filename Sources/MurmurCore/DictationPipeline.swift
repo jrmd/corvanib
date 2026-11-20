@@ -36,6 +36,13 @@ enum PipelineRules {
     static func isTranscribable(_ sampleCount: Int) -> Bool { sampleCount >= minimumSamples }
     /// Whether the capture may keep appending samples.
     static func accepts(_ sampleCount: Int) -> Bool { sampleCount < maximumSamples }
+    /// Whether the models may be freed: only when nothing is being recorded, transcribed or loaded.
+    static func canUnload(in state: DictationState) -> Bool {
+        switch state {
+        case .idle, .error: true
+        case .preparing, .listening, .transcribing, .tidying: false
+        }
+    }
 }
 
 /// What the listening timer shows: a count-up, then a countdown for the last seconds before the recording limit cuts in.
@@ -310,12 +317,29 @@ public actor DictationPipeline {
     }
     public func unloadSpeech() { manager = nil; speechReady = false; modelGeneration &+= 1 }
     public func unloadCleanup() async { modelGeneration &+= 1; tidierPrepared = false; await tidier.unload() }
+    /// Frees both models to give the memory back, but only while nothing is recording, transcribing or loading.
+    /// The files stay on disk; `prepare()` loads them again. Returns whether anything was unloaded.
+    @discardableResult
+    public func unloadIfIdle(reason: String) async -> Bool {
+        guard PipelineRules.canUnload(in: currentState) else {
+            DiagnosticLog.log(.models, "unload skipped (\(reason)): busy · state \(currentState)")
+            return false
+        }
+        DiagnosticLog.log(.models, "unloading (\(reason)) · \(DiagnosticLog.memory())")
+        // Cleared before the first await so a start() that gets in during the unload sees no models rather than half of them.
+        manager = nil; speechReady = false; tidierPrepared = false; modelGeneration &+= 1
+        await tidier.unload()
+        DiagnosticLog.log(.models, "unloaded · \(DiagnosticLog.memory())")
+        return true
+    }
+    /// Whether the speech model is loaded, which is what `start()` needs.
+    public var isLoaded: Bool { manager != nil || speechReady }
     public var progress: AsyncStream<PrepareProgress> { progressEvents.stream() }
     public var audioLevel: AsyncStream<Float> { levelEvents.stream() }
     public var state: AsyncStream<DictationState> { stateEvents.stream() }
     /// Recording events the app has to act on, such as the recording hitting its maximum length.
     public var events: AsyncStream<PipelineEvent> { pipelineEvents.stream() }
-    private func setState(_ value: DictationState) {
+    func setState(_ value: DictationState) {
         currentState = value; stateEvents.send(value)
         if case .error(let error) = value { DiagnosticLog.log(.pipeline, "state error · \(error.kind): \(error.message)") }
         else { DiagnosticLog.log(.pipeline, "state \(value)") }

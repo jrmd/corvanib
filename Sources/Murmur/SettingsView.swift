@@ -387,6 +387,20 @@ private struct ModelsSettings: View {
             } header: { Text("Clean-up") } footer: { Text(controller.cleanupModel.summary) }
             Section("Storage") {
                 LabeledContent {
+                    Picker("Unload from memory when idle", selection: $controller.idleUnload) {
+                        ForEach(IdleUnloadTimeout.allCases) { timeout in
+                            switch timeout {
+                            case .never: Text("Never").tag(timeout)
+                            case .fifteenMinutes: Text("After 15 minutes").tag(timeout)
+                            case .thirtyMinutes: Text("After 30 minutes").tag(timeout)
+                            case .oneHour: Text("After 1 hour").tag(timeout)
+                            }
+                        }
+                    }.labelsHidden().pickerStyle(.menu).fixedSize()
+                } label: {
+                    SettingLabel(title: "Unload from memory when idle", subtitle: "Frees RAM while you aren’t dictating. The models reload on your next dictation, which then starts a few seconds later.")
+                }
+                LabeledContent {
                     Button("Show in Finder") { reveal(ModelStorage.speechFolder) }.controlSize(.small)
                 } label: { SettingLabel(title: "Speech models", verbatimSubtitle: ModelStorage.speechFolder.path.abbreviatingHome) }
                 LabeledContent {

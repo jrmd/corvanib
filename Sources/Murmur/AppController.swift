@@ -34,6 +34,8 @@ final class AppController: ObservableObject {
             // Every way out of listening passes here, before the stop sound, so the speakers are back for it.
             if oldValue == .listening && status != .listening { restoreOutput() }
             OverlayPresenter.shared.update(controller: self)
+            // Every dictation restarts the countdown once it settles, and any work stops it.
+            if status == .idle || status == .error { scheduleIdleUnload() } else { idleUnloadTask?.cancel(); idleUnloadTask = nil }
         }
     }
     @Published var errorMessage: String?
@@ -107,6 +109,14 @@ final class AppController: ObservableObject {
             }
         }
     }
+    /// How long Murmur may sit idle before it frees the models. Off by default, so reloading never surprises anyone.
+    @Published var idleUnload = IdleUnloadTimeout(rawValue: UserDefaults.standard.integer(forKey: "idleUnloadMinutes")) ?? .default {
+        didSet {
+            UserDefaults.standard.set(idleUnload.rawValue, forKey: "idleUnloadMinutes")
+            DiagnosticLog.log(.settings, "idle unload \(idleUnload == .never ? "off" : "after \(idleUnload.rawValue) min")")
+            scheduleIdleUnload()
+        }
+    }
     @Published var isPracticing = false
     @Published var showOnboarding = false {
         didSet {
@@ -154,6 +164,8 @@ final class AppController: ObservableObject {
     /// The one chain every recording step runs on, so a release can never overtake a press.
     private var flowTask: Task<Void, Never>?
     private var prepareTask: Task<Void, Error>?
+    private var idleUnloadTask: Task<Void, Never>?
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
     /// Bumped by every prepare and by `cancelPreparing()`, so a prepare that finishes late leaves the UI alone.
     private var prepareGeneration = 0
     /// Set while a cancelled download's error is still on its way through the pipeline's state stream.
@@ -269,6 +281,7 @@ final class AppController: ObservableObject {
             Task { @MainActor in self?.cancelDictation() }
         }
         subscribeToPipeline()
+        observeMemoryPressure()
         BrandAssets.applyDockIcon()
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { _, _ in Task { @MainActor in BrandAssets.applyDockIcon() } }
         OverlayPresenter.shared.update(controller: self)
@@ -394,6 +407,7 @@ final class AppController: ObservableObject {
             modelsReady = true
             UserDefaults.standard.set(true, forKey: "modelsReady")
             UserDefaults.standard.removeObject(forKey: "modelsSkipped")
+            scheduleIdleUnload()
         } catch {
             // The pipeline reports the failure through its state stream; a cancelled download is not a failure.
             guard generation == prepareGeneration else { return }
@@ -591,10 +605,44 @@ final class AppController: ObservableObject {
                 modelsReady = true
                 UserDefaults.standard.set(true, forKey: "modelsReady")
             }
+            scheduleIdleUnload()
         } else if speechModel.isInstalled && !modelsReady && !modelsSkipped {
             modelsReady = true
             UserDefaults.standard.set(true, forKey: "modelsReady")
         }
+    }
+
+    /// Starts (or restarts) the idle countdown; does nothing unless the models are loaded and the user chose a timeout.
+    private func scheduleIdleUnload() {
+        idleUnloadTask?.cancel(); idleUnloadTask = nil
+        guard let interval = idleUnload.interval, pipelineLoaded, status == .idle || status == .error else { return }
+        idleUnloadTask = Task { [weak self] in
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled, let self else { return }
+            self.enqueueFlow { await self.unloadModels(reason: "idle \(self.idleUnload.rawValue) min") }
+        }
+    }
+
+    /// Frees the models from memory. They stay on disk (`modelsReady` is untouched), so the next dictation reloads them
+    /// through the `!pipelineLoaded` branch of `beginRecording()`. Runs on the flow chain so it cannot interleave with a press.
+    private func unloadModels(reason: String) async {
+        guard pipelineLoaded, !isPreparing, !heldHotkey, status == .idle || status == .error else { return }
+        if await pipeline.unloadIfIdle(reason: reason) { pipelineLoaded = false }
+    }
+
+    private func observeMemoryPressure() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self, weak source] in
+            guard let event = source?.data else { return }
+            Task { @MainActor in
+                DiagnosticLog.log(.app, "memory pressure \(event.contains(.critical) ? "critical" : "warning") · \(DiagnosticLog.memory())")
+                // Only a critical level is worth a cold reload; warnings are logged and left alone.
+                guard event.contains(.critical), let self else { return }
+                self.enqueueFlow { await self.unloadModels(reason: "memory pressure") }
+            }
+        }
+        source.resume()
+        memoryPressureSource = source
     }
 
     /// Switches the clean-up model without downloading it; used while onboarding, where the download is its own step.
