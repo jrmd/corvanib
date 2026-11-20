@@ -51,6 +51,43 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(PipelineRules.maximumSamples, 5 * 60 * 16_000)
         XCTAssertEqual(Double(PipelineRules.maximumSamples) / Double(PipelineRules.sampleRate), 300)
     }
+    func testMaximumDurationMatchesSampleLimit() {
+        XCTAssertEqual(DictationPipeline.maximumDuration, 300)
+        XCTAssertEqual(DictationPipeline.maximumDuration * Double(PipelineRules.sampleRate), Double(PipelineRules.maximumSamples))
+    }
+    func testTimerCountsUpBeforeTheWarning() {
+        for (elapsed, text) in [(0.0, "0:00"), (4.9, "0:04"), (65, "1:05"), (269.9, "4:29")] {
+            let c = ListeningCountdown(elapsed: elapsed)
+            XCTAssertFalse(c.isWarning, "\(elapsed)")
+            XCTAssertEqual(c.formatted, text)
+        }
+    }
+    func testWarningStartsAtThirtySecondsRemaining() {
+        let c = ListeningCountdown(elapsed: 270)
+        XCTAssertTrue(c.isWarning)
+        XCTAssertEqual(c.remainingSeconds, 30)
+        XCTAssertEqual(c.formatted, "-0:30")
+        XCTAssertEqual(ListeningCountdown(elapsed: 270, limit: 300, warningThreshold: 20).formatted, "4:30")
+    }
+    func testFinalSecondsCountDown() {
+        XCTAssertEqual(ListeningCountdown(elapsed: 271).formatted, "-0:29")
+        XCTAssertEqual(ListeningCountdown(elapsed: 290.5).formatted, "-0:10")
+        XCTAssertEqual(ListeningCountdown(elapsed: 299.2).remainingSeconds, 1)
+    }
+    func testCountdownClampsAtZero() {
+        for elapsed in [300.0, 301, 10_000] {
+            let c = ListeningCountdown(elapsed: elapsed)
+            XCTAssertTrue(c.isWarning)
+            XCTAssertEqual(c.remainingSeconds, 0)
+            XCTAssertEqual(c.formatted, "-0:00")
+        }
+        XCTAssertEqual(ListeningCountdown(elapsed: -5).formatted, "0:00")
+    }
+    func testWarningFollowsThePipelineLimit() {
+        let limit = Double(PipelineRules.maximumSamples) / Double(PipelineRules.sampleRate)
+        XCTAssertFalse(ListeningCountdown(elapsed: limit - 31).isWarning)
+        XCTAssertTrue(ListeningCountdown(elapsed: limit - 30).isWarning)
+    }
     func testShortAudioIsNotTranscribable() {
         XCTAssertFalse(PipelineRules.isTranscribable(0))
         XCTAssertFalse(PipelineRules.isTranscribable(PipelineRules.minimumSamples - 1))

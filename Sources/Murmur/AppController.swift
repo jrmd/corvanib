@@ -261,7 +261,7 @@ final class AppController: ObservableObject {
         }
         if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-obIsland"), ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
             let name = ProcessInfo.processInfo.arguments[i + 1]
-            listeningStartedAt = Date().addingTimeInterval(-4)
+            listeningStartedAt = Date().addingTimeInterval(name == "warning" ? -(DictationPipeline.maximumDuration - 25) : -4)
             audioLevel = 0.6
             Task { try? await Task.sleep(for: .seconds(2)); OverlayPresenter.shared.debugShow(name, controller: self) }
         }

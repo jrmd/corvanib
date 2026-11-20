@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import MurmurCore
 
 // MARK: - Model
 
@@ -107,7 +108,7 @@ final class OverlayPresenter {
         ensurePanel(controller)
         debugHold = true
         switch name {
-        case "listening": show(.listening)
+        case "listening", "warning": show(.listening)
         case "working": show(.working("Tidying…"))
         case "pasted": show(.pasted(preview: "Pick up oat milk and book the van MOT for Friday.", app: "Notes", seconds: 0.4, verb: "Pasted"))
         case "error": show(.error(title: "No mic", message: "No microphone found. Pick an input.", action: .openMicrophoneSettings))
@@ -397,13 +398,21 @@ private struct LiveBars: View {
 
 private struct ListeningTimer: View {
     let start: Date?
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
-            let elapsed = max(0, Int(context.date.timeIntervalSince(start ?? context.date)))
-            Text(String(format: "%d:%02d", elapsed / 60, elapsed % 60))
+            let countdown = ListeningCountdown(elapsed: context.date.timeIntervalSince(start ?? context.date))
+            let dim = countdown.isWarning && !reduceMotion && Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 1
+            Text(countdown.formatted)
                 .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(countdown.isWarning ? Color.murmurAmber : .white.opacity(0.6))
+                .opacity(dim ? 0.65 : 1)
+                .animation(.easeInOut(duration: 0.5), value: dim)
                 .fixedSize()
+                .onChange(of: countdown.isWarning, initial: true) { _, warning in
+                    guard warning else { return }
+                    OverlayPresenter.shared.announce(String(localized: "30 seconds left", comment: "VoiceOver: the dictation will stop recording in 30 seconds."))
+                }
         }
     }
 }

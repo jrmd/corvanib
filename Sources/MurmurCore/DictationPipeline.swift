@@ -38,6 +38,24 @@ enum PipelineRules {
     static func accepts(_ sampleCount: Int) -> Bool { sampleCount < maximumSamples }
 }
 
+/// What the listening timer shows: a count-up, then a countdown for the last seconds before the recording limit cuts in.
+public struct ListeningCountdown: Equatable, Sendable {
+    public static let warningThreshold: TimeInterval = 30
+    public let isWarning: Bool
+    /// Whole seconds until the limit, rounded up and never negative.
+    public let remainingSeconds: Int
+    /// `m:ss` counting up, then `-0:ss` counting down so it fits the island's right wing.
+    public let formatted: String
+
+    public init(elapsed: TimeInterval, limit: TimeInterval = DictationPipeline.maximumDuration, warningThreshold: TimeInterval = ListeningCountdown.warningThreshold) {
+        let elapsed = max(0, elapsed)
+        remainingSeconds = Int(max(0, limit - elapsed).rounded(.up))
+        isWarning = limit - elapsed <= warningThreshold
+        let whole = Int(elapsed)
+        formatted = isWarning ? String(format: "-%d:%02d", remainingSeconds / 60, remainingSeconds % 60) : String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+}
+
 private final class Broadcast<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var continuations: [UUID: AsyncStream<Value>.Continuation] = [:]
@@ -218,6 +236,8 @@ private final class Capture: @unchecked Sendable {
 }
 
 public actor DictationPipeline {
+    /// The longest recording in seconds, so the UI and the capture limit cannot disagree.
+    public static let maximumDuration = TimeInterval(PipelineRules.maximumSamples / PipelineRules.sampleRate)
     private let progressEvents = Broadcast<PrepareProgress>()
     private let levelEvents = Broadcast<Float>(0)
     private let stateEvents = Broadcast<DictationState>(.idle)
