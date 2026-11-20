@@ -43,6 +43,19 @@ enum PipelineRules {
         case .preparing, .listening, .transcribing, .tidying: false
         }
     }
+    /// `kAudioUnitErr_FormatNotSupported`: the engine was started against a format the hardware no longer has,
+    /// which is what a Bluetooth headset switching to its hands-free profile looks like.
+    static let formatNotSupported = -10868
+    /// Whether a failure to open the microphone was the input changing under the engine rather than a broken device.
+    static func isRouteChange(_ error: Error) -> Bool {
+        if error is DictationError { return false }
+        let error = error as NSError
+        return error.domain == "com.apple.coreaudio.avfaudio" && error.code == formatNotSupported
+    }
+    /// What the user is told when the microphone could not be opened: a route change gets the app's own wording.
+    static func startFailure(_ error: Error) -> Error {
+        isRouteChange(error) ? DictationError(.microphoneChanged, "The microphone changed while it was opening.") : error
+    }
 }
 
 /// What the listening timer shows: a count-up, then a countdown for the last seconds before the recording limit cuts in.
@@ -79,7 +92,9 @@ private final class Broadcast<Value: Sendable>: @unchecked Sendable {
 }
 
 private final class Capture: @unchecked Sendable {
-    private let engine = AVAudioEngine()
+    /// A new engine per start attempt: after a route change the old engine's input node keeps the previous format,
+    /// and starting it against the new hardware fails with -10868 every time. Accessed only on `control`.
+    private var engine: AVAudioEngine?
     private let lock = NSLock()
     private var samples = [Float]()
     private var failure: Error?
@@ -106,28 +121,35 @@ private final class Capture: @unchecked Sendable {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             control.async { [self] in
                 DiagnosticLog.log(.audio, "capture starting · \(AudioDevices.summary())")
-                let obs = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
-                    DiagnosticLog.log(.audio, "engine configuration change · \(AudioDevices.summary())")
-                    self?.control.async { self?.restart() }
-                }
-                lock.lock(); observer = obs; lock.unlock()
                 do {
                     try startWhenInputSettles()
                     continuation.resume()
                 } catch {
                     DiagnosticLog.log(.audio, "capture failed to start: \(DiagnosticLog.describe(error))")
                     lock.lock(); stopped = true; lock.unlock()
-                    removeObserver()
-                    continuation.resume(throwing: error)
+                    tearDownEngine()
+                    continuation.resume(throwing: PipelineRules.startFailure(error))
                 }
             }
         }
     }
-    /// Reads the input's current format, taps it and starts the engine. Must run on `control`.
+    /// Builds a fresh engine, reads the input's current format, taps it and starts it. Must run on `control`.
     private func installTapAndStart() throws {
         guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false) else {
             throw DictationError(.other, "Could not create the transcription audio format.")
         }
+        tearDownEngine()
+        let engine = AVAudioEngine()
+        self.engine = engine
+        let obs = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self, weak engine] _ in
+            DiagnosticLog.log(.audio, "engine configuration change · \(AudioDevices.summary())")
+            self?.control.async {
+                // A change from an engine that was already replaced is stale; the current one gets its own.
+                guard let self, let engine, self.engine === engine else { return }
+                self.restart()
+            }
+        }
+        lock.lock(); observer = obs; lock.unlock()
         var converter: AVAudioConverter?
         var lastFormat: AVAudioFormat?
         try MicrophoneInput.start(engine, bufferSize: 4096, preferredDeviceUID: preferredDeviceUID) { [weak self] buffer, _ in
@@ -182,13 +204,13 @@ private final class Capture: @unchecked Sendable {
     private func restart() {
         guard !isFinished else { return }
         lock.lock(); restarts += 1; let tooMany = restarts > Self.maxRestarts; lock.unlock()
-        DiagnosticLog.log(.audio, "route change \(restarts): rebuilding the capture (engine running: \(engine.isRunning))")
+        DiagnosticLog.log(.audio, "route change \(restarts): rebuilding the capture (engine running: \(engine?.isRunning ?? false))")
         guard !tooMany else { DiagnosticLog.log(.audio, "giving up: too many route changes"); fail(); return }
-        if engine.isRunning { engine.stop() }
-        removeTapIfInstalled()
+        tearDownEngine()
         do {
             try startWhenInputSettles()
         } catch {
+            tearDownEngine()
             guard !isFinished else { return }
             DiagnosticLog.log(.audio, "giving up: the capture could not be restarted")
             fail()
@@ -209,10 +231,14 @@ private final class Capture: @unchecked Sendable {
             }
         }
     }
-    private func removeTapIfInstalled() {
-        guard tapInstalled else { return }
-        engine.inputNode.removeTap(onBus: 0)
+    /// Stops and drops the current engine, its tap and its route-change observer. Must run on `control`.
+    private func tearDownEngine() {
+        removeObserver()
+        guard let engine else { return }
+        if engine.isRunning { engine.stop() }
+        if tapInstalled { engine.inputNode.removeTap(onBus: 0) }
         tapInstalled = false
+        self.engine = nil
     }
     private var isFinished: Bool { lock.lock(); defer { lock.unlock() }; return stopped || failure != nil }
     private func fail() {
@@ -224,8 +250,7 @@ private final class Capture: @unchecked Sendable {
         if !alreadyStopped {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 control.async { [self] in
-                    engine.stop()
-                    removeTapIfInstalled()
+                    tearDownEngine()
                     continuation.resume()
                 }
             }

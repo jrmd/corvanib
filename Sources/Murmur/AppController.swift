@@ -291,7 +291,7 @@ final class AppController: ObservableObject {
         }
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             // An edit made in the last debounce window would otherwise be lost on quit.
-            MainActor.assumeIsolated { self?.restoreOutput(); self?.dictionary.flush(); Diagnostics.end() }
+            MainActor.assumeIsolated { self?.restoreOutput(); self?.dictionary.flush(); self?.freeCleanupModelBeforeExit(); Diagnostics.end() }
         }
         if modelsReady { Task { await prepare() } }
         #if DEBUG
@@ -765,6 +765,15 @@ final class AppController: ObservableObject {
             guard !Task.isCancelled, status == .listening, muteWhileListening else { return }
             outputMuter.mute()
         }
+    }
+
+    /// llama.cpp tears its Metal device down in a static destructor during `exit()`, and aborts if a model or context
+    /// still holds GPU buffers then. Free them first; the wait is bounded so a clean-up mid-run cannot hang the quit.
+    private func freeCleanupModelBeforeExit() {
+        let done = DispatchSemaphore(value: 0)
+        let pipeline = pipeline
+        Task.detached { await pipeline.unloadCleanup(); done.signal() }
+        if done.wait(timeout: .now() + 3) == .timedOut { DiagnosticLog.log(.app, "quit: clean-up model still busy, exiting anyway") }
     }
 
     private func restoreOutput() {

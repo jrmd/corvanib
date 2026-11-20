@@ -32,4 +32,18 @@ final class DictationErrorTests: XCTestCase {
         let echoed = await Task { error }.value
         XCTAssertEqual(echoed, error)
     }
+    func testFormatNotSupportedIsARouteChange() {
+        let error = NSError(domain: "com.apple.coreaudio.avfaudio", code: -10868)
+        XCTAssertTrue(PipelineRules.isRouteChange(error))
+        XCTAssertEqual((PipelineRules.startFailure(error) as? DictationError)?.kind, .microphoneChanged)
+    }
+    func testOtherStartFailuresAreKept() {
+        let other = NSError(domain: "com.apple.coreaudio.avfaudio", code: -10875)
+        XCTAssertFalse(PipelineRules.isRouteChange(other))
+        XCTAssertEqual(PipelineRules.startFailure(other) as NSError, other)
+        let wrongDomain = NSError(domain: NSOSStatusErrorDomain, code: -10868)
+        XCTAssertFalse(PipelineRules.isRouteChange(wrongDomain))
+        let noMic = DictationError(.noMicrophone, "The microphone format is unavailable.")
+        XCTAssertEqual(PipelineRules.startFailure(noMic) as? DictationError, noMic)
+    }
 }
