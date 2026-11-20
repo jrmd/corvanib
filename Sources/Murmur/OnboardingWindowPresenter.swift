@@ -57,12 +57,14 @@ final class OnboardingWindowPresenter: NSObject, NSWindowDelegate {
     }
 
     func close() {
+        controller?.stopMicrophoneMeter()
         guard window?.isVisible == true else { return }
         window?.orderOut(nil)
         NSApp.setActivationPolicy(.accessory)
     }
 
     func windowWillClose(_ notification: Notification) {
+        controller?.stopMicrophoneMeter()
         guard controller?.showOnboarding == true else { return }
         controller?.showOnboarding = false
         NSApp.setActivationPolicy(.accessory)

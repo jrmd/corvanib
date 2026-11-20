@@ -48,6 +48,8 @@ public enum TidyPrompt {
         static let charactersPerToken = 3
         /// Smallest prompt budget worth running; below this the model has no room to work.
         static let minPromptTokens = 256
+        /// Maximum characters of dictionary terms injected into a system prompt, leaving healthy room for dictated text.
+        static let maxVocabularyCharacters = 1200
 
         /// Tokens one clean-up may generate: enough to rewrite its chunk, never more than the context allows.
         static func outputBudget(promptTokens: Int) -> Int {
@@ -55,10 +57,54 @@ public enum TidyPrompt {
         }
     }
 
+    /// Enabled, non-empty, deduplicated replacements capped to `maxCharacters` so a large dictionary cannot crowd out
+    /// the dictated text.
+    static func vocabularyTerms(from dictionary: [DictionaryEntry], maxCharacters: Int = Limits.maxVocabularyCharacters) -> [String] {
+        var seen = Set<String>()
+        var terms: [String] = []
+        var used = 0
+        for entry in dictionary where entry.enabled && !entry.replacement.isEmpty {
+            let term = entry.replacement
+            guard seen.insert(term).inserted else { continue }
+            let added = term.count + (terms.isEmpty ? 0 : 2)
+            if used + added > maxCharacters { break }
+            terms.append(term)
+            used += added
+        }
+        return terms
+    }
+
+    /// Keeps the longest prefix of enabled entries whose empty-input prompt stays within `maxOverhead` tokens,
+    /// ensuring the prompt always leaves at least `Limits.minPromptTokens` for dictated text.
+    static func fittingDictionary(
+        _ dictionary: [DictionaryEntry],
+        maxOverhead: Int = Limits.maxPromptTokens - Limits.minPromptTokens,
+        overhead: ([DictionaryEntry]) -> Int
+    ) -> [DictionaryEntry] {
+        let enabled = dictionary.filter { $0.enabled && !$0.replacement.isEmpty }
+        guard !enabled.isEmpty else { return [] }
+        if overhead(enabled) <= maxOverhead { return enabled }
+        guard overhead([]) <= maxOverhead else { return [] }
+        var low = 0, high = enabled.count
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if overhead(Array(enabled.prefix(mid))) <= maxOverhead { low = mid } else { high = mid - 1 }
+        }
+        return Array(enabled.prefix(low))
+    }
+
+    /// Shrinks a chunk's character limit proportionally to how far its content tokens exceeded the remaining prompt budget.
+    static func resplitLimit(characterCount: Int, totalTokens: Int, overhead: Int, maxPromptTokens: Int = Limits.maxPromptTokens) -> Int {
+        let available = max(1, maxPromptTokens - overhead)
+        let contentTokens = max(1, totalTokens - overhead)
+        let scaled = characterCount * available / contentTokens
+        return max(1, min(max(1, characterCount - 1), scaled))
+    }
+
     /// Instructions live in the system turn so the dictation itself is just the user turn;
     /// putting both in one message made LFM3 start reasoning about the "request" instead of cleaning the text.
     public static func system(dictionary: [DictionaryEntry], level: CleanupLevel = .balanced) -> String {
-        let terms = dictionary.filter { $0.enabled && !$0.replacement.isEmpty }.map(\.replacement)
+        let terms = vocabularyTerms(from: dictionary)
         let encodedTerms = (try? String(data: JSONEncoder().encode(terms), encoding: .utf8)) ?? "[]"
         let task: String
         switch level {
@@ -101,7 +147,7 @@ public enum TidyPrompt {
     /// rather than left as a dangling instruction.
     static func substitutingVocabulary(in template: String, dictionary: [DictionaryEntry]) -> String {
         let placeholder = CustomCleanupModel.vocabularyPlaceholder
-        let terms = dictionary.filter { $0.enabled && !$0.replacement.isEmpty }.map(\.replacement)
+        let terms = vocabularyTerms(from: dictionary)
         guard !terms.isEmpty else {
             return template.split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.contains(placeholder) }.joined(separator: "\n")
         }
@@ -353,23 +399,28 @@ public actor LlamaTidier: TextTidying {
         guard let model else { throw CoreError.message("Tidy model is not prepared.") }
         let vocab = llama_model_get_vocab(model)!
         let template = cleanupModel == .custom ? llama_model_chat_template(model, nil).map { String(cString: $0) } : nil
-        func prompt(for text: String) -> [TidyPrompt.Segment] {
+        func prompt(for text: String, entries: [DictionaryEntry]) -> [TidyPrompt.Segment] {
             cleanupModel == .custom
-                ? TidyPrompt.customSegments(text: text, dictionary: dictionary, template: template)
-                : TidyPrompt.segments(model: cleanupModel, text: text, dictionary: dictionary, level: level)
+                ? TidyPrompt.customSegments(text: text, dictionary: entries, template: template)
+                : TidyPrompt.segments(model: cleanupModel, text: text, dictionary: entries, level: level)
         }
-        // The scaffolding is the same for every chunk, so measure it once and size the chunks from what is left.
-        let overhead = tokenize(prompt(for: ""), vocab: vocab).count
-        let room = max(TidyPrompt.Limits.minPromptTokens, TidyPrompt.Limits.maxPromptTokens - overhead)
+        // The scaffolding is the same for every chunk, so trim the dictionary if needed and size chunks from what is left.
+        let maxOverhead = TidyPrompt.Limits.maxPromptTokens - TidyPrompt.Limits.minPromptTokens
+        let activeDictionary = TidyPrompt.fittingDictionary(dictionary, maxOverhead: maxOverhead) { entries in
+            tokenize(prompt(for: "", entries: entries), vocab: vocab).count
+        }
+        let overhead = tokenize(prompt(for: "", entries: activeDictionary), vocab: vocab).count
+        let room = TidyPrompt.Limits.maxPromptTokens - overhead
+        guard room > 0 else { throw CoreError.message("Prompt is too long for the tidy model context.") }
         var pending = TidyPrompt.chunks(of: text, maxCharacters: room * TidyPrompt.Limits.charactersPerToken)
         var cleaned: [String] = [], chunks: [TidyPrompt.Chunk] = []
         while !pending.isEmpty {
             try Task.checkCancellation()
             let chunk = pending.removeFirst()
-            let tokens = tokenize(prompt(for: chunk.text), vocab: vocab)
+            let tokens = tokenize(prompt(for: chunk.text, entries: activeDictionary), vocab: vocab)
             guard tokens.count <= TidyPrompt.Limits.maxPromptTokens else {
                 // The character estimate was optimistic for this text, so split it again, smaller.
-                let scaled = max(1, chunk.text.count * TidyPrompt.Limits.maxPromptTokens / tokens.count)
+                let scaled = TidyPrompt.resplitLimit(characterCount: chunk.text.count, totalTokens: tokens.count, overhead: overhead)
                 var smaller = TidyPrompt.chunks(of: chunk.text, maxCharacters: scaled)
                 guard smaller.count > 1 else { throw CoreError.message("Dictation is too long for the tidy model context.") }
                 smaller[smaller.count - 1].endsParagraph = chunk.endsParagraph

@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import MurmurCore
 
+@MainActor
 enum TextInserter {
     /// How long the dictation stays on the clipboard before the old contents come back. Long enough for slow apps
     /// to read the paste, short enough that the clipboard is not noticeably hijacked.
@@ -9,8 +10,17 @@ enum TextInserter {
     /// Unicode key events carry at most this many UTF-16 units.
     private static let maxUnitsPerEvent = 20
 
+    private struct PendingRestore {
+        let snapshot: PasteboardSnapshot
+        let changeCount: Int
+        let workItem: DispatchWorkItem
+    }
+    private static var pendingRestore: PendingRestore?
+
     /// Puts the text on the clipboard without pasting. The user asked for it, so it carries no transient markers.
     static func copyOnly(_ text: String) {
+        pendingRestore?.workItem.cancel()
+        pendingRestore = nil
         NSPasteboard.general.writeDictation(text, concealed: false)
     }
 
@@ -18,16 +28,32 @@ enum TextInserter {
     @discardableResult
     static func insert(_ text: String) -> Bool {
         let pasteboard = NSPasteboard.general
-        let snapshot = PasteboardSnapshot(pasteboard)
+        let snapshot: PasteboardSnapshot
+        if let pending = pendingRestore, pasteboard.changeCount == pending.changeCount {
+            // A back-to-back paste before the timer fired: keep the original pre-dictation clipboard.
+            pending.workItem.cancel()
+            pendingRestore = nil
+            snapshot = pending.snapshot
+        } else {
+            pendingRestore?.workItem.cancel()
+            pendingRestore = nil
+            snapshot = PasteboardSnapshot(pasteboard)
+        }
         let changeCount = pasteboard.writeDictation(text, concealed: true)
         DiagnosticLog.log(.insert, "inserting \(text.count) characters · clipboard saved: \(snapshot.summary) · accessibility \(AXIsProcessTrusted())")
         if postPaste() {
             DiagnosticLog.log(.insert, "pasted with ⌘V")
             // Restore only if the clipboard still holds the dictation, so anything the user copied meanwhile survives.
-            DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
-                guard pasteboard.changeCount == changeCount else { return }
-                snapshot.restore(to: pasteboard)
+            let work = DispatchWorkItem {
+                MainActor.assumeIsolated {
+                    guard pendingRestore?.changeCount == changeCount else { return }
+                    pendingRestore = nil
+                    guard pasteboard.changeCount == changeCount else { return }
+                    snapshot.restore(to: pasteboard)
+                }
             }
+            pendingRestore = PendingRestore(snapshot: snapshot, changeCount: changeCount, workItem: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay, execute: work)
             return true
         }
         DiagnosticLog.log(.insert, "⌘V could not be posted; trying accessibility")

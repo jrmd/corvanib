@@ -59,7 +59,7 @@ final class AppController: ObservableObject {
         didSet { UserDefaults.standard.set(outputMode.rawValue, forKey: "outputMode") }
     }
     @Published var playSounds = UserDefaults.standard.object(forKey: "playSounds") as? Bool ?? true { didSet { UserDefaults.standard.set(playSounds, forKey: "playSounds") } }
-    @Published var cleanupLevel = CleanupLevel(rawValue: UserDefaults.standard.string(forKey: "cleanupLevel") ?? "") ?? .balanced {
+    @Published var cleanupLevel = AppController.storedCleanupLevel() {
         didSet {
             UserDefaults.standard.set(cleanupLevel.rawValue, forKey: "cleanupLevel")
             Task { [pipeline, cleanupLevel] in await pipeline.setCleanupLevel(cleanupLevel) }
@@ -68,20 +68,30 @@ final class AppController: ObservableObject {
     @Published private(set) var cleanupModel = AppController.storedCleanupModel()
     /// The Hugging Face model and prompt behind `CleanupModel.custom`, once the user has set one up.
     @Published private(set) var customCleanup = CustomCleanupModel.stored
-    @Published private(set) var speechModel = SpeechModel(rawValue: UserDefaults.standard.string(forKey: "speechModel") ?? "") ?? .parakeetV3
+    @Published private(set) var speechModel = AppController.storedSpeechModel()
     /// Bumped whenever model files change on disk so views re-read install state and sizes.
     @Published private(set) var storageRevision = 0
-    @Published var cleanupEnabled = UserDefaults.standard.object(forKey: "cleanupEnabled") as? Bool ?? true {
+    @Published var cleanupEnabled = AppController.storedCleanupEnabled() {
         didSet {
+            guard cleanupEnabled != oldValue else { return }
             UserDefaults.standard.set(cleanupEnabled, forKey: "cleanupEnabled")
-            Task { [pipeline, cleanupEnabled] in await pipeline.setCleanupEnabled(cleanupEnabled) }
+            let enabled = cleanupEnabled
+            if enabled {
+                pipelineLoaded = false
+                if !cleanupModel.isInstalled { markModelsNotReady() }
+            }
+            let previous = cleanupToggleTask
+            cleanupToggleTask = Task {
+                await previous?.value
+                await self.applyCleanupEnabled(enabled)
+            }
         }
     }
     @Published var isPracticing = false
     @Published var showOnboarding = false {
         didSet {
             if showOnboarding { OnboardingWindowPresenter.shared.show(controller: self) }
-            else { OnboardingWindowPresenter.shared.close() }
+            else { isPracticing = false; stopMicrophoneMeter(); OnboardingWindowPresenter.shared.close() }
         }
     }
     @Published var showSettings = false
@@ -131,6 +141,8 @@ final class AppController: ObservableObject {
     private var permissionPollTask: Task<Void, Never>?
     private var permissionPollingActive = false
     private var meterEngine: AVAudioEngine?
+    private var meterConfigObserver: NSObjectProtocol?
+    private var cleanupToggleTask: Task<Void, Never>?
     private var resumeSetupAfterInputGrant = false
     private var activationObserver: NSObjectProtocol?
     private var terminationObserver: NSObjectProtocol?
@@ -156,6 +168,18 @@ final class AppController: ObservableObject {
     private static func storedCleanupModel() -> CleanupModel {
         if let stored = UserDefaults.standard.string(forKey: "cleanupModel"), let model = CleanupModel(rawValue: stored), model != .custom || CustomCleanupModel.stored != nil { return model }
         return CleanupModel.lfm3.isInstalled && !CleanupModel.murmurClean.isInstalled ? .lfm3 : .murmurClean
+    }
+
+    private static func storedSpeechModel() -> SpeechModel {
+        SpeechModel(rawValue: UserDefaults.standard.string(forKey: "speechModel") ?? "") ?? .parakeetV3
+    }
+
+    private static func storedCleanupEnabled() -> Bool {
+        UserDefaults.standard.object(forKey: "cleanupEnabled") as? Bool ?? true
+    }
+
+    private static func storedCleanupLevel() -> CleanupLevel {
+        CleanupLevel(rawValue: UserDefaults.standard.string(forKey: "cleanupLevel") ?? "") ?? .balanced
     }
 
     var permissionsReady: Bool { microphoneGranted && inputMonitoringGranted && accessibilityGranted }
@@ -200,12 +224,13 @@ final class AppController: ObservableObject {
         Diagnostics.start()
         let store = DictionaryStore()
         dictionary = store
-        pipeline = DictationPipeline(dictionary: store, cleanupModel: AppController.storedCleanupModel())
-        Task { [pipeline, enabled = UserDefaults.standard.object(forKey: "cleanupEnabled") as? Bool ?? true, level = cleanupLevel, model = speechModel] in
-            await pipeline.setCleanupEnabled(enabled)
-            await pipeline.setCleanupLevel(level)
-            await pipeline.setSpeechModel(model)
-        }
+        pipeline = DictationPipeline(
+            dictionary: store,
+            cleanupModel: AppController.storedCleanupModel(),
+            speechModel: AppController.storedSpeechModel(),
+            cleanupEnabled: AppController.storedCleanupEnabled(),
+            cleanupLevel: AppController.storedCleanupLevel()
+        )
         refreshPermissions()
         logSettings()
         inputGrantedAtLaunch = inputMonitoringGranted
@@ -262,6 +287,9 @@ final class AppController: ObservableObject {
         if before != (microphoneGranted, inputMonitoringGranted, accessibilityGranted) {
             DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
         }
+        if accessibilityGranted && !(hotkeyMonitor?.isUsingEventTap ?? true) {
+            hotkeyMonitor?.upgradeToEventTap()
+        }
     }
 
     /// The choices that change which code paths dictation takes; none of them identify the user.
@@ -317,12 +345,17 @@ final class AppController: ObservableObject {
     func requestAccessibility() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         accessibilityGranted = AXIsProcessTrustedWithOptions(options)
+        if accessibilityGranted && !(hotkeyMonitor?.isUsingEventTap ?? true) {
+            hotkeyMonitor?.upgradeToEventTap()
+        }
     }
 
     func prepare() async {
         guard !isPreparing else { return }
         DiagnosticLog.log(.models, "app: prepare requested")
         isPreparing = true
+        prepareDescription = ""
+        prepareFraction = nil
         errorMessage = nil
         lastError = nil
         prepareGeneration &+= 1
@@ -365,9 +398,15 @@ final class AppController: ObservableObject {
     }
 
     /// Routes every key and mouse event to `input` and keeps it from the system while a shortcut is recorded.
-    /// Returns false when events can only be observed, not consumed.
-    func beginShortcutCapture(_ input: @escaping (ShortcutTracker.Input) -> Void) -> Bool { hotkeyMonitor?.beginCapture(input) ?? false }
-    func endShortcutCapture() { hotkeyMonitor?.endCapture() }
+    /// Returns `tapped: false` when events can only be observed, not consumed.
+    func beginShortcutCapture(_ input: @escaping (ShortcutTracker.Input) -> Void) -> (token: Int, tapped: Bool) {
+        hotkeyMonitor?.beginCapture(input) ?? (0, false)
+    }
+    func endShortcutCapture(token: Int) { hotkeyMonitor?.endCapture(token: token) }
+
+    private var isOnPracticeStep: Bool {
+        showOnboarding && UserDefaults.standard.integer(forKey: "onboardingStep") == SetupStep.practice.rawValue
+    }
 
     private func handleShortcuts(_ tracker: ShortcutTracker) {
         if pasteTrigger.update(pasteLast, with: tracker) == .pressed {
@@ -388,7 +427,7 @@ final class AppController: ObservableObject {
         case (.toggle, .pressed):
             enqueueFlow { await self.toggleRecording() }
         case (.hold, .pressed):
-            if UserDefaults.standard.integer(forKey: "onboardingStep") == 6 && showOnboarding { isPracticing = true; lastResult = nil }
+            if isOnPracticeStep { isPracticing = true; lastResult = nil }
             enqueueFlow { await self.beginRecording() }
         case (.hold, .released):
             enqueueFlow { await self.finishRecording() }
@@ -413,17 +452,19 @@ final class AppController: ObservableObject {
         errorMessage = nil
         lastError = nil
         notice = nil
+        if isOnPracticeStep { isPracticing = true; lastResult = nil }
         if !pipelineLoaded {
             DiagnosticLog.log(.app, "begin: models not loaded in this process yet, preparing first")
             await prepare()
             // The shortcut may have been released while the models were loading.
-            guard pipelineLoaded, mode == .toggle || heldHotkey else { return }
+            guard pipelineLoaded, mode == .toggle || heldHotkey else { isPracticing = false; return }
         }
         do {
             try await pipeline.start()
             // The key may have been released while the microphone was opening; never leave it recording.
             if mode == .hold && !heldHotkey { DiagnosticLog.log(.app, "shortcut released while the microphone was opening"); await finishRecording() }
         } catch {
+            isPracticing = false
             DiagnosticLog.log(.app, "begin failed: \(DiagnosticLog.describe(error))")
             errorMessage = AppController.localizedMessage(for: error)
             status = .error
@@ -458,6 +499,7 @@ final class AppController: ObservableObject {
 
     private func cancelListening() async {
         DiagnosticLog.log(.app, "Esc pressed while listening")
+        isPracticing = false
         await pipeline.cancel()
         OverlayPresenter.shared.dismiss()
     }
@@ -497,7 +539,25 @@ final class AppController: ObservableObject {
 
     // MARK: Models and storage
 
-    var modelsOnDisk: Bool { speechModel.isInstalled && cleanupModel.isInstalled }
+    var modelsOnDisk: Bool { speechModel.isInstalled && (!cleanupEnabled || cleanupModel.isInstalled) }
+
+    /// Unloads the clean-up model when disabled, or prepares it when re-enabled on a ready speech install.
+    private func applyCleanupEnabled(_ enabled: Bool) async {
+        await pipeline.setCleanupEnabled(enabled)
+        guard enabled == cleanupEnabled else { return }
+        if enabled {
+            if speechModel.isInstalled { await prepare() }
+        } else if await pipeline.isSpeechLoaded {
+            pipelineLoaded = true
+            if !modelsReady {
+                modelsReady = true
+                UserDefaults.standard.set(true, forKey: "modelsReady")
+            }
+        } else if speechModel.isInstalled && !modelsReady && !modelsSkipped {
+            modelsReady = true
+            UserDefaults.standard.set(true, forKey: "modelsReady")
+        }
+    }
 
     /// Switches the clean-up model without downloading it; used while onboarding, where the download is its own step.
     func chooseCleanupModel(_ model: CleanupModel) async {
@@ -506,8 +566,10 @@ final class AppController: ObservableObject {
         UserDefaults.standard.set(model.rawValue, forKey: "cleanupModel")
         cleanupModel = model
         await pipeline.setCleanupModel(model)
-        pipelineLoaded = false
-        if !model.isInstalled { markModelsNotReady() }
+        if cleanupEnabled {
+            pipelineLoaded = false
+            if !model.isInstalled { markModelsNotReady() }
+        }
         storageRevision += 1
     }
 
@@ -515,7 +577,7 @@ final class AppController: ObservableObject {
     func selectCleanupModel(_ model: CleanupModel) async {
         guard !isPreparing else { return }
         await chooseCleanupModel(model)
-        if !pipelineLoaded { await prepare() }
+        if cleanupEnabled && !pipelineLoaded { await prepare() }
         storageRevision += 1
     }
 
@@ -553,8 +615,10 @@ final class AppController: ObservableObject {
         if fileChanged, let previous { try? FileManager.default.removeItem(at: previous.localURL) }
         if fileChanged && cleanupModel == .custom {
             await pipeline.setCleanupModel(.custom, reload: true)
-            pipelineLoaded = false
-            if !CleanupModel.custom.isInstalled { markModelsNotReady() }
+            if cleanupEnabled {
+                pipelineLoaded = false
+                if !CleanupModel.custom.isInstalled { markModelsNotReady() }
+            }
         }
         await selectCleanupModel(.custom)
     }
@@ -574,8 +638,10 @@ final class AppController: ObservableObject {
         guard !isPreparing else { return }
         if model == cleanupModel {
             await pipeline.unloadCleanup()
-            pipelineLoaded = false
-            markModelsNotReady()
+            if cleanupEnabled {
+                pipelineLoaded = false
+                markModelsNotReady()
+            }
         }
         do { try ModelStorage.remove(model) } catch { errorMessage = error.localizedDescription }
         storageRevision += 1
@@ -637,6 +703,7 @@ final class AppController: ObservableObject {
     func openMicrophoneMeter() { if microphoneGranted { startMicrophoneMeter() } }
 
     func stopMicrophoneMeter() {
+        if let meterConfigObserver { NotificationCenter.default.removeObserver(meterConfigObserver); self.meterConfigObserver = nil }
         meterEngine?.inputNode.removeTap(onBus: 0)
         meterEngine?.stop()
         meterEngine = nil
@@ -658,6 +725,12 @@ final class AppController: ObservableObject {
                 DispatchQueue.main.async { self?.microphoneLevel = min(1, max(0, rms * 8)) }
             }
             meterEngine = engine
+            meterConfigObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.meterEngine === engine else { return }
+                    self.startMicrophoneMeter()
+                }
+            }
         }
         catch { inputDeviceName = String(localized: "Microphone unavailable", comment: "Shown instead of the microphone name when the input device could not be opened.") }
     }

@@ -124,10 +124,15 @@ struct OnboardingView: View {
             if value == .microphone { controller.openMicrophoneMeter() } else { controller.stopMicrophoneMeter() }
         }
         .onChange(of: controller.isPreparing) { _, preparing in downloadStart = preparing ? Date() : nil }
+        .onChange(of: controller.showOnboarding) { _, shown in
+            if shown, step == .microphone { controller.openMicrophoneMeter() }
+            else if !shown { controller.stopMicrophoneMeter() }
+        }
         .onAppear {
             if step == .microphone { controller.openMicrophoneMeter() }
             UserDefaults.standard.set(step.rawValue, forKey: "onboardingStep")
         }
+        .onDisappear { controller.stopMicrophoneMeter() }
     }
 
     private func go(_ target: SetupStep) { withAnimation(.easeInOut(duration: 0.25)) { step = target } }
@@ -796,6 +801,8 @@ struct KeyRecorder: NSViewRepresentable {
         return view
     }
     func updateNSView(_ view: RecorderView, context: Context) {
+        view.onCapture = { shortcut = $0; capturing = false }
+        view.onCancel = { capturing = false }
         view.validate = validate
         view.onRejected = onRejected
         view.onProgress = onProgress
@@ -811,6 +818,7 @@ struct KeyRecorder: NSViewRepresentable {
         var onCancel: (() -> Void)?
         var capturing = false { didSet { if capturing != oldValue { capturing ? start() : stop() } } }
 
+        private var captureToken: Int?
         private var monitor: Any?
         private var resignObserver: NSObjectProtocol?
         private var tracker = ShortcutTracker()
@@ -823,8 +831,9 @@ struct KeyRecorder: NSViewRepresentable {
             tracker.reset()
             pressedKeys = []
             pressedButtons = []
-            let tapped = controller?.beginShortcutCapture { [weak self] in self?.handle($0) } ?? false
-            if !tapped {
+            let capture = controller?.beginShortcutCapture { [weak self] in self?.handle($0) }
+            captureToken = capture?.token
+            if capture?.tapped != true {
                 let types: NSEvent.EventTypeMask = [.keyDown, .keyUp, .flagsChanged, .otherMouseDown, .otherMouseUp]
                 monitor = NSEvent.addLocalMonitorForEvents(matching: types) { [weak self] in self?.handle($0) ?? $0 }
             }
@@ -836,7 +845,7 @@ struct KeyRecorder: NSViewRepresentable {
         }
 
         private func stop() {
-            controller?.endShortcutCapture()
+            if let token = captureToken { controller?.endShortcutCapture(token: token); captureToken = nil }
             if let monitor { NSEvent.removeMonitor(monitor) }
             if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
             monitor = nil

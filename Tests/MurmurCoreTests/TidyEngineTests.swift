@@ -106,4 +106,67 @@ final class TidyEngineTests: XCTestCase {
         }
         XCTAssertGreaterThan(limits.outputBudget(promptTokens: Int(limits.nContext) - 4), 0)
     }
+
+    // MARK: Large dictionary and chunk resplitting
+
+    func testVocabularyTermsCapDeduplicateAndSkipDisabledEntries() {
+        let entries = [
+            DictionaryEntry(heard: "a", replacement: "Alpha"),
+            DictionaryEntry(heard: "a2", replacement: "Alpha"),
+            DictionaryEntry(heard: "off", replacement: "Disabled", enabled: false),
+            DictionaryEntry(heard: "b", replacement: "Beta"),
+        ] + (1...400).map { DictionaryEntry(heard: "term\($0)", replacement: "CustomTermNumber\($0)") }
+
+        let terms = TidyPrompt.vocabularyTerms(from: entries)
+        XCTAssertEqual(terms.first, "Alpha")
+        XCTAssertEqual(terms.filter { $0 == "Alpha" }.count, 1)
+        XCTAssertFalse(terms.contains("Disabled"))
+        XCTAssertLessThan(terms.count, 400)
+        XCTAssertLessThanOrEqual(terms.joined(separator: ", ").count, TidyPrompt.Limits.maxVocabularyCharacters)
+
+        let system = TidyPrompt.system(dictionary: entries)
+        XCTAssertTrue(system.contains("Alpha"))
+        XCTAssertFalse(system.contains("CustomTermNumber400"))
+
+        let murmurClean = TidyPrompt.murmurCleanSystem(dictionary: entries)
+        XCTAssertTrue(murmurClean.contains("Alpha, Beta"))
+        XCTAssertFalse(murmurClean.contains("CustomTermNumber400"))
+    }
+
+    func testFittingDictionaryTrimsEntriesToPreserveMinimumPromptRoom() {
+        let maxOverhead = TidyPrompt.Limits.maxPromptTokens - TidyPrompt.Limits.minPromptTokens
+        let entries = (1...500).map { DictionaryEntry(heard: "h\($0)", replacement: "ReplacementTerm\($0)") }
+        let baseTokens = 200
+        let tokensPerEntry = 10
+        let fitted = TidyPrompt.fittingDictionary(entries, maxOverhead: maxOverhead) { subset in
+            baseTokens + subset.count * tokensPerEntry
+        }
+        let expectedMax = (maxOverhead - baseTokens) / tokensPerEntry
+        XCTAssertEqual(fitted.count, expectedMax)
+        XCTAssertLessThanOrEqual(baseTokens + fitted.count * tokensPerEntry, maxOverhead)
+
+        // When base prompt alone exceeds the budget, no dictionary entries are kept.
+        let empty = TidyPrompt.fittingDictionary(entries, maxOverhead: maxOverhead) { _ in maxOverhead + 50 }
+        XCTAssertTrue(empty.isEmpty)
+
+        // When all entries already fit, none are dropped.
+        let small = Array(entries.prefix(5))
+        let kept = TidyPrompt.fittingDictionary(small, maxOverhead: maxOverhead) { subset in baseTokens + subset.count * tokensPerEntry }
+        XCTAssertEqual(kept.count, 5)
+    }
+
+    func testResplitLimitScalesByContentTokensAndAvailableBudget() {
+        // High overhead (900 of 1200) leaves 300 content tokens; a 1200-char chunk that took 600 content tokens (1500 total)
+        // must scale to 1200 * 300 / 600 = 600 chars, not 1200 * 1200 / 1500 = 960 chars.
+        let scaled = TidyPrompt.resplitLimit(characterCount: 1200, totalTokens: 1500, overhead: 900, maxPromptTokens: 1200)
+        XCTAssertEqual(scaled, 600)
+
+        // Even when totalTokens barely exceeds maxPromptTokens, resplitLimit strictly shrinks chunks longer than 1 char.
+        let tight = TidyPrompt.resplitLimit(characterCount: 100, totalTokens: 1201, overhead: 900, maxPromptTokens: 1200)
+        XCTAssertLessThan(tight, 100)
+        XCTAssertGreaterThanOrEqual(tight, 1)
+
+        // Single character floors at 1.
+        XCTAssertEqual(TidyPrompt.resplitLimit(characterCount: 1, totalTokens: 1300, overhead: 900, maxPromptTokens: 1200), 1)
+    }
 }

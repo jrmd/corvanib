@@ -28,6 +28,8 @@ final class HotkeyMonitor {
     /// user presses reaches the system (fn would open the emoji picker) and no existing shortcut fires.
     private var capture: ((ShortcutTracker.Input) -> Void)?
     private var isCapturing = false
+    /// Distinguishes overlapping recorders so a retiring recorder cannot cancel a newly started one.
+    private var captureToken = 0
 
     /// Shortcuts whose completing key or button press is swallowed. Modifier-only shortcuts are never swallowed:
     /// consuming a flagsChanged would leave the system's modifier state wrong. Main thread only.
@@ -45,19 +47,31 @@ final class HotkeyMonitor {
 
     deinit {
         stopEventTap()
-        for monitor in monitors { NSEvent.removeMonitor(monitor) }
+        stopMonitors()
     }
 
-    /// Starts handing every key and mouse event to `input` and consuming it. Returns false when there is no event tap
-    /// to consume with; the events then still arrive through normal delivery and the shortcuts stay paused.
-    func beginCapture(_ input: @escaping (ShortcutTracker.Input) -> Void) -> Bool {
+    /// Upgrades from passive NSEvent monitors to an active event tap once Accessibility permission is granted.
+    @discardableResult
+    func upgradeToEventTap() -> Bool {
+        guard !isUsingEventTap, !isCapturing else { return isUsingEventTap }
+        guard startEventTap() else { return false }
+        stopMonitors()
+        DiagnosticLog.log(.hotkey, "upgraded from passive monitors to event tap")
+        return true
+    }
+
+    /// Starts handing every key and mouse event to `input` and consuming it. Returns `tapped: false` when there is no
+    /// event tap to consume with; the events then still arrive through normal delivery and the shortcuts stay paused.
+    func beginCapture(_ input: @escaping (ShortcutTracker.Input) -> Void) -> (token: Int, tapped: Bool) {
+        captureToken &+= 1
         isCapturing = true
         releaseEverything()
         capture = isUsingEventTap ? input : nil
-        return isUsingEventTap
+        return (captureToken, isUsingEventTap)
     }
 
-    func endCapture() {
+    func endCapture(token: Int) {
+        guard token == captureToken else { return }
         isCapturing = false
         capture = nil
         releaseEverything()
@@ -167,6 +181,11 @@ final class HotkeyMonitor {
             if let token = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] in self?.handle($0) }) { monitors.append(token) }
             if let token = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] in self?.handle($0); return $0 }) { monitors.append(token) }
         }
+    }
+
+    private func stopMonitors() {
+        for monitor in monitors { NSEvent.removeMonitor(monitor) }
+        monitors.removeAll()
     }
 
     private func handle(_ event: NSEvent) {

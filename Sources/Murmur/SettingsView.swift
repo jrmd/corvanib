@@ -80,21 +80,31 @@ private func openPane(_ pane: String) {
 // MARK: - General
 
 private struct GeneralSettings: View {
+    private enum CaptureTarget { case primary, alternate, paste }
+
     @ObservedObject var controller: AppController
-    @State private var capturing = false
-    @State private var capturingAlternate = false
-    @State private var capturingPaste = false
+    @State private var capturing: CaptureTarget?
     @State private var pasteHint: LocalizedStringKey?
     @State private var launchAtLogin = false
+
+    private func captureBinding(_ target: CaptureTarget) -> Binding<Bool> {
+        Binding(
+            get: { capturing == target },
+            set: { active in
+                if active { capturing = target }
+                else if capturing == target { capturing = nil }
+            }
+        )
+    }
 
     var body: some View {
         Form {
             Section {
                 LabeledContent {
                     HStack(spacing: 8) {
-                        ShortcutField(controller: controller, capturing: $capturing, shortcut: $controller.hotkey)
+                        ShortcutField(controller: controller, capturing: captureBinding(.primary), shortcut: $controller.hotkey)
                         ResetShortcutButton(title: "Reset to fn") {
-                            capturing = false
+                            if capturing == .primary { capturing = nil }
                             controller.hotkey = AppController.defaultHotkey
                         }
                     }
@@ -104,9 +114,9 @@ private struct GeneralSettings: View {
                 ModifierSideRow(shortcut: $controller.hotkey)
                 LabeledContent {
                     HStack(spacing: 8) {
-                        ShortcutField(controller: controller, capturing: $capturingAlternate, shortcut: $controller.alternateHotkey)
+                        ShortcutField(controller: controller, capturing: captureBinding(.alternate), shortcut: $controller.alternateHotkey)
                         ResetShortcutButton(title: "Clear alternative shortcut", symbol: "xmark") {
-                            capturingAlternate = false
+                            if capturing == .alternate { capturing = nil }
                             controller.alternateHotkey = Shortcut()
                         }
                         .disabled(controller.alternateHotkey.isEmpty)
@@ -125,11 +135,11 @@ private struct GeneralSettings: View {
                 }
                 LabeledContent {
                     HStack(spacing: 8) {
-                        ShortcutField(controller: controller, capturing: $capturingPaste, shortcut: $controller.pasteLast,
+                        ShortcutField(controller: controller, capturing: captureBinding(.paste), shortcut: $controller.pasteLast,
                                       validate: ShortcutLabel.isValidPasteShortcut,
                                       onRejected: { pasteHint = "Hold ⌘, ⌥ or ⌃ with another key." })
                         ResetShortcutButton(title: "Reset to ⌥⇧V") {
-                            capturingPaste = false
+                            if capturing == .paste { capturing = nil }
                             controller.pasteLast = AppController.defaultPasteLast(keyCode: Int(PasteKeyCode.current()))
                         }
                     }
@@ -180,7 +190,7 @@ private struct GeneralSettings: View {
         .formStyle(.grouped)
         .frame(height: 640)
         .onAppear { launchAtLogin = controller.launchAtLogin; controller.refreshPermissions() }
-        .onChange(of: capturingPaste) { _, on in if on { pasteHint = nil } }
+        .onChange(of: capturing) { _, target in if target == .paste { pasteHint = nil } }
         .onChange(of: controller.pasteLast) { _, _ in pasteHint = nil }
     }
 
@@ -307,13 +317,14 @@ private struct ModelsSettings: View {
         Form {
             Section("Speech recognition") {
                 ForEach(SpeechModel.allCases) { model in
-                    let preparing = controller.isPreparing && model == controller.speechModel
+                    let active = model == controller.speechModel
+                    let preparing = controller.isPreparing && active && controller.prepareDescription.contains(model.shortName)
                     ModelLine(
                         symbol: "waveform", tint: model == .parakeetV3 ? .murmurCoral : .gray,
                         title: model.displayName,
-                        detail: [model.detail, sizeText(installed: model.isInstalled, bytes: model.installedBytes, approximate: model.approximateBytes), model == controller.speechModel && model.isInstalled ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
-                        state: state(installed: model.isInstalled, active: model == controller.speechModel),
-                        busy: controller.isPreparing,
+                        detail: [model.detail, sizeText(installed: model.isInstalled, bytes: model.installedBytes, approximate: model.approximateBytes), active && model.isInstalled ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
+                        state: state(installed: model.isInstalled, active: active),
+                        busy: preparing, locked: controller.isPreparing,
                         progress: preparing ? controller.prepareFraction : nil,
                         note: preparing ? controller.prepareDescription : nil,
                         cancel: preparing ? { controller.cancelPreparing() } : nil,
@@ -324,7 +335,7 @@ private struct ModelsSettings: View {
             Section {
                 ForEach(CleanupModel.builtIn) { model in
                     let active = model == controller.cleanupModel
-                    let preparing = controller.isPreparing && controller.prepareDescription.contains(model.shortName)
+                    let preparing = controller.isPreparing && active && controller.prepareDescription.contains(model.shortName)
                     ModelLine(
                         symbol: "sparkles", tint: model == .murmurClean ? .murmurCoral : Color(red: 0.45, green: 0.4, blue: 1),
                         title: model.displayName,
@@ -376,7 +387,7 @@ private struct ModelsSettings: View {
         let model = CleanupModel.custom
         if controller.customCleanup != nil {
             let active = model == controller.cleanupModel
-            let preparing = controller.isPreparing && controller.prepareDescription.contains(model.shortName)
+            let preparing = controller.isPreparing && active && controller.prepareDescription.contains(model.shortName)
             ModelLine(
                 symbol: "slider.horizontal.3", tint: .orange,
                 title: model.displayName,

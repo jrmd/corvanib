@@ -11,6 +11,40 @@ private struct StubTidier: TextTidying {
     }
 }
 
+private actor SpyTidier: TextTidying {
+    var prepareCount = 0
+    var unloadCount = 0
+    var tidyCount = 0
+    var prepareFailure: String?
+    var tidyResult: String?
+    var isPrepared = false
+
+    func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
+        prepareCount += 1
+        if let prepareFailure { throw CoreError.message(prepareFailure) }
+        isPrepared = true
+    }
+
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String {
+        guard isPrepared else { throw CoreError.message("Tidy model is not prepared.") }
+        tidyCount += 1
+        return tidyResult ?? text
+    }
+
+    func unload() async {
+        unloadCount += 1
+        isPrepared = false
+    }
+
+    func setPrepareFailure(_ message: String?) { prepareFailure = message }
+    func setTidyResult(_ text: String?) { tidyResult = text }
+}
+
+private actor SpeechLoaderSpy {
+    var loadedModels: [SpeechModel] = []
+    func record(_ model: SpeechModel) { loadedModels.append(model) }
+}
+
 final class PipelineTests: XCTestCase {
     func testRecordingLimitsMatchFluidAudio() {
         XCTAssertEqual(PipelineRules.minimumSamples, 4_800, "0.3 s at 16 kHz, the shortest audio FluidAudio accepts")
@@ -83,6 +117,71 @@ final class PipelineTests: XCTestCase {
         } catch { XCTFail("start() must throw a DictationError, got \(error)") }
         let state = await latestState(of: pipeline)
         XCTAssertEqual(state, .idle)
+    }
+    func testInitAppliesNonDefaultSpeechModelWithoutStartupRace() async throws {
+        let tidier = SpyTidier()
+        let speech = SpeechLoaderSpy()
+        let pipeline = DictationPipeline(tidier: tidier, speechModel: .parakeetUltra, cleanupEnabled: false, cleanupLevel: .strict) { model in
+            await speech.record(model)
+        }
+        try await pipeline.prepare()
+        let loaded = await speech.loadedModels
+        XCTAssertEqual(loaded, [.parakeetUltra])
+        let prepared = await tidier.prepareCount
+        XCTAssertEqual(prepared, 0, "clean-up is disabled so the tidier must not be prepared")
+    }
+    func testPrepareSkipsCleanupWhenDisabledAndUnloadsWhenTurnedOff() async throws {
+        let tidier = SpyTidier()
+        let speech = SpeechLoaderSpy()
+        let pipeline = DictationPipeline(tidier: tidier, cleanupEnabled: false) { model in
+            await speech.record(model)
+        }
+        try await pipeline.prepare()
+        var prepareCount = await tidier.prepareCount
+        var unloadCount = await tidier.unloadCount
+        var speechLoads = await speech.loadedModels.count
+        XCTAssertEqual(prepareCount, 0)
+        XCTAssertEqual(unloadCount, 0)
+        XCTAssertEqual(speechLoads, 1)
+
+        // Turning clean-up on and preparing loads only the clean-up model without reloading speech.
+        await pipeline.setCleanupEnabled(true)
+        try await pipeline.prepare()
+        prepareCount = await tidier.prepareCount
+        speechLoads = await speech.loadedModels.count
+        XCTAssertEqual(prepareCount, 1)
+        XCTAssertEqual(speechLoads, 1)
+
+        // Turning clean-up off unloads the clean-up model to free GPU memory.
+        await pipeline.setCleanupEnabled(false)
+        unloadCount = await tidier.unloadCount
+        XCTAssertEqual(unloadCount, 1)
+    }
+    func testTidyPreparedLoadsCleanupOnDemandAndFallsBackOnPrepareFailure() async throws {
+        let tidier = SpyTidier()
+        await tidier.setTidyResult("Hello.")
+        let speech = SpeechLoaderSpy()
+        let pipeline = DictationPipeline(tidier: tidier, cleanupEnabled: false) { model in
+            await speech.record(model)
+        }
+        try await pipeline.prepare()
+        await pipeline.setCleanupEnabled(true)
+
+        let tidied = try await pipeline.tidyPrepared("um hello", dictionary: [], level: .balanced)
+        XCTAssertEqual(tidied.text, "Hello.")
+        XCTAssertNil(tidied.failure)
+        let prepareCount = await tidier.prepareCount
+        let tidyCount = await tidier.tidyCount
+        XCTAssertEqual(prepareCount, 1)
+        XCTAssertEqual(tidyCount, 1)
+
+        // If clean-up was unloaded and preparing fails, tidyPrepared falls back to the raw transcript.
+        await pipeline.setCleanupEnabled(false)
+        await pipeline.setCleanupEnabled(true)
+        await tidier.setPrepareFailure("offline")
+        let fallback = try await pipeline.tidyPrepared("raw transcript", dictionary: [], level: .balanced)
+        XCTAssertEqual(fallback.text, "raw transcript")
+        XCTAssertEqual(fallback.failure, "offline")
     }
     private func latestState(of pipeline: DictationPipeline) async -> DictationState? {
         let stream = await pipeline.state
