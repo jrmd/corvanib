@@ -51,7 +51,7 @@ private final class CountingTidier: TextTidying, @unchecked Sendable {
     var unloads: Int { lock.lock(); defer { lock.unlock() }; return count }
     func prepare() async throws {}
     func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String { text }
-    func unload() async { lock.lock(); count += 1; lock.unlock() }
+    func unload() async { lock.withLock { count += 1 } }
 }
 
 final class PipelineTests: XCTestCase {
@@ -229,14 +229,25 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(fallback.text, "raw transcript")
         XCTAssertEqual(fallback.failure, "offline")
     }
-    func testUnloadIfIdleFreesTheModelsWhenIdle() async {
-        let tidier = CountingTidier()
-        let pipeline = DictationPipeline(tidier: tidier)
+    func testUnloadIfIdleFreesTheModelsWhenIdle() async throws {
+        let tidier = SpyTidier()
+        let speech = SpeechLoaderSpy()
+        let pipeline = DictationPipeline(tidier: tidier, cleanupEnabled: true) { model in
+            await speech.record(model)
+        }
+        try await pipeline.prepare()
         let unloaded = await pipeline.unloadIfIdle(reason: "test")
         XCTAssertTrue(unloaded)
-        XCTAssertEqual(tidier.unloads, 1)
+        let unloads = await tidier.unloadCount
+        XCTAssertEqual(unloads, 1)
         let loaded = await pipeline.isLoaded
         XCTAssertFalse(loaded)
+        // Next prepare() must reload both speech and clean-up models rather than treating them as still ready.
+        try await pipeline.prepare()
+        let speechLoads = await speech.loadedModels.count
+        let tidierPrepares = await tidier.prepareCount
+        XCTAssertEqual(speechLoads, 2)
+        XCTAssertEqual(tidierPrepares, 2)
     }
     func testUnloadIfIdleAlsoWorksAfterAnError() async {
         let tidier = CountingTidier()

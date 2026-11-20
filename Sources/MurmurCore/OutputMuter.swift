@@ -91,7 +91,9 @@ public struct CoreAudioOutput: OutputAudioBackend {
 
     private func set<T>(_ device: UInt32, _ selector: AudioObjectPropertySelector, _ value: T) -> Bool {
         var address = address(selector)
-        var value = value
-        return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<T>.size), &value) == noErr
+        return withUnsafeBytes(of: value) { buffer in
+            guard let base = buffer.baseAddress else { return false }
+            return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(buffer.count), base) == noErr
+        }
     }
 }
