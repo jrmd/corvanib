@@ -56,7 +56,6 @@ private struct SettingLabel: View {
 }
 
 private struct StatusText: View {
-    let granted: Bool
     var body: some View {
         Label("Granted", systemImage: "circle.fill")
             .labelStyle(DotLabelStyle())
@@ -315,7 +314,7 @@ private struct PermissionRow: View {
                 .accessibilityHidden(true)
             SettingLabel(title: title, subtitle: subtitle)
             Spacer()
-            if granted { StatusText(granted: true) }
+            if granted { StatusText() }
             else { PrimaryButton(title: "Grant…", action: action).controlSize(.small).scaleEffect(0.86) }
         }
         .accessibilityElement(children: .combine)
@@ -344,7 +343,7 @@ private struct ModelsSettings: View {
             Section("Speech recognition") {
                 ForEach(SpeechModel.allCases) { model in
                     let active = model == controller.speechModel
-                    let preparing = controller.isPreparing && active && controller.prepareDescription.contains(model.shortName)
+                    let preparing = controller.isPreparing && controller.prepareTarget == .speech(model)
                     ModelLine(
                         symbol: "waveform", tint: model == .parakeetV3 ? .murmurCoral : .gray,
                         title: model.displayName,
@@ -352,7 +351,7 @@ private struct ModelsSettings: View {
                         state: state(installed: model.isInstalled, active: active),
                         busy: preparing, locked: controller.isPreparing,
                         progress: preparing ? controller.prepareFraction : nil,
-                        note: preparing ? controller.prepareDescription : nil,
+                        note: preparing ? controller.localizedPrepareDescription : nil,
                         cancel: preparing ? { controller.cancelPreparing() } : nil,
                         primary: { Task { await controller.selectSpeechModel(model) } },
                         remove: { confirm = .speech(model) })
@@ -361,7 +360,7 @@ private struct ModelsSettings: View {
             Section {
                 ForEach(CleanupModel.builtIn) { model in
                     let active = model == controller.cleanupModel
-                    let preparing = controller.isPreparing && active && controller.prepareDescription.contains(model.shortName)
+                    let preparing = controller.isPreparing && controller.prepareTarget == .cleanup(model)
                     ModelLine(
                         symbol: "sparkles", tint: model == .murmurClean ? .murmurCoral : Color(red: 0.45, green: 0.4, blue: 1),
                         title: model.displayName,
@@ -369,12 +368,16 @@ private struct ModelsSettings: View {
                         state: state(installed: model.isInstalled, active: active),
                         busy: preparing, locked: controller.isPreparing,
                         progress: preparing ? controller.prepareFraction : nil,
-                        note: preparing ? controller.prepareDescription : nil,
+                        note: preparing ? controller.localizedPrepareDescription : nil,
                         cancel: preparing ? { controller.cancelPreparing() } : nil,
                         primary: { Task { await controller.selectCleanupModel(model) } },
                         remove: { confirm = .cleanup(model) })
                 }
                 customRow
+                if controller.cleanupModel == .murmurClean, isNonEnglishLocale {
+                    Label("Murmur Clean is English-only. For other languages, try LFM3 or a multilingual custom model.", systemImage: "globe")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if controller.cleanupModel.supportsLevels {
                     LabeledContent {
                         Picker("Strictness", selection: $controller.cleanupLevel) {
@@ -408,7 +411,7 @@ private struct ModelsSettings: View {
                 } label: { SettingLabel(title: "Clean-up model", verbatimSubtitle: ModelStorage.tidyFolder.path.abbreviatingHome) }
                 LabeledContent("Space used") { Text(ByteCountFormatter.string(fromByteCount: ModelStorage.totalBytesUsed, countStyle: .file)).foregroundStyle(.secondary).monospacedDigit() }
             }
-            if let error = controller.errorMessage, !controller.isPreparing {
+            if let error = controller.modelErrorMessage, !controller.isPreparing {
                 Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(OB.amberText).font(.callout) }
             }
         }
@@ -427,7 +430,7 @@ private struct ModelsSettings: View {
         let model = CleanupModel.custom
         if controller.customCleanup != nil {
             let active = model == controller.cleanupModel
-            let preparing = controller.isPreparing && active && controller.prepareDescription.contains(model.shortName)
+            let preparing = controller.isPreparing && controller.prepareTarget == .cleanup(model)
             ModelLine(
                 symbol: "slider.horizontal.3", tint: .orange,
                 title: model.displayName,
@@ -435,7 +438,7 @@ private struct ModelsSettings: View {
                 state: state(installed: model.isInstalled, active: active),
                 busy: preparing, locked: controller.isPreparing,
                 progress: preparing ? controller.prepareFraction : nil,
-                note: preparing ? controller.prepareDescription : nil,
+                note: preparing ? controller.localizedPrepareDescription : nil,
                 cancel: preparing ? { controller.cancelPreparing() } : nil,
                 primary: { Task { await controller.selectCleanupModel(model) } },
                 remove: { confirm = .cleanup(model) },
@@ -447,6 +450,10 @@ private struct ModelsSettings: View {
                 SettingLabel(title: "Custom model", subtitle: "Run any GGUF model from Hugging Face with your own prompt, for example one that covers more languages.")
             }
         }
+    }
+
+    private var isNonEnglishLocale: Bool {
+        Locale.preferredLanguages.first.map { !$0.lowercased().hasPrefix("en") } ?? false
     }
 
     private var confirmTitle: Text {
@@ -564,6 +571,7 @@ private struct DictionarySettings: View {
                 Divider().opacity(0.5)
                 toolbar
             }
+            .onDeleteCommand { if focused == nil { removeSelected() } }
             .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(OB.cardStroke, lineWidth: 1))
             Text("Match case keeps your capitals exactly. Use ••• to import a list (CSV or JSON) or export it as CSV.")
@@ -741,7 +749,7 @@ private struct DictionarySettings: View {
     private func report(_ applied: Int) {
         let alert = NSAlert()
         alert.messageText = String(localized: "Imported \(applied) words.", comment: "Alert after importing a dictionary. The placeholder is how many words were imported.")
-        alert.informativeText = String(localized: "Your dictionary now has \(store.entries.count) words.", comment: "Alert after importing a dictionary. The placeholder is how many words the dictionary holds now.")
+        alert.informativeText = String(localized: "Your dictionary now has \(store.persistedCount) words.", comment: "Alert after importing a dictionary. The placeholder is how many words the dictionary holds now.")
         alert.addButton(withTitle: String(localized: "OK", comment: "Button that dismisses an alert."))
         alert.runModal()
     }

@@ -135,6 +135,10 @@
       "comment": "Setup banner. The placeholder is a bold lead-in sentence."
     },
     {
+      "key": "%@ ready",
+      "comment": "Menu header status when clean-up is off and the speech model is ready. The placeholder is the speech model's short name."
+    },
+    {
       "key": "%@ so macOS applies the change.",
       "comment": "Setup instruction. The placeholder is a bold “Relaunch Murmur”."
     },
@@ -157,10 +161,6 @@
     {
       "key": "30 seconds left",
       "comment": "VoiceOver: the dictation will stop recording in 30 seconds."
-    },
-    {
-      "key": "A second shortcut that works exactly like the first.",
-      "comment": "Subtitle under the alternative shortcut setting; the first shortcut is the dictation shortcut above it."
     },
     {
       "key": "A soft tick when Murmur starts and stops listening.",
@@ -217,6 +217,10 @@
     {
       "key": "Added",
       "comment": ""
+    },
+    {
+      "key": "Adds a word from this dictation to your dictionary",
+      "comment": "VoiceOver hint for the Add to Dictionary button on a recent dictation row."
     },
     {
       "key": "After 1 hour",
@@ -391,10 +395,6 @@
       "comment": ""
     },
     {
-      "key": "Copy to clipboard",
-      "comment": "Tooltip on a recent dictation in the menu."
-    },
-    {
       "key": "Copy to clipboard only",
       "comment": "Output option: only put the text on the clipboard."
     },
@@ -481,6 +481,10 @@
     {
       "key": "Downloading",
       "comment": "Status pill: the model is downloading."
+    },
+    {
+      "key": "Downloading %@",
+      "comment": "Progress label while the clean-up model is downloading."
     },
     {
       "key": "Downloading and loading…",
@@ -699,6 +703,14 @@
       "comment": "Practice area placeholder while recording."
     },
     {
+      "key": "Loading %@",
+      "comment": "Progress label while the clean-up model is loading into memory."
+    },
+    {
+      "key": "Loading models…",
+      "comment": "Overlay label while local models reload after being unloaded."
+    },
+    {
       "key": "Local models not downloaded",
       "comment": "Menu header note: the models are not on disk yet."
     },
@@ -773,6 +785,10 @@
     {
       "key": "Mouse Button %lld",
       "comment": "Name of an extra mouse button shown on a shortcut keycap; the number is the button's position, 4 for the first side button."
+    },
+    {
+      "key": "Murmur Clean is English-only. For other languages, try LFM3 or a multilingual custom model.",
+      "comment": "Hint shown to non-English users when the English-only Murmur Clean model is selected."
     },
     {
       "key": "Murmur app icon",
@@ -1001,6 +1017,10 @@
     {
       "key": "Preparing",
       "comment": "Dictation state: the models are loading."
+    },
+    {
+      "key": "Preparing %@",
+      "comment": "Progress label while the speech model is being downloaded or loaded."
     },
     {
       "key": "Preparing Local Models",

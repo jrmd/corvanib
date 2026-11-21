@@ -5,10 +5,154 @@
       "comment" : "The sentence macOS shows in the microphone permission prompt. Keep it short.",
       "extractionState" : "manual",
       "localizations" : {
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur използва микрофона, за да транскрибира диктовката ви локално."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur používá mikrofon k lokálnímu přepisu vašeho diktování."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur bruger mikrofonen til at transskribere din diktering lokalt."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur verwendet das Mikrofon, um Ihr Diktat lokal zu transkribieren."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Murmur χρησιμοποιεί το μικρόφωνο για να μεταγράφει την υπαγόρευσή σας τοπικά."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Murmur uses the microphone to transcribe your dictation locally."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur usa el micrófono para transcribir tu dictado de forma local."
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur kasutab mikrofoni sinu dikteerimise kohalikuks transkribeerimiseks."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur käyttää mikrofonia sanelusi paikalliseen litterointiin."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur utilise le microphone pour transcrire votre dictée localement."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur koristi mikrofon za lokalnu transkripciju vašeg diktiranja."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Murmur a mikrofont használja a diktálás helyi átírásához."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur usa il microfono per trascrivere localmente la tua dettatura."
+          }
+        },
+        "lt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur naudoja mikrofoną jūsų diktavimui transkribuoti vietoje."
+          }
+        },
+        "lv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur izmanto mikrofonu, lai lokāli transkribētu jūsu diktātu."
+          }
+        },
+        "mt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur juża l-mikrofonu biex jittraskrivi d-dettatura tiegħek lokalment."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur gebruikt de microfoon om je dictaat lokaal te transcriberen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur używa mikrofonu do lokalnej transkrypcji Twojego dyktowania."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Murmur utiliza o microfone para transcrever o seu ditado localmente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur folosește microfonul pentru a transcrie local dictarea ta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur использует микрофон для локальной расшифровки вашей диктовки."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur používa mikrofón na lokálny prepis vášho diktovania."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur uporablja mikrofon za lokalno prepisovanje vašega narekovanja."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur använder mikrofonen för att transkribera din diktering lokalt."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Murmur використовує мікрофон для локальної транскрипції вашого диктування."
           }
         }
       }

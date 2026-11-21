@@ -2,16 +2,16 @@
   "%@ Your voice and text never leave this Mac.": "%@ Jūsu balss un teksts nekad neatstāj šo Mac.",
   "%@ has no GGUF files Murmur can run. Look for a repo with “GGUF” in its name.": "%@ nesatur GGUF failus, ko Murmur var palaist. Meklējiet repozitoriju, kuras nosaukumā ir „GGUF”.",
   "%@ macOS often needs Murmur to restart before the shortcut works. You’ll come straight back to this step.": "%@ macOS bieži ir nepieciešams, lai Murmur pārstartētos, pirms īsceļš sāk darboties. Jūs uzreiz atgriezīsities pie šī soļa.",
+  "%@ ready": "%@ gatavs",
   "%@ so macOS applies the change.": "%@, lai macOS piemērotu izmaiņas.",
   "%@ · %@ ready": "%@ · %@ gatavi",
   "%lld words": {
-    "zero": "%lld vārdu",
     "one": "%lld vārds",
-    "other": "%lld vārdi"
+    "other": "%lld vārdi",
+    "zero": "%lld vārdu"
   },
   "%lld%% of %@": "%lld%% no %@",
   "30 seconds left": "Atlikušas 30 sekundes",
-  "A second shortcut that works exactly like the first.": "Otrs īsceļš, kas darbojas tieši tāpat kā pirmais.",
   "A soft tick when Murmur starts and stops listening.": "Kluss klikšķis, kad Murmur sāk un pārstāj klausīties.",
   "About": "Par",
   "About %lld min left": "Atlicis apmēram %lld min",
@@ -26,6 +26,7 @@
   "Add to Dictionary…": "Pievienot vārdnīcai…",
   "Add word": "Pievienot vārdu",
   "Added": "Pievienots",
+  "Adds a word from this dictation to your dictionary": "Pievieno vārdu no šī diktāta jūsu vārdnīcai",
   "After 1 hour": "Pēc 1 stundas",
   "After 15 minutes": "Pēc 15 minūtēm",
   "After 30 minutes": "Pēc 30 minūtēm",
@@ -69,7 +70,6 @@
   "Copies this dictation to the clipboard": "Kopē šo diktējumu starpliktuvē",
   "Copies what was said, before clean-up": "Kopē pateikto, pirms sakārtošanas",
   "Copy raw transcript": "Kopēt neapstrādātu tekstu",
-  "Copy to clipboard": "Kopēt starpliktuvē",
   "Copy to clipboard only": "Tikai kopēt starpliktuvē",
   "Copy to clipboard. ⌥-click to paste.": "Kopēt starpliktuvē. ⌥-klikšķis, lai ielīmētu.",
   "Core ML speech recognition runtime for Apple silicon · Apache 2.0": "Core ML runas atpazīšanas izpildlaiks Apple silicon · Apache 2.0",
@@ -92,6 +92,7 @@
   "Download models": "Lejupielādēt modeļus",
   "Download the models in Settings › Models to start dictating.": "Lejupielādējiet modeļus sadaļā Iestatījumi › Modeļi, lai sāktu diktēt.",
   "Downloading": "Lejupielādējas",
+  "Downloading %@": "Lejupielādē %@",
   "Downloading and loading…": "Lejupielādējas un ielādējas…",
   "Edit…": "Rediģēt…",
   "Either": "Abi",
@@ -126,9 +127,9 @@
   "Idle": "Dīkstāve",
   "Import or export": "Importēt vai eksportēt",
   "Imported %lld words.": {
-    "zero": "Importēti %lld vārdu.",
     "one": "Importēts %lld vārds.",
-    "other": "Importēti %lld vārdi."
+    "other": "Importēti %lld vārdi.",
+    "zero": "Importēti %lld vārdu."
   },
   "Import…": "Importēt…",
   "In use": "Tiek izmantots",
@@ -137,9 +138,9 @@
   "Input Monitoring lets Murmur notice your shortcut while another app is in front.": "Ievades uzraudzība ļauj Murmur pamanīt īsceļu, kad priekšplānā ir cita lietotne.",
   "Key": "Taustiņš",
   "Last %lld dictations": {
-    "zero": "Pēdējie %lld diktējumi",
     "one": "Pēdējais %lld diktējums",
-    "other": "Pēdējie %lld diktējumi"
+    "other": "Pēdējie %lld diktējumi",
+    "zero": "Pēdējie %lld diktējumi"
   },
   "Last checked": "Pēdējā pārbaude",
   "Launch at login": "Palaist pieteikšanās laikā",
@@ -152,6 +153,8 @@
   "Listening · press again to paste": "Klausās · nospiediet vēlreiz, lai ielīmētu",
   "Listening · release to paste": "Klausās · atlaidiet, lai ielīmētu",
   "Listening…": "Klausās…",
+  "Loading %@": "Ielādē %@",
+  "Loading models…": "Ielādē modeļus…",
   "Local models not downloaded": "Lokālie modeļi nav lejupielādēti",
   "Log file": "Žurnāla fails",
   "Mail, Slack, Notes, your code editor…": "Mail, Slack, Notes, jūsu koda redaktors…",
@@ -171,6 +174,7 @@
   "Models not downloaded": "Modeļi nav lejupielādēti",
   "Models not ready": "Modeļi nav gatavi",
   "Mouse Button %lld": "Peles poga %lld",
+  "Murmur Clean is English-only. For other languages, try LFM3 or a multilingual custom model.": "Murmur Clean ir paredzēts tikai angļu valodai. Citām valodām izmēģiniet LFM3 vai daudzvalodu pielāgotu modeli.",
   "Murmur app icon": "Murmur lietotnes ikona",
   "Murmur can’t use the microphone.": "Murmur nevar izmantot mikrofonu.",
   "Murmur can’t use the microphone. Allow it in System Settings › Privacy & Security › Microphone.": "Murmur nevar izmantot mikrofonu. Atļaujiet to sadaļā Sistēmas iestatījumi › Konfidencialitāte un drošība › Mikrofons.",
@@ -228,6 +232,7 @@
   "Play sounds": "Atskaņot skaņas",
   "Post-trained v3 by moondream · CC BY 4.0": "Post-trained v3 no moondream · CC BY 4.0",
   "Preparing": "Sagatavojas",
+  "Preparing %@": "Sagatavo %@",
   "Preparing Local Models": "Sagatavo lokālos modeļus",
   "Press": "Nospiediet",
   "Press %@ anywhere": "Nospiediet %@ jebkur",
@@ -345,9 +350,9 @@
   "Your dictated text will appear here.": "Šeit parādīsies jūsu diktētais teksts.",
   "Your dictation is sent as the user message. %@ is replaced with your dictionary’s spellings, and a line containing it is left out when the dictionary is empty.": "Jūsu diktējums tiek nosūtīts kā lietotāja ziņojums. %@ tiek aizstāts ar jūsu vārdnīcas rakstību, un rinda, kas to satur, tiek izlaista, ja vārdnīca ir tukša.",
   "Your dictionary now has %lld words.": {
-    "zero": "Jūsu vārdnīcā tagad ir %lld vārdu.",
     "one": "Jūsu vārdnīcā tagad ir %lld vārds.",
-    "other": "Jūsu vārdnīcā tagad ir %lld vārdi."
+    "other": "Jūsu vārdnīcā tagad ir %lld vārdi.",
+    "zero": "Jūsu vārdnīcā tagad ir %lld vārdu."
   },
   "You’re all set": "Viss ir gatavs",
   "fn (%@) is the default because it rarely clashes with other apps. If it opens the emoji picker or starts system dictation, set System Settings › Keyboard › “Press %@ to” to “Do Nothing”.": "fn (%@) ir noklusējums, jo tas reti konfliktē ar citām lietotnēm. Ja tas atver emocijzīmju izvēlni vai sāk sistēmas diktēšanu, nomainiet Sistēmas iestatījumi › Tastatūra › „Nospiediet %@, lai” uz „Nedarīt neko”.",

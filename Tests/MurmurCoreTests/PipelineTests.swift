@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import MurmurCore
 
@@ -13,11 +14,17 @@ private struct StubTidier: TextTidying {
 
 private actor SpyTidier: TextTidying {
     var prepareCount = 0
+    var downloadCount = 0
     var unloadCount = 0
     var tidyCount = 0
     var prepareFailure: String?
     var tidyResult: String?
     var isPrepared = false
+
+    func download(progress: @escaping @Sendable (Double) -> Void) async throws {
+        downloadCount += 1
+        if let prepareFailure { throw CoreError.message(prepareFailure) }
+    }
 
     func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
         prepareCount += 1
@@ -286,6 +293,57 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(IdleUnloadTimeout.fifteenMinutes.interval, .seconds(900))
         XCTAssertEqual(IdleUnloadTimeout.oneHour.interval, .seconds(3600))
         XCTAssertNil(IdleUnloadTimeout(rawValue: 7))
+    }
+    func testDownloadCleanupModelDownloadsWithoutLoadingWhenCleanupDisabled() async throws {
+        let tidier = SpyTidier()
+        let speech = SpeechLoaderSpy()
+        let pipeline = DictationPipeline(tidier: tidier, cleanupEnabled: false) { model in
+            await speech.record(model)
+        }
+        try await pipeline.downloadCleanupModel()
+        let downloads = await tidier.downloadCount
+        let prepares = await tidier.prepareCount
+        let unloads = await tidier.unloadCount
+        let speechLoads = await speech.loadedModels.count
+        XCTAssertEqual(downloads, 1)
+        XCTAssertEqual(prepares, 0, "download-only with clean-up off must not load the model into GPU memory")
+        XCTAssertEqual(unloads, 0)
+        XCTAssertEqual(speechLoads, 0)
+    }
+    func testPrepareProgressCarriesTypedTargetAndStage() {
+        let progress = PrepareProgress(phase: "Downloading LFM3", fractionCompleted: 0.5, target: .cleanup(.lfm3), stage: .downloading)
+        XCTAssertEqual(progress.target, .cleanup(.lfm3))
+        XCTAssertEqual(progress.stage, .downloading)
+        XCTAssertEqual(progress.description, "Downloading LFM3 — 50%")
+    }
+    func testAudioDownmixerMixesMultiChannelInputIntoMono() throws {
+        // Mono passes through untouched.
+        let monoFmt = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false))
+        let monoBuf = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: monoFmt, frameCapacity: 4))
+        monoBuf.frameLength = 4
+        monoBuf.floatChannelData![0][0] = 0.75
+        XCTAssertTrue(AudioDownmixer.mixToMono(monoBuf) === monoBuf)
+
+        // Stereo with mic on channel 2 (channel 0 silent) preserves signal instead of dropping it.
+        let stereoFmt = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: false))
+        let stereoBuf = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: stereoFmt, frameCapacity: 4))
+        stereoBuf.frameLength = 4
+        for i in 0..<4 {
+            stereoBuf.floatChannelData![0][i] = 0
+            stereoBuf.floatChannelData![1][i] = 0.8
+        }
+        let mixed = try XCTUnwrap(AudioDownmixer.mixToMono(stereoBuf))
+        XCTAssertEqual(mixed.format.channelCount, 1)
+        XCTAssertEqual(mixed.frameLength, 4)
+        XCTAssertEqual(mixed.floatChannelData![0][0], 0.4, accuracy: 0.0001)
+
+        // Equal full-scale stereo averages without clipping.
+        for i in 0..<4 {
+            stereoBuf.floatChannelData![0][i] = 1.0
+            stereoBuf.floatChannelData![1][i] = 1.0
+        }
+        let clippedCheck = try XCTUnwrap(AudioDownmixer.mixToMono(stereoBuf))
+        XCTAssertEqual(clippedCheck.floatChannelData![0][0], 1.0, accuracy: 0.0001)
     }
     private func latestState(of pipeline: DictationPipeline) async -> DictationState? {
         let stream = await pipeline.state

@@ -169,4 +169,57 @@ final class TidyEngineTests: XCTestCase {
         // Single character floors at 1.
         XCTAssertEqual(TidyPrompt.resplitLimit(characterCount: 1, totalTokens: 1300, overhead: 900, maxPromptTokens: 1200), 1)
     }
+
+    func testSplitPrefixSeparatesInvariantSystemPromptFromDictatedText() {
+        let dictated = "hello unique dictation"
+        let allPrompts = [
+            TidyPrompt.murmurCleanSegments(text: dictated, dictionary: []),
+            TidyPrompt.segments(text: dictated, dictionary: [], level: .balanced),
+            TidyPrompt.customSegments(text: dictated, dictionary: [], template: "chatml"),
+        ]
+        for segments in allPrompts {
+            let split = TidyPrompt.splitPrefix(segments)
+            XCTAssertFalse(split.prefix.isEmpty)
+            XCTAssertEqual(TidyPrompt.joined(split.prefix + split.suffix), TidyPrompt.joined(segments))
+            XCTAssertFalse(TidyPrompt.joined(split.prefix).contains(dictated))
+            XCTAssertEqual(split.suffix.first?.text, dictated)
+            XCTAssertEqual(split.suffix.first?.parseSpecial, false)
+        }
+    }
+
+    func testUnloadWaitsForInFlightWorkerOperationToFinish() async {
+        let tidier = LlamaTidier(model: .murmurClean)
+        let release = DispatchSemaphore(value: 0)
+        let log = OrderLog()
+        let entered = AsyncStream<Void>.makeStream()
+
+        let busy = Task {
+            await tidier.runSerializedForTesting {
+                log.append("work-start")
+                entered.continuation.yield()
+                entered.continuation.finish()
+                release.wait()
+                log.append("work-end")
+            }
+        }
+        for await _ in entered.stream {}
+        let unload = Task {
+            await tidier.unload()
+            log.append("unloaded")
+        }
+        // Give unload a moment to enter the actor and enqueue onto the serial worker queue.
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(log.snapshot(), ["work-start"], "unload must wait until in-flight worker work exits")
+        release.signal()
+        await busy.value
+        await unload.value
+        XCTAssertEqual(log.snapshot(), ["work-start", "work-end", "unloaded"])
+    }
+}
+
+private final class OrderLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String] = []
+    func append(_ entry: String) { lock.withLock { entries.append(entry) } }
+    func snapshot() -> [String] { lock.withLock { entries } }
 }

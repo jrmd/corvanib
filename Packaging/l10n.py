@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "Sources/Murmur/Localizable.xcstrings"
+INFO_PLIST_CATALOG = ROOT / "Sources/Murmur/InfoPlist.xcstrings"
 L10N = ROOT / "l10n"
 SOURCE = L10N / "source.json"
 SHARDS = L10N / "translations"
@@ -34,6 +35,57 @@ PLACEHOLDER = re.compile(r"%(?:\d+\$)?(?:ll?d|@|d|f|%)")
 
 def load_catalog():
     return json.loads(CATALOG.read_text(encoding="utf-8"))
+
+
+def load_info_plist_catalog():
+    return json.loads(INFO_PLIST_CATALOG.read_text(encoding="utf-8"))
+
+
+def source_problems(source, catalog):
+    problems = []
+    cat_keys = {k: v for k, v in catalog["strings"].items() if v.get("shouldTranslate") is not False}
+    src_keys = {item["key"]: item for item in source["strings"]}
+    for key in sorted(cat_keys.keys() - src_keys.keys()):
+        problems.append(f"un-exported catalog key (run `l10n.py export`): {key!r}")
+    for key in sorted(src_keys.keys() - cat_keys.keys()):
+        problems.append(f"orphaned key in source.json: {key!r}")
+    for key in sorted(cat_keys.keys() & src_keys.keys()):
+        if english_forms(cat_keys[key]) != src_keys[key].get("plural"):
+            problems.append(f"plural mismatch between catalog and source.json for {key!r}")
+    return problems
+
+
+def catalog_problems(lang, shard, catalog):
+    problems = []
+    for key, expected in shard.items():
+        entry = catalog["strings"].get(key)
+        if entry is None:
+            continue
+        loc = entry.get("localizations", {}).get(lang)
+        if loc is None:
+            problems.append(f"not merged into Localizable.xcstrings: {key!r}")
+            continue
+        if isinstance(expected, dict):
+            plural = loc.get("variations", {}).get("plural", {})
+            actual = {c: u.get("stringUnit", {}).get("value") for c, u in plural.items()}
+            if actual != expected:
+                problems.append(f"catalog plural out of sync with shard for {key!r}")
+        else:
+            unit = loc.get("stringUnit", {})
+            if unit.get("state") != "translated" or unit.get("value") != expected:
+                problems.append(f"catalog entry out of sync with shard for {key!r}")
+    return problems
+
+
+def info_plist_problems(lang, info_plist):
+    problems = []
+    for key, entry in info_plist["strings"].items():
+        if entry.get("shouldTranslate") is False:
+            continue
+        unit = entry.get("localizations", {}).get(lang, {}).get("stringUnit", {})
+        if unit.get("state") != "translated" or not str(unit.get("value", "")).strip():
+            problems.append(f"InfoPlist.xcstrings missing translation for {key!r}")
+    return problems
 
 
 def english_forms(entry):
@@ -107,14 +159,26 @@ def read_shard(lang):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def check(langs):
+def check(langs, check_catalog=True):
     source = json.loads(SOURCE.read_text(encoding="utf-8"))
+    catalog = load_catalog() if check_catalog else None
+    info_plist = load_info_plist_catalog() if check_catalog else None
     failed = False
+    if check_catalog:
+        src_probs = source_problems(source, catalog)
+        if src_probs:
+            print(f"source.json: {len(src_probs)} problem(s)")
+            for problem in src_probs[:40]:
+                print(f"   {problem}")
+            failed = True
     for lang in langs:
         shard = read_shard(lang)
         if shard is None:
             print(f"{lang}: no shard"); failed = True; continue
         problems = shard_problems(lang, shard, source)
+        if check_catalog:
+            problems += catalog_problems(lang, shard, catalog)
+            problems += info_plist_problems(lang, info_plist)
         print(f"{lang}: {'ok' if not problems else str(len(problems)) + ' problem(s)'}")
         for problem in problems[:40]:
             print(f"   {problem}")
@@ -123,7 +187,7 @@ def check(langs):
 
 
 def merge(langs):
-    if not check(langs):
+    if not check(langs, check_catalog=False):
         sys.exit("refusing to merge: fix the problems above first")
     catalog = load_catalog()
     for lang in langs:

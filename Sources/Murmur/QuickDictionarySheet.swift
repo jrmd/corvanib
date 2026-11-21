@@ -9,8 +9,12 @@ final class QuickDictionaryPresenter: NSObject {
     private var panel: NSPanel?
 
     func show(controller: AppController) {
+        show(dictionary: controller.dictionary, raw: controller.lastResult?.raw, final: controller.lastInserted)
+    }
+
+    func show(dictionary: DictionaryStore, raw: String?, final: String?) {
         close()
-        let view = QuickDictionarySheet(dictionary: controller.dictionary, lastDictation: controller.lastInserted) { [weak self] in self?.close() }
+        let view = QuickDictionarySheet(dictionary: dictionary, rawDictation: raw, finalDictation: final) { [weak self] in self?.close() }
         let hosting = NSHostingView(rootView: view)
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
                             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -38,7 +42,10 @@ final class QuickDictionaryPresenter: NSObject {
 /// Tap the misheard words in the last dictation, type the spelling, press Return.
 struct QuickDictionarySheet: View {
     @ObservedObject var dictionary: DictionaryStore
-    let lastDictation: String?
+    /// The raw transcript before clean-up (what `DictionaryReplacer` actually matches against).
+    let rawDictation: String?
+    /// The final pasted text, checked for any extra tokens when clean-up altered the transcript.
+    let finalDictation: String?
     let done: () -> Void
 
     private enum Field { case heard, replacement }
@@ -48,7 +55,17 @@ struct QuickDictionarySheet: View {
     @State private var added = false
     @FocusState private var focus: Field?
 
-    private var words: [String] { lastDictation.map(DictationWords.tokens(in:)) ?? [] }
+    /// Raw words first so rules match what speech recognition actually produced, followed by any distinct final words.
+    private var words: [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        for text in [rawDictation, finalDictation].compactMap({ $0 }) {
+            for word in DictationWords.tokens(in: text) where seen.insert(word.lowercased()).inserted {
+                result.append(word)
+            }
+        }
+        return result
+    }
     private var picked: Set<String> { Set(heard.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }) }
     private var trimmedHeard: String { heard.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canAdd: Bool { !trimmedHeard.isEmpty && !replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !added }

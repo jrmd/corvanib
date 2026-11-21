@@ -16,11 +16,65 @@ public struct DictationResult: Sendable {
 public enum DictationState: Sendable, Equatable { case idle, preparing, listening, transcribing, tidying, error(DictationError) }
 /// Something the app has to react to while a recording is running.
 public enum PipelineEvent: Sendable, Equatable { case maxDurationReached }
-public struct PrepareProgress: Sendable, CustomStringConvertible {
+public struct PrepareProgress: Sendable, Equatable, CustomStringConvertible {
+    public enum Target: Sendable, Equatable {
+        case speech(SpeechModel)
+        case cleanup(CleanupModel)
+        case ready
+    }
+    public enum Stage: Sendable, Equatable {
+        case preparing, downloading, loading, ready
+    }
     public let phase: String
     public let fractionCompleted: Double?
-    public init(phase: String, fractionCompleted: Double? = nil) { self.phase = phase; self.fractionCompleted = fractionCompleted }
+    public let target: Target?
+    public let stage: Stage?
+    public init(phase: String, fractionCompleted: Double? = nil, target: Target? = nil, stage: Stage? = nil) {
+        self.phase = phase
+        self.fractionCompleted = fractionCompleted
+        self.target = target
+        self.stage = stage
+    }
     public var description: String { fractionCompleted.map { "\(phase) — \(Int($0 * 100))%" } ?? phase }
+}
+
+/// Mixes multi-channel microphone buffers into mono so audio interfaces with the mic on input 2+ are not dropped
+/// when `AVAudioConverter` converts to 1-channel 16 kHz.
+enum AudioDownmixer {
+    static func mixToMono(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        let format = buffer.format
+        let channels = Int(format.channelCount)
+        guard channels > 1 else { return buffer }
+        let frames = Int(buffer.frameLength)
+        guard frames > 0, let monoFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: format.sampleRate, channels: 1, interleaved: false) else { return nil }
+        let source: AVAudioPCMBuffer
+        if format.commonFormat == .pcmFormatFloat32 && !format.isInterleaved {
+            source = buffer
+        } else {
+            guard let floatFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: format.sampleRate, channels: format.channelCount, interleaved: false),
+                  let converter = AVAudioConverter(from: format, to: floatFormat),
+                  let converted = AVAudioPCMBuffer(pcmFormat: floatFormat, frameCapacity: buffer.frameLength) else { return nil }
+            var supplied = false, error: NSError?
+            let status = converter.convert(to: converted, error: &error) { _, inputStatus in
+                if supplied { inputStatus.pointee = .noDataNow; return nil }
+                supplied = true; inputStatus.pointee = .haveData; return buffer
+            }
+            guard status != .error else { return nil }
+            source = converted
+        }
+        guard let srcChannels = source.floatChannelData,
+              let mono = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: source.frameLength),
+              let dst = mono.floatChannelData?[0] else { return nil }
+        let count = Int(source.frameLength)
+        mono.frameLength = source.frameLength
+        let scale = 1.0 / Float(channels)
+        for i in 0..<count {
+            var sum: Float = 0
+            for c in 0..<channels { sum += srcChannels[c][i] }
+            dst[i] = sum * scale
+        }
+        return mono
+    }
 }
 
 /// The decisions the pipeline makes about a recording, kept pure so they can be tested without a microphone or a model.
@@ -113,7 +167,10 @@ private final class Capture: @unchecked Sendable {
     private let levels: Broadcast<Float>
     private let onLimit: @Sendable () -> Void
     private let preferredDeviceUID: String?
-    init(levels: Broadcast<Float>, preferredDeviceUID: String?, onLimit: @escaping @Sendable () -> Void) { self.levels = levels; self.preferredDeviceUID = preferredDeviceUID; self.onLimit = onLimit }
+    init(levels: Broadcast<Float>, preferredDeviceUID: String?, onLimit: @escaping @Sendable () -> Void) {
+        self.levels = levels; self.preferredDeviceUID = preferredDeviceUID; self.onLimit = onLimit
+        self.samples.reserveCapacity(PipelineRules.sampleRate * 10)
+    }
     /// Starts the engine and keeps it running across route changes. Bluetooth headsets switch from their output
     /// profile to the hands-free one the moment the microphone opens, which changes the format and stops the engine;
     /// that is expected, so the capture restarts itself on the new format instead of failing.
@@ -157,9 +214,17 @@ private final class Capture: @unchecked Sendable {
             let source = buffer.format
             // Route changes can briefly deliver 0-frame or 0 Hz buffers before the new format settles.
             guard buffer.frameLength > 0, source.sampleRate > 0 else { return }
+            let inputBuffer: AVAudioPCMBuffer
+            if source.channelCount > 1 {
+                guard let mixed = AudioDownmixer.mixToMono(buffer) else { return }
+                inputBuffer = mixed
+            } else {
+                inputBuffer = buffer
+            }
+            let inputFormat = inputBuffer.format
             if lastFormat != source {
                 lastFormat = source
-                converter = AVAudioConverter(from: source, to: target)
+                converter = AVAudioConverter(from: inputFormat, to: target)
                 self.control.async { [rate = source.sampleRate, channels = source.channelCount] in
                     DiagnosticLog.log(.audio, "tap format \(rate) Hz, \(channels) ch")
                 }
@@ -168,12 +233,12 @@ private final class Capture: @unchecked Sendable {
                 self.lock.lock(); self.failure = DictationError(.other, "Unsupported microphone format."); self.lock.unlock()
                 return
             }
-            let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * 16000 / source.sampleRate)) + 32
+            let capacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * 16000 / inputFormat.sampleRate)) + 32
             guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
             var supplied = false, error: NSError?
             let status = converter.convert(to: converted, error: &error) { _, inputStatus in
                 if supplied { inputStatus.pointee = .noDataNow; return nil }
-                supplied = true; inputStatus.pointee = .haveData; return buffer
+                supplied = true; inputStatus.pointee = .haveData; return inputBuffer
             }
             if status == .error {
                 self.lock.lock(); self.failure = DictationError(.other, error?.localizedDescription ?? "Audio conversion failed."); let first = !self.loggedConversionFailure; self.loggedConversionFailure = true; self.lock.unlock()
@@ -384,14 +449,17 @@ public actor DictationPipeline {
         do {
             let events = progressEvents
             if !speechReady {
-                let speechName = speechModel.shortName
-                progressEvents.send(.init(phase: "Preparing \(speechName)"))
+                let speech = speechModel
+                let speechName = speech.shortName
+                progressEvents.send(.init(phase: "Preparing \(speechName)", target: .speech(speech), stage: .preparing))
                 if let loadSpeechOverride {
-                    try await loadSpeechOverride(speechModel)
+                    try await loadSpeechOverride(speech)
                     try ensureCurrent(generation)
                     speechReady = true
                 } else {
-                    let models = try await AsrModels.downloadAndLoad(version: speechModel.asrVersion, progressHandler: { p in events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: p.fractionCompleted)) })
+                    let models = try await AsrModels.downloadAndLoad(version: speech.asrVersion, progressHandler: { p in
+                        events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: p.fractionCompleted, target: .speech(speech), stage: .preparing))
+                    })
                     try ensureCurrent(generation)
                     DiagnosticLog.log(.models, "speech model files ready after \(took()) · \(DiagnosticLog.memory())")
                     let manager = AsrManager(config: .default); try await manager.loadModels(models)
@@ -402,9 +470,10 @@ public actor DictationPipeline {
                 }
             }
             if cleanupEnabled && !tidierPrepared {
-                let cleanupName = cleanupModel.shortName
-                progressEvents.send(.init(phase: "Loading \(cleanupName)"))
-                try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0)) })
+                let cleanup = cleanupModel
+                let cleanupName = cleanup.shortName
+                progressEvents.send(.init(phase: "Loading \(cleanupName)", target: .cleanup(cleanup), stage: .loading))
+                try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading)) })
                 try ensureCurrent(generation)
                 if cleanupEnabled {
                     tidierPrepared = true
@@ -413,7 +482,7 @@ public actor DictationPipeline {
                 }
             }
             DiagnosticLog.log(.models, "prepare done after \(took()) · \(DiagnosticLog.memory())")
-            progressEvents.send(.init(phase: "Ready", fractionCompleted: 1)); setState(.idle)
+            progressEvents.send(.init(phase: "Ready", fractionCompleted: 1, target: .ready, stage: .ready)); setState(.idle)
         } catch let error as CancellationError {
             // A cancelled prepare is not a failure to show; the caller asked for it.
             DiagnosticLog.log(.models, "prepare cancelled after \(took())")
@@ -421,6 +490,38 @@ public actor DictationPipeline {
         } catch {
             // A model swapped out from under us is not a failure the user should see as an error.
             DiagnosticLog.log(.models, "prepare failed after \(took()): \(DiagnosticLog.describe(error))")
+            guard generation == modelGeneration else { setState(.idle); throw DictationError(.modelChanged, "The model changed while it was loading.") }
+            setState(.error(Self.published(error))); throw error
+        }
+    }
+    /// Downloads and verifies the active clean-up model on disk without loading it into GPU memory when clean-up is off.
+    public func downloadCleanupModel() async throws {
+        guard currentState == .idle || isError else { throw DictationError(.busy, "Dictation is busy.") }
+        let generation = modelGeneration
+        let cleanup = cleanupModel
+        let cleanupName = cleanup.shortName
+        let events = progressEvents
+        setState(.preparing)
+        let began = Date()
+        func took() -> String { String(format: "%.1f s", Date().timeIntervalSince(began)) }
+        DiagnosticLog.log(.models, "cleanup download begin · \(cleanupName) · \(DiagnosticLog.memory())")
+        do {
+            progressEvents.send(.init(phase: "Downloading \(cleanupName)", target: .cleanup(cleanup), stage: .downloading))
+            try await tidier.download(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading)) })
+            try ensureCurrent(generation)
+            if cleanupEnabled && !tidierPrepared {
+                progressEvents.send(.init(phase: "Loading \(cleanupName)", target: .cleanup(cleanup), stage: .loading))
+                try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading)) })
+                try ensureCurrent(generation)
+                if cleanupEnabled { tidierPrepared = true } else { await tidier.unload() }
+            }
+            DiagnosticLog.log(.models, "cleanup download done after \(took()) · \(DiagnosticLog.memory())")
+            progressEvents.send(.init(phase: "Ready", fractionCompleted: 1, target: .ready, stage: .ready)); setState(.idle)
+        } catch let error as CancellationError {
+            DiagnosticLog.log(.models, "cleanup download cancelled after \(took())")
+            setState(.idle); throw error
+        } catch {
+            DiagnosticLog.log(.models, "cleanup download failed after \(took()): \(DiagnosticLog.describe(error))")
             guard generation == modelGeneration else { setState(.idle); throw DictationError(.modelChanged, "The model changed while it was loading.") }
             setState(.error(Self.published(error))); throw error
         }
@@ -514,11 +615,12 @@ public actor DictationPipeline {
     func tidyPrepared(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> (text: String, failure: String?, duration: TimeInterval) {
         if !tidierPrepared {
             let started = Date()
-            let cleanupName = cleanupModel.shortName
+            let cleanup = cleanupModel
+            let cleanupName = cleanup.shortName
             let events = progressEvents
             let generation = modelGeneration
             do {
-                try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0)) })
+                try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading)) })
                 if generation == modelGeneration && cleanupEnabled { tidierPrepared = true }
             } catch is CancellationError {
                 throw CancellationError()

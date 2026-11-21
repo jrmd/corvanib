@@ -15,8 +15,9 @@ if [[ $# -ne 0 ]]; then echo 'Usage: Packaging/release.sh [--publish]' >&2; exit
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$ROOT/project/Info.plist")
 BUILD=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$ROOT/project/Info.plist")
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$BUILD" =~ ^[0-9]+$ ]] || { echo 'Set a numeric version and build in project/Info.plist.' >&2; exit 1; }
-# Translations must be complete and well-formed before anything is archived.
+# Translations and core unit tests must pass before anything is archived.
 python3 "$ROOT/Packaging/l10n.py" check
+swift test --package-path "$ROOT"
 OUT="$ROOT/build/releases/$VERSION-$BUILD"
 [[ ! -e "$OUT" ]] || { echo "Release directory already exists: $OUT" >&2; exit 1; }
 command -v xcodegen >/dev/null

@@ -22,6 +22,8 @@ public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
 
 @MainActor public final class DictionaryStore: ObservableObject {
     @Published public var entries: [DictionaryEntry] { didSet { schedulePersist() } }
+    /// Entries that will actually be persisted (excludes blank editing rows).
+    public var persistedCount: Int { Self.persistable(entries).count }
     public let fileURL: URL
     @Published public private(set) var persistenceError: String?
     private let writer: DictionaryWriter

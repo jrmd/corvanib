@@ -2,17 +2,17 @@
   "%@ Your voice and text never leave this Mac.": "%@ Vaš glas in besedilo nikoli ne zapustita tega Maca.",
   "%@ has no GGUF files Murmur can run. Look for a repo with “GGUF” in its name.": "%@ nima datotek GGUF, ki bi jih Murmur lahko zagnal. Poiščite repo z imenom, ki vsebuje „GGUF“.",
   "%@ macOS often needs Murmur to restart before the shortcut works. You’ll come straight back to this step.": "%@ macOS pogosto zahteva, da Murmur znova zaženete, preden bližnjica deluje. Takoj se boste vrnili na ta korak.",
+  "%@ ready": "%@ pripravljen",
   "%@ so macOS applies the change.": "%@, da macOS uveljavi spremembo.",
   "%@ · %@ ready": "%@ · %@ pripravljena",
   "%lld words": {
-    "one": "%lld beseda",
-    "two": "%lld besedi",
     "few": "%lld besede",
-    "other": "%lld besed"
+    "one": "%lld beseda",
+    "other": "%lld besed",
+    "two": "%lld besedi"
   },
   "%lld%% of %@": "%lld%% od %@",
   "30 seconds left": "Še 30 sekund",
-  "A second shortcut that works exactly like the first.": "Druga bližnjica, ki deluje natanko tako kot prva.",
   "A soft tick when Murmur starts and stops listening.": "Tih klik, ko Murmur začne in preneha poslušati.",
   "About": "O aplikaciji",
   "About %lld min left": "Še približno %lld min",
@@ -27,6 +27,7 @@
   "Add to Dictionary…": "Dodaj v slovar…",
   "Add word": "Dodaj besedo",
   "Added": "Dodano",
+  "Adds a word from this dictation to your dictionary": "Doda besedo iz tega narekovanja v vaš slovar",
   "After 1 hour": "Po 1 uri",
   "After 15 minutes": "Po 15 minutah",
   "After 30 minutes": "Po 30 minutah",
@@ -70,7 +71,6 @@
   "Copies this dictation to the clipboard": "Kopira to narekovanje v odložišče",
   "Copies what was said, before clean-up": "Kopira, kar je bilo povedano, pred čiščenjem",
   "Copy raw transcript": "Kopiraj neobdelan prepis",
-  "Copy to clipboard": "Kopiraj v odložišče",
   "Copy to clipboard only": "Samo kopiraj v odložišče",
   "Copy to clipboard. ⌥-click to paste.": "Kopiraj v odložišče. ⌥-klik za prilepitev.",
   "Core ML speech recognition runtime for Apple silicon · Apache 2.0": "Izvajalno okolje Core ML za prepoznavanje govora na Apple silicon · Apache 2.0",
@@ -93,6 +93,7 @@
   "Download models": "Prenesi modele",
   "Download the models in Settings › Models to start dictating.": "Za začetek narekovanja prenesite modele v Nastavitve › Modeli.",
   "Downloading": "Prenašanje",
+  "Downloading %@": "Prenašanje %@",
   "Downloading and loading…": "Prenašanje in nalaganje…",
   "Edit…": "Uredi…",
   "Either": "Obe",
@@ -127,10 +128,10 @@
   "Idle": "V mirovanju",
   "Import or export": "Uvozi ali izvozi",
   "Imported %lld words.": {
-    "one": "Uvožena %lld beseda.",
-    "two": "Uvoženi %lld besedi.",
     "few": "Uvožene %lld besede.",
-    "other": "Uvoženih %lld besed."
+    "one": "Uvožena %lld beseda.",
+    "other": "Uvoženih %lld besed.",
+    "two": "Uvoženi %lld besedi."
   },
   "Import…": "Uvozi…",
   "In use": "V uporabi",
@@ -139,10 +140,10 @@
   "Input Monitoring lets Murmur notice your shortcut while another app is in front.": "Spremljanje vnosa Murmuru omogoča, da zazna vašo bližnjico, ko je v ospredju druga aplikacija.",
   "Key": "Tipka",
   "Last %lld dictations": {
-    "one": "Zadnje %lld narekovanje",
-    "two": "Zadnji %lld narekovanji",
     "few": "Zadnja %lld narekovanja",
-    "other": "Zadnjih %lld narekovanj"
+    "one": "Zadnje %lld narekovanje",
+    "other": "Zadnjih %lld narekovanj",
+    "two": "Zadnji %lld narekovanji"
   },
   "Last checked": "Zadnje preverjanje",
   "Launch at login": "Zaženi ob prijavi",
@@ -155,6 +156,8 @@
   "Listening · press again to paste": "Poslušam · pritisnite znova za prilepitev",
   "Listening · release to paste": "Poslušam · spustite za prilepitev",
   "Listening…": "Poslušam…",
+  "Loading %@": "Nalaganje %@",
+  "Loading models…": "Nalaganje modelov…",
   "Local models not downloaded": "Lokalni modeli niso preneseni",
   "Log file": "Dnevniška datoteka",
   "Mail, Slack, Notes, your code editor…": "Mail, Slack, Notes, vaš urejevalnik kode…",
@@ -174,6 +177,7 @@
   "Models not downloaded": "Modeli niso preneseni",
   "Models not ready": "Modeli niso pripravljeni",
   "Mouse Button %lld": "Gumb miške %lld",
+  "Murmur Clean is English-only. For other languages, try LFM3 or a multilingual custom model.": "Murmur Clean deluje samo v angleščini. Za druge jezike poskusite LFM3 ali večjezični model po meri.",
   "Murmur app icon": "Ikona aplikacije Murmur",
   "Murmur can’t use the microphone.": "Murmur ne more uporabljati mikrofona.",
   "Murmur can’t use the microphone. Allow it in System Settings › Privacy & Security › Microphone.": "Murmur ne more uporabljati mikrofona. Dovolite ga v Nastavitve sistema › Zasebnost in varnost › Mikrofon.",
@@ -231,6 +235,7 @@
   "Play sounds": "Predvajaj zvoke",
   "Post-trained v3 by moondream · CC BY 4.0": "Dodatno usposobljen v3, avtor moondream · CC BY 4.0",
   "Preparing": "Pripravljanje",
+  "Preparing %@": "Priprava %@",
   "Preparing Local Models": "Pripravljanje lokalnih modelov",
   "Press": "Pritisnite",
   "Press %@ anywhere": "Pritisnite %@ kjerkoli",
@@ -348,10 +353,10 @@
   "Your dictated text will appear here.": "Tukaj se bo prikazalo narekovano besedilo.",
   "Your dictation is sent as the user message. %@ is replaced with your dictionary’s spellings, and a line containing it is left out when the dictionary is empty.": "Vaše narekovanje se pošlje kot uporabniško sporočilo. %@ se nadomesti s črkovanjem iz vašega slovarja, vrstica, ki ga vsebuje, pa se izpusti, ko je slovar prazen.",
   "Your dictionary now has %lld words.": {
-    "one": "Vaš slovar ima zdaj %lld besedo.",
-    "two": "Vaš slovar ima zdaj %lld besedi.",
     "few": "Vaš slovar ima zdaj %lld besede.",
-    "other": "Vaš slovar ima zdaj %lld besed."
+    "one": "Vaš slovar ima zdaj %lld besedo.",
+    "other": "Vaš slovar ima zdaj %lld besed.",
+    "two": "Vaš slovar ima zdaj %lld besedi."
   },
   "You’re all set": "Vse je pripravljeno",
   "fn (%@) is the default because it rarely clashes with other apps. If it opens the emoji picker or starts system dictation, set System Settings › Keyboard › “Press %@ to” to “Do Nothing”.": "fn (%@) je privzeta, ker se redko prekriva z drugimi aplikacijami. Če odpre izbirnik emojijev ali zažene sistemsko narekovanje, v Nastavitve sistema › Tipkovnica › „Pritisnite %@ za“ nastavite na „Ne naredi ničesar“.",

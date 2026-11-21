@@ -50,17 +50,54 @@ final class ModelDownloaderTests: XCTestCase {
         try head.write(to: ModelDownloader.partURL(for: destination))
         StubURLProtocol.handler = { _ in .init(status: 206, body: tail) }
 
-        try await ModelDownloader(configuration: .stubbed).download(from: source, to: destination)
+        try await ModelDownloader(configuration: .stubbed).download(from: source, to: destination, expectedSHA256: sha256(head + tail))
 
         XCTAssertEqual(StubURLProtocol.requests.last?.value(forHTTPHeaderField: "Range"), "bytes=\(head.count)-")
         XCTAssertEqual(try Data(contentsOf: destination), head + tail)
+    }
+
+    func testUnvalidatedPartWithoutChecksumRestartsFromZeroInsteadOfSplicing() async throws {
+        let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        let destination = folder.appendingPathComponent("model.gguf")
+        let oldPrefix = ggufBody(100)
+        let freshRemote = ggufBody(600)
+        // A legacy `.part` with no `.etag` sidecar and no expectedSHA256 must restart from byte 0.
+        try oldPrefix.write(to: ModelDownloader.partURL(for: destination))
+        StubURLProtocol.handler = { request in
+            XCTAssertNil(request.value(forHTTPHeaderField: "Range"), "unvalidated partial without checksum must not send Range")
+            return .init(status: 200, body: freshRemote, headers: ["Content-Length": String(freshRemote.count), "ETag": "\"v2\""])
+        }
+
+        try await ModelDownloader(configuration: .stubbed).download(from: source, to: destination)
+
+        XCTAssertEqual(try Data(contentsOf: destination), freshRemote)
+    }
+
+    func testMismatchedContentRangeStartIsRejectedInsteadOfSplicing() async throws {
+        let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        let destination = folder.appendingPathComponent("model.gguf")
+        let part = ModelDownloader.partURL(for: destination)
+        let head = ggufBody(100)
+        try head.write(to: part)
+        try "\"v1\"".write(to: ModelDownloader.etagURL(for: part), atomically: true, encoding: .utf8)
+        // Local offset is 104, but server responds with an overlapping range starting at byte 50.
+        StubURLProtocol.handler = { _ in
+            .init(status: 206, body: Data(repeating: 2, count: 450), headers: ["Content-Range": "bytes 50-499/500"])
+        }
+
+        await XCTAssertThrowsErrorAsync(try await ModelDownloader(configuration: .stubbed).download(from: source, to: destination)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("byte range"), error.localizedDescription)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
 
     func testServerIgnoringTheRangeHeaderRestartsFromZero() async throws {
         let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
         let destination = folder.appendingPathComponent("model.gguf")
         let body = ggufBody(900)
-        try ggufBody(100).write(to: ModelDownloader.partURL(for: destination))
+        let part = ModelDownloader.partURL(for: destination)
+        try ggufBody(100).write(to: part)
+        try "\"v1\"".write(to: ModelDownloader.etagURL(for: part), atomically: true, encoding: .utf8)
         StubURLProtocol.handler = { _ in .init(status: 200, body: body) }
 
         try await ModelDownloader(configuration: .stubbed).download(from: source, to: destination)
@@ -72,7 +109,9 @@ final class ModelDownloaderTests: XCTestCase {
         let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
         let destination = folder.appendingPathComponent("model.gguf")
         let body = ggufBody(900)
-        try Data(repeating: 9, count: 5000).write(to: ModelDownloader.partURL(for: destination))
+        let part = ModelDownloader.partURL(for: destination)
+        try Data(repeating: 9, count: 5000).write(to: part)
+        try "\"v1\"".write(to: ModelDownloader.etagURL(for: part), atomically: true, encoding: .utf8)
         StubURLProtocol.handler = { request in
             request.value(forHTTPHeaderField: "Range") == nil ? .init(status: 200, body: body) : .init(status: 416, body: Data())
         }
@@ -83,13 +122,47 @@ final class ModelDownloaderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), body)
     }
 
+    func testResumeSendsIfRangeFromStoredETagAndRestartsOnMismatch() async throws {
+        let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
+        let destination = folder.appendingPathComponent("model.gguf")
+        let part = ModelDownloader.partURL(for: destination)
+        let etag = ModelDownloader.etagURL(for: part)
+        let head = ggufBody(100), tail = Data(repeating: 2, count: 400)
+        try head.write(to: part)
+        try "\"v1\"".write(to: etag, atomically: true, encoding: .utf8)
+        let total = head.count + tail.count
+        // Server sees the matching ETag and serves 206.
+        StubURLProtocol.handler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "If-Range"), "\"v1\"")
+            return .init(status: 206, body: tail, headers: ["Content-Range": "bytes \(head.count)-\(total - 1)/\(total)", "ETag": "\"v1\""])
+        }
+        try await ModelDownloader(configuration: .stubbed).download(from: source, to: destination)
+        XCTAssertEqual(try Data(contentsOf: destination), head + tail)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: etag.path), "etag sidecar is cleaned up after download")
+
+        // Mismatch: server returns 200 with a fresh body and new ETag.
+        try FileManager.default.removeItem(at: destination)
+        try head.write(to: part)
+        try "\"old\"".write(to: etag, atomically: true, encoding: .utf8)
+        let replacement = ggufBody(600)
+        StubURLProtocol.handler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "If-Range"), "\"old\"")
+            return .init(status: 200, body: replacement, headers: ["Content-Length": String(replacement.count), "ETag": "\"new\""])
+        }
+        try await ModelDownloader(configuration: .stubbed).download(from: source, to: destination)
+        XCTAssertEqual(try Data(contentsOf: destination), replacement)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: etag.path))
+    }
+
     // MARK: Partial content
 
     func testA206ResumeTakesTheTotalFromContentRange() async throws {
         let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
         let destination = folder.appendingPathComponent("model.gguf")
         let head = ggufBody(100), tail = Data(repeating: 2, count: 400)
-        try head.write(to: ModelDownloader.partURL(for: destination))
+        let part = ModelDownloader.partURL(for: destination)
+        try head.write(to: part)
+        try "\"v1\"".write(to: ModelDownloader.etagURL(for: part), atomically: true, encoding: .utf8)
         // No Content-Length, so the total can only come from Content-Range.
         let total = head.count + tail.count
         StubURLProtocol.handler = { _ in
@@ -108,7 +181,9 @@ final class ModelDownloaderTests: XCTestCase {
         let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
         let destination = folder.appendingPathComponent("model.gguf")
         let head = ggufBody(100), partial = Data(repeating: 2, count: 200)
-        try head.write(to: ModelDownloader.partURL(for: destination))
+        let part = ModelDownloader.partURL(for: destination)
+        try head.write(to: part)
+        try "\"v1\"".write(to: ModelDownloader.etagURL(for: part), atomically: true, encoding: .utf8)
         // Only part of the remaining range arrives. With the total from Content-Range (500) progress is
         // received/500 and the download fails as incomplete; a total of received + 0 would "complete" at once.
         StubURLProtocol.handler = { _ in .init(status: 206, body: partial, headers: ["Content-Range": "bytes \(head.count)-499/500"]) }
@@ -127,7 +202,9 @@ final class ModelDownloaderTests: XCTestCase {
         let folder = try makeFolder(); defer { try? FileManager.default.removeItem(at: folder) }
         let destination = folder.appendingPathComponent("model.gguf")
         let head = ggufBody(100), partial = Data(repeating: 2, count: 200)
-        try head.write(to: ModelDownloader.partURL(for: destination))
+        let part = ModelDownloader.partURL(for: destination)
+        try head.write(to: part)
+        try "\"v1\"".write(to: ModelDownloader.etagURL(for: part), atomically: true, encoding: .utf8)
         // Neither Content-Range nor Content-Length: the caller's expected size is the total.
         StubURLProtocol.handler = { _ in .init(status: 206, body: partial, headers: [:]) }
         let progress = ProgressRecorder()

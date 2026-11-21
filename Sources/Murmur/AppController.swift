@@ -39,10 +39,16 @@ final class AppController: ObservableObject {
         }
     }
     @Published var errorMessage: String?
+    /// Model download/removal failures, kept separate so dictation/paste errors never bleed into Settings › Models.
+    @Published private(set) var modelErrorMessage: String?
     /// The typed error behind `errorMessage`; the overlay picks its screen from `kind`, never from the text.
     @Published private(set) var lastError: DictationError?
     @Published private(set) var isPreparing = false
+    /// True while a dictation press is reloading models that were unloaded for idle/memory pressure.
+    @Published private(set) var isReloadingForDictation = false
     @Published private(set) var prepareDescription = ""
+    @Published private(set) var prepareTarget: PrepareProgress.Target?
+    @Published private(set) var prepareStage: PrepareProgress.Stage?
     @Published private(set) var prepareFraction: Double?
     @Published private(set) var audioLevel: Float = 0
     @Published private(set) var microphoneLevel: Float = 0
@@ -70,7 +76,7 @@ final class AppController: ObservableObject {
         didSet {
             UserDefaults.standard.set(preferredInputDeviceUID, forKey: "preferredInputDeviceUID")
             Task { [pipeline, preferredInputDeviceUID] in await pipeline.setInputDeviceUID(preferredInputDeviceUID) }
-            if meterEngine != nil { startMicrophoneMeter() }
+            if microphoneMeter.isRunning { startMicrophoneMeter() }
         }
     }
     @Published private(set) var inputDevices = AudioDevices.inputDevices()
@@ -173,8 +179,7 @@ final class AppController: ObservableObject {
     private var inputGrantedAtLaunch = false
     private var permissionPollTask: Task<Void, Never>?
     private var permissionPollingActive = false
-    private var meterEngine: AVAudioEngine?
-    private var meterConfigObserver: NSObjectProtocol?
+    private let microphoneMeter = MicrophoneMeter()
     private var cleanupToggleTask: Task<Void, Never>?
     private var deviceObserver: AudioDeviceObserver?
     private var resumeSetupAfterInputGrant = false
@@ -387,13 +392,32 @@ final class AppController: ObservableObject {
         }
     }
 
+    /// Localized progress text built from the pipeline's typed target and stage.
+    var localizedPrepareDescription: String {
+        switch (prepareTarget, prepareStage) {
+        case (.speech(let model), .preparing):
+            return String(localized: "Preparing \(model.shortName)", comment: "Progress label while the speech model is being downloaded or loaded.")
+        case (.cleanup(let model), .downloading):
+            return String(localized: "Downloading \(model.shortName)", comment: "Progress label while the clean-up model is downloading.")
+        case (.cleanup(let model), .loading):
+            return String(localized: "Loading \(model.shortName)", comment: "Progress label while the clean-up model is loading into memory.")
+        case (.ready, _):
+            return String(localized: "Ready", comment: "Status pill: the model is downloaded and ready to use.")
+        default:
+            return prepareDescription
+        }
+    }
+
     func prepare() async {
         guard !isPreparing else { return }
         DiagnosticLog.log(.models, "app: prepare requested")
         isPreparing = true
         prepareDescription = ""
+        prepareTarget = nil
+        prepareStage = nil
         prepareFraction = nil
         errorMessage = nil
+        modelErrorMessage = nil
         lastError = nil
         prepareGeneration &+= 1
         let generation = prepareGeneration
@@ -411,10 +435,42 @@ final class AppController: ObservableObject {
         } catch {
             // The pipeline reports the failure through its state stream; a cancelled download is not a failure.
             guard generation == prepareGeneration else { return }
+            modelErrorMessage = AppController.localizedMessage(for: error)
             markModelsNotReady()
         }
         guard generation == prepareGeneration else { return }
         isPreparing = false
+        prepareTarget = nil
+        prepareStage = nil
+        prepareTask = nil
+    }
+
+    /// Downloads and verifies the active clean-up model even while clean-up is switched off, so the Download button
+    /// in Settings › Models and Save and download in the custom model sheet always work.
+    private func downloadCleanupModel() async {
+        guard !isPreparing else { return }
+        DiagnosticLog.log(.models, "app: cleanup model download requested")
+        isPreparing = true
+        prepareDescription = ""
+        prepareTarget = nil
+        prepareStage = nil
+        prepareFraction = nil
+        modelErrorMessage = nil
+        prepareGeneration &+= 1
+        let generation = prepareGeneration
+        let task = Task { [pipeline] in try await pipeline.downloadCleanupModel() }
+        prepareTask = task
+        do {
+            try await task.value
+            guard generation == prepareGeneration else { return }
+        } catch {
+            guard generation == prepareGeneration else { return }
+            modelErrorMessage = AppController.localizedMessage(for: error)
+        }
+        guard generation == prepareGeneration else { return }
+        isPreparing = false
+        prepareTarget = nil
+        prepareStage = nil
         prepareTask = nil
     }
 
@@ -427,11 +483,15 @@ final class AppController: ObservableObject {
         prepareTask = nil
         isPreparing = false
         prepareDescription = ""
+        prepareTarget = nil
+        prepareStage = nil
         prepareFraction = nil
         errorMessage = nil
+        modelErrorMessage = nil
         lastError = nil
         // The pipeline reports the cancelled download as an error; the user asked for it, so keep it out of the UI.
         ignoreNextPipelineError = true
+        if !modelsOnDisk { markModelsNotReady() }
         if status == .preparing { status = .idle }
     }
 
@@ -485,15 +545,24 @@ final class AppController: ObservableObject {
 
     func beginRecording() async {
         guard permissionsReady else { DiagnosticLog.log(.app, "begin ignored: permissions missing (mic \(microphoneGranted), input monitoring \(inputMonitoringGranted), accessibility \(accessibilityGranted))"); showOnboarding = true; return }
-        // After "Skip for now" the shortcut must not start a large download on its own.
-        if !modelsReady && modelsSkipped { errorMessage = String(localized: "Download the models in Settings › Models to start dictating.", comment: "Error shown when the user skipped the model download and then presses the dictation shortcut."); status = .error; return }
         errorMessage = nil
         lastError = nil
         notice = nil
+        // After "Skip for now" the shortcut must not start a large download on its own.
+        if !modelsReady && modelsSkipped { errorMessage = String(localized: "Download the models in Settings › Models to start dictating.", comment: "Error shown when the user skipped the model download and then presses the dictation shortcut."); status = .error; return }
         if isOnPracticeStep { isPracticing = true; lastResult = nil }
         if !pipelineLoaded {
             DiagnosticLog.log(.app, "begin: models not loaded in this process yet, preparing first")
+            let coldReload = modelsOnDisk
+            if coldReload {
+                isReloadingForDictation = true
+                OverlayPresenter.shared.update(controller: self)
+            }
             await prepare()
+            if coldReload {
+                isReloadingForDictation = false
+                OverlayPresenter.shared.update(controller: self)
+            }
             // The shortcut may have been released while the models were loading.
             guard pipelineLoaded, mode == .toggle || heldHotkey else { isPracticing = false; return }
         }
@@ -510,6 +579,7 @@ final class AppController: ObservableObject {
     }
 
     func finishRecording() async {
+        lastError = nil
         do {
             let result = try await pipeline.stop()
             errorMessage = nil
@@ -564,7 +634,14 @@ final class AppController: ObservableObject {
         }
     }
 
-    func clearHistory() { history.clear() }
+    func clearHistory() {
+        history.clear()
+        // Forgetting history also drops the last dictation references shown in the menu and quick-add sheet.
+        lastInserted = nil
+        lastResult = nil
+        cleanupDuration = nil
+        cleanupNotice = nil
+    }
 
     private func deliver(_ text: String, seconds: Double?) {
         lastInserted = text
@@ -663,7 +740,11 @@ final class AppController: ObservableObject {
     func selectCleanupModel(_ model: CleanupModel) async {
         guard !isPreparing else { return }
         await chooseCleanupModel(model)
-        if cleanupEnabled && !pipelineLoaded { await prepare() }
+        if cleanupEnabled && !pipelineLoaded {
+            await prepare()
+        } else if !cleanupEnabled && !model.isInstalled {
+            await downloadCleanupModel()
+        }
         storageRevision += 1
     }
 
@@ -681,11 +762,8 @@ final class AppController: ObservableObject {
 
     func selectSpeechModel(_ model: SpeechModel) async {
         guard !isPreparing else { return }
-        UserDefaults.standard.set(model.rawValue, forKey: "speechModel")
-        speechModel = model
-        await pipeline.setSpeechModel(model)
-        pipelineLoaded = false
-        await prepare()
+        await chooseSpeechModel(model)
+        if !pipelineLoaded { await prepare() }
         storageRevision += 1
     }
 
@@ -698,7 +776,12 @@ final class AppController: ObservableObject {
         if fileChanged && cleanupModel == .custom { await pipeline.unloadCleanup() }
         CustomCleanupModel.store(model)
         customCleanup = model
-        if fileChanged, let previous { try? FileManager.default.removeItem(at: previous.localURL) }
+        if fileChanged, let previous {
+            let oldPart = ModelDownloader.partURL(for: previous.localURL)
+            try? FileManager.default.removeItem(at: previous.localURL)
+            try? FileManager.default.removeItem(at: oldPart)
+            try? FileManager.default.removeItem(at: ModelDownloader.etagURL(for: oldPart))
+        }
         if fileChanged && cleanupModel == .custom {
             await pipeline.setCleanupModel(.custom, reload: true)
             if cleanupEnabled {
@@ -716,7 +799,7 @@ final class AppController: ObservableObject {
             pipelineLoaded = false
             markModelsNotReady()
         }
-        do { try ModelStorage.remove(model) } catch { errorMessage = error.localizedDescription }
+        do { try ModelStorage.remove(model) } catch { errorMessage = error.localizedDescription; modelErrorMessage = error.localizedDescription }
         storageRevision += 1
     }
 
@@ -729,7 +812,7 @@ final class AppController: ObservableObject {
                 markModelsNotReady()
             }
         }
-        do { try ModelStorage.remove(model) } catch { errorMessage = error.localizedDescription }
+        do { try ModelStorage.remove(model) } catch { errorMessage = error.localizedDescription; modelErrorMessage = error.localizedDescription }
         storageRevision += 1
     }
 
@@ -814,42 +897,21 @@ final class AppController: ObservableObject {
 
     private func devicesChanged() {
         refreshInputDevices()
-        if meterEngine != nil { startMicrophoneMeter() }
+        if microphoneMeter.isRunning { startMicrophoneMeter() }
     }
     func openMicrophoneMeter() { if microphoneGranted { startMicrophoneMeter() } }
 
     func stopMicrophoneMeter() {
-        if let meterConfigObserver { NotificationCenter.default.removeObserver(meterConfigObserver); self.meterConfigObserver = nil }
-        meterEngine?.inputNode.removeTap(onBus: 0)
-        meterEngine?.stop()
-        meterEngine = nil
-        microphoneLevel = 0
+        microphoneMeter.stop { [weak self] level in self?.microphoneLevel = level }
     }
 
     private func startMicrophoneMeter() {
-        stopMicrophoneMeter()
-        let pinned = preferredInputDeviceUID.flatMap { uid in inputDevices.first { $0.uid == uid } }
-        inputDeviceName = pinned?.name ?? AVCaptureDevice.default(for: .audio)?.localizedName ?? String(localized: "Default microphone", comment: "Name shown for the microphone when macOS does not report a device name.")
-        let engine = AVAudioEngine()
-        do {
-            try MicrophoneInput.start(engine, bufferSize: 1024, preferredDeviceUID: preferredInputDeviceUID) { [weak self] buffer, _ in
-                guard let samples = buffer.floatChannelData?[0] else { return }
-                let count = Int(buffer.frameLength)
-                guard count > 0 else { return }
-                var sum: Float = 0
-                for i in 0..<count { sum += samples[i] * samples[i] }
-                let rms = sqrt(sum / Float(count))
-                DispatchQueue.main.async { self?.microphoneLevel = min(1, max(0, rms * 8)) }
-            }
-            meterEngine = engine
-            meterConfigObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.meterEngine === engine else { return }
-                    self.startMicrophoneMeter()
-                }
-            }
-        }
-        catch { inputDeviceName = String(localized: "Microphone unavailable", comment: "Shown instead of the microphone name when the input device could not be opened.") }
+        microphoneMeter.start(
+            preferredDeviceUID: preferredInputDeviceUID,
+            inputDevices: inputDevices,
+            onDeviceName: { [weak self] name in self?.inputDeviceName = name },
+            onLevel: { [weak self] level in self?.microphoneLevel = level }
+        )
     }
 
     private func subscribeToPipeline() {
@@ -891,7 +953,12 @@ final class AppController: ObservableObject {
         }
         progressTask = Task {
             let stream = await pipeline.progress
-            for await progress in stream { prepareDescription = progress.phase; prepareFraction = progress.fractionCompleted }
+            for await progress in stream {
+                prepareDescription = progress.phase
+                prepareTarget = progress.target
+                prepareStage = progress.stage
+                prepareFraction = progress.fractionCompleted
+            }
         }
         eventsTask = Task {
             let stream = await pipeline.events

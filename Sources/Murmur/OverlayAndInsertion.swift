@@ -39,6 +39,13 @@ enum TextInserter {
             pendingRestore = nil
             snapshot = PasteboardSnapshot(pasteboard)
         }
+        if !snapshot.canRestore {
+            // The clipboard holds a promised or >10 MB item we cannot safely restore, so insert without touching it.
+            DiagnosticLog.log(.insert, "inserting \(text.count) characters · clipboard \(snapshot.summary); bypassing pasteboard · accessibility \(AXIsProcessTrusted())")
+            if insertViaAccessibility(text) { DiagnosticLog.log(.insert, "inserted through accessibility"); return true }
+            DiagnosticLog.log(.insert, "accessibility insert failed; typing the text instead")
+            return typeUnicode(text)
+        }
         let changeCount = pasteboard.writeDictation(text, concealed: true)
         DiagnosticLog.log(.insert, "inserting \(text.count) characters · clipboard saved: \(snapshot.summary) · accessibility \(AXIsProcessTrusted())")
         if postPaste() {
@@ -63,11 +70,15 @@ enum TextInserter {
         return typeUnicode(text)
     }
 
-    /// Posts ⌘V with the key code the current layout uses for "v".
+    /// Posts ⌘V with the key code the current layout uses for "v". Uses a private event source so physically held
+    /// modifiers (such as ⌥⇧ from Paste Last Dictation) do not bleed into the synthetic paste.
     private static func postPaste() -> Bool {
+        // Without Accessibility permission macOS silently drops synthetic events; failing early lets the caller keep the text on the clipboard.
+        guard AXIsProcessTrusted() else { return false }
         let key = PasteKeyCode.current()
-        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else { return false }
+        let source = CGEventSource(stateID: .privateState)
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return false }
         down.flags = .maskCommand
         up.flags = .maskCommand
         down.post(tap: .cghidEventTap)
@@ -87,6 +98,7 @@ enum TextInserter {
 
     /// Types the text as unicode key events, chunked so no surrogate pair or grapheme cluster is split.
     private static func typeUnicode(_ text: String) -> Bool {
+        guard AXIsProcessTrusted() else { return false }
         var chunk: [UniChar] = []
         var posted = false
         func flush() {
@@ -109,14 +121,15 @@ enum TextInserter {
 
     private static func postUnicode(_ units: [UniChar]) -> Bool {
         var values = units
+        let source = CGEventSource(stateID: .privateState)
         let down = values.withUnsafeMutableBufferPointer { buffer -> CGEvent? in
-            guard let base = buffer.baseAddress, let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true) else { return nil }
+            guard let base = buffer.baseAddress, let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true) else { return nil }
             event.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: base)
             return event
         }
         guard let down else { return false }
         down.post(tap: .cghidEventTap)
-        CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false)?.post(tap: .cghidEventTap)
+        CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)?.post(tap: .cghidEventTap)
         return true
     }
 }

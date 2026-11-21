@@ -114,7 +114,7 @@ public final class DiagnosticLog: @unchecked Sendable {
     private func openLocked() {
         guard let directory else { return }
         let path = directory.appendingPathComponent("murmur.log").path
-        fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
         written = ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? Int) ?? 0
     }
 

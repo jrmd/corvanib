@@ -108,13 +108,17 @@ enum PillKind {
 
 struct Spinner: View {
     var color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var spinning = false
     var body: some View {
         Circle().trim(from: 0, to: 0.78)
             .stroke(color, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
             .frame(width: 11, height: 11)
-            .rotationEffect(.degrees(spinning ? 360 : 0))
-            .onAppear { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { spinning = true } }
+            .rotationEffect(.degrees(spinning && !reduceMotion ? 360 : 0))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { spinning = true }
+            }
     }
 }
 

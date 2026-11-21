@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import SwiftUI
 import MurmurCore
 
@@ -64,6 +65,8 @@ final class OverlayPresenter {
     private weak var controller: AppController?
     private var dismissTask: Task<Void, Never>?
     private var collapseTask: Task<Void, Never>?
+    /// Bumped on every `show` and `hide` so a queued async expansion can never overwrite a later dismissal.
+    private var showGeneration = 0
     /// The phase VoiceOver last heard, so a repeated update does not repeat the announcement.
     private var announcedKey: String?
 
@@ -88,7 +91,10 @@ final class OverlayPresenter {
             default: break
             }
         case .preparing:
-            break // Preparing must not end an active island
+            // Only show the island when the user pressed the shortcut after an idle unload; background downloads stay in Settings/menu.
+            if controller.isReloadingForDictation {
+                show(.working(String(localized: "Loading models…", comment: "Overlay label while local models reload after being unloaded.")))
+            }
         }
     }
 
@@ -170,6 +176,8 @@ final class OverlayPresenter {
     private func show(_ phase: IslandPhase) {
         guard let panel, let screen = targetScreen() else { return }
         dismissTask?.cancel(); collapseTask?.cancel()
+        showGeneration &+= 1
+        let generation = showGeneration
         let metrics = NotchMetrics.measure(screen)
         model.metrics = metrics
         let height = metrics.height + 56
@@ -178,7 +186,10 @@ final class OverlayPresenter {
         if !panel.isVisible { model.phase = .hidden; panel.orderFrontRegardless() }
         if model.phase == .hidden {
             // Let the collapsed shape lay out first so the spring has something to grow from.
-            DispatchQueue.main.async { self.model.phase = phase }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.showGeneration == generation else { return }
+                self.model.phase = phase
+            }
         } else {
             model.phase = phase
         }
@@ -216,6 +227,7 @@ final class OverlayPresenter {
 
     private func hide() {
         dismissTask?.cancel()
+        showGeneration &+= 1
         announcedKey = nil
         guard panel?.isVisible == true else { return }
         model.phase = .hidden
@@ -227,9 +239,34 @@ final class OverlayPresenter {
         }
     }
 
+    /// Prefers the screen holding the focused window (where text will land), falling back to the pointer's screen.
     private func targetScreen() -> NSScreen? {
+        if let screen = focusedWindowScreen() { return screen }
         let point = NSEvent.mouseLocation
         return NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) ?? NSScreen.main
+    }
+
+    private func focusedWindowScreen() -> NSScreen? {
+        guard AXIsProcessTrusted(), let primaryHeight = NSScreen.screens.first?.frame.height else { return nil }
+        let system = AXUIElementCreateSystemWide()
+        var appRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &appRef) == .success,
+              let appRef, CFGetTypeID(appRef) == AXUIElementGetTypeID() else { return nil }
+        var windowRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appRef as! AXUIElement, kAXFocusedWindowAttribute as CFString, &windowRef) == .success,
+              let windowRef, CFGetTypeID(windowRef) == AXUIElementGetTypeID() else { return nil }
+        let window = windowRef as! AXUIElement
+        var posRef: CFTypeRef?, sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let posRef, let sizeRef,
+              CFGetTypeID(posRef) == AXValueGetTypeID(), CFGetTypeID(sizeRef) == AXValueGetTypeID() else { return nil }
+        var pos = CGPoint.zero, size = CGSize.zero
+        guard AXValueGetValue(posRef as! AXValue, .cgPoint, &pos),
+              AXValueGetValue(sizeRef as! AXValue, .cgSize, &size) else { return nil }
+        // Accessibility coordinates start at the primary display's top-left; AppKit screens use bottom-left.
+        let center = NSPoint(x: pos.x + size.width / 2, y: primaryHeight - (pos.y + size.height / 2))
+        return NSScreen.screens.first { $0.frame.contains(center) }
     }
 }
 
@@ -240,9 +277,7 @@ private let islandRed = Color(red: 1.0, green: 0.42, blue: 0.40)
 struct DictationIsland: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var controller: AppController
-
-    /// Read on each layout pass: the island is small enough that asking the system is cheap.
-    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let size = model.size
@@ -398,7 +433,7 @@ private struct LiveBars: View {
 
 private struct ListeningTimer: View {
     let start: Date?
-    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
             let countdown = ListeningCountdown(elapsed: context.date.timeIntervalSince(start ?? context.date))
@@ -418,9 +453,10 @@ private struct ListeningTimer: View {
 }
 
 private struct IslandSpinner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Group {
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if reduceMotion {
                 ring(angle: 0)
             } else {
                 TimelineView(.animation) { context in
@@ -441,8 +477,9 @@ private struct IslandSpinner: View {
 
 private struct ShimmerText: View {
     let text: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if reduceMotion {
             Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
         } else {
             TimelineView(.animation) { context in

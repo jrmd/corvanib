@@ -5,6 +5,8 @@ public protocol TextTidying: Sendable {
     func prepare() async throws
     /// The same as `prepare()`, reporting download progress as a fraction from 0 to 1.
     func prepare(progress: @escaping @Sendable (Double) -> Void) async throws
+    /// Downloads and verifies the model file on disk without loading it into memory.
+    func download(progress: @escaping @Sendable (Double) -> Void) async throws
     func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String
     /// Frees the model's memory (used before its file is removed).
     func unload() async
@@ -14,6 +16,7 @@ public extension TextTidying {
     /// A tidier only has to implement one of the two `prepare` methods; the other forwards to it.
     func prepare() async throws { try await prepare(progress: { _ in }) }
     func prepare(progress: @escaping @Sendable (Double) -> Void) async throws { try await prepare() }
+    func download(progress: @escaping @Sendable (Double) -> Void) async throws { try await prepare(progress: progress) }
     func tidy(_ text: String, dictionary: [DictionaryEntry]) async throws -> String { try await tidy(text, dictionary: dictionary, level: .balanced) }
     func unload() async {}
 }
@@ -183,6 +186,13 @@ public enum TidyPrompt {
 
     static func joined(_ segments: [Segment]) -> String { segments.map(\.text).joined() }
 
+    /// Splits a prompt's segments into the invariant prefix before the dictated text (system prompt + chat scaffolding)
+    /// and the varying suffix starting at the user's dictation, so the KV cache for the prefix can be reused across runs.
+    static func splitPrefix(_ segments: [Segment]) -> (prefix: [Segment], suffix: [Segment]) {
+        guard let userIndex = segments.lastIndex(where: { !$0.parseSpecial }) else { return ([], segments) }
+        return (Array(segments[..<userIndex]), Array(segments[userIndex...]))
+    }
+
     static func chatMLSegments(system: String, user: String, suffix: String = "") -> [Segment] {
         [
             Segment(text: "<|im_start|>system\n", parseSpecial: true),
@@ -262,23 +272,30 @@ public enum TidyPrompt {
     /// The words LFM3 opens a parenthetical aside with when it starts commenting on its own answer.
     private static let commentaryOpeners = ["wait", "or:", "note", "actually", "hmm", "let me", "i mean", "the user"]
 
-    /// True when the text ends in a phrase it has already repeated: how a small model loops instead of stopping.
+    /// True when the text ends in `repeats` consecutive copies of the same phrase (at least `window` units long):
+    /// how a small model loops instead of stopping, without false-positiving on separated list intros.
     static func isRepeating(_ text: String, window: Int = 24, repeats: Int = 3) -> Bool {
         isRepeating(Array(text), window: window, repeats: repeats)
     }
 
-    /// The same scan over any equatable units. The generation loop calls this on raw UTF-8 bytes, so it never
-    /// has to decode and re-slice the whole buffer per token; for ASCII output bytes and characters agree.
+    /// The same consecutive-tail scan over any equatable units. The generation loop calls this on raw UTF-8 bytes,
+    /// so it never has to decode and re-slice the whole buffer per token; for ASCII output bytes and characters agree.
     static func isRepeating<C: Collection>(_ units: C, window: Int = 24, repeats: Int = 3) -> Bool where C.Element: Equatable, C.Index == Int {
-        guard units.count >= window * repeats else { return false }
-        let tail = Array(units.suffix(window))
-        var count = 0, index = 0
-        while index + window <= units.count {
-            if Array(units[index..<(index + window)]) == tail {
-                count += 1
-                if count >= repeats { return true }
-                index += window
-            } else { index += 1 }
+        let count = units.count
+        guard window > 0, repeats >= 2, count >= window * repeats else { return false }
+        let maxPeriod = min(count / repeats, max(window, 128))
+        for period in window...maxPeriod {
+            let tailStart = count - period
+            let tail = units[tailStart..<count]
+            var matched = true
+            for copy in 1..<repeats {
+                let start = count - (copy + 1) * period
+                if !units[start..<(start + period)].elementsEqual(tail) {
+                    matched = false
+                    break
+                }
+            }
+            if matched { return true }
         }
         return false
     }
@@ -363,48 +380,66 @@ enum CoreError: LocalizedError {
     var errorDescription: String? { if case .message(let value) = self { return value }; return nil }
 }
 
-/// Runs a quantized GGUF through the llama.cpp C interface, entirely in process.
-public actor LlamaTidier: TextTidying {
+/// Bridges Swift task cancellation into blocking C inference loops running on a dedicated queue.
+private final class CancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    func cancel() { lock.withLock { cancelled = true } }
+    var isCancelled: Bool { lock.withLock { cancelled } }
+}
+
+/// Exclusive owner of llama.cpp's C handles (`model`, `context`, and `cachedPrefixTokens`).
+/// Every method runs on `LlamaTidier.worker`, so `unload()` can never free handles while `generate` is suspended on the actor.
+/// `deinit` runs only after the last `worker` closure referencing `self` exits.
+private final class LlamaRuntime: @unchecked Sendable {
     private let cleanupModel: CleanupModel
     private let modelURL: URL
     private var model: OpaquePointer?
-    /// One context per loaded model, reused across dictations; its memory is cleared before every run.
     private var context: OpaquePointer?
-    public init(model: CleanupModel = .murmurClean, modelURL: URL? = nil) {
+    private var cachedPrefixTokens: [llama_token] = []
+
+    init(model: CleanupModel, modelURL: URL) {
         self.cleanupModel = model
-        self.modelURL = modelURL ?? model.url
+        self.modelURL = modelURL
     }
-    /// `llama_backend_init()` is idempotent and runs in `prepare()`; `llama_backend_free()` is process-wide (MPI only),
+
+    /// `llama_backend_init()` is idempotent and runs on load; `llama_backend_free()` is process-wide (MPI only),
     /// so it is deliberately not called here.
     deinit {
         if let context { llama_free(context) }
         if let model { llama_model_free(model) }
     }
-    public func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
+
+    var isLoaded: Bool { model != nil }
+
+    func load(cancelFlag: CancelFlag) throws {
         if model != nil { return }
-        if cleanupModel == .custom, CustomCleanupModel.stored == nil { throw CoreError.message("Choose a custom clean-up model in Settings first.") }
-        if !FileManager.default.fileExists(atPath: modelURL.path) {
-            let expected = cleanupModel.approximateBytes
-            let downloader = ModelDownloader(expectedBytes: expected > 0 ? expected : nil)
-            try await downloader.download(from: cleanupModel.downloadURL, to: modelURL, expectedSHA256: cleanupModel.sha256, progress: progress)
-        }
-        let fileBytes = (try? FileManager.default.attributesOfItem(atPath: modelURL.path)[.size] as? Int64) ?? nil
+        if cancelFlag.isCancelled { throw CancellationError() }
+        let path = modelURL.path
+        let fileBytes = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? nil
         DiagnosticLog.log(.cleanup, "loading \(cleanupModel.shortName) (file \(fileBytes.map { "\($0 / 1_048_576) MB" } ?? "missing")) with GPU offload · \(DiagnosticLog.memory())")
         llama_backend_init()
         var params = llama_model_default_params(); params.n_gpu_layers = 99
-        guard let loaded = llama_model_load_from_file(modelURL.path, params) else {
+        guard let loaded = llama_model_load_from_file(path, params) else {
             DiagnosticLog.log(.cleanup, "llama could not load the model file")
-            throw CoreError.message("Could not load \(cleanupModel.displayName) at \(modelURL.path).")
+            throw CoreError.message("Could not load \(cleanupModel.displayName) at \(path).")
+        }
+        if cancelFlag.isCancelled {
+            llama_model_free(loaded)
+            throw CancellationError()
         }
         model = loaded
         DiagnosticLog.log(.cleanup, "model loaded · \(DiagnosticLog.memory())")
     }
-    public func unload() async {
+
+    func unload() {
         DiagnosticLog.log(.cleanup, "unloading \(cleanupModel.shortName)")
+        cachedPrefixTokens = []
         if let context { llama_free(context); self.context = nil }
         if let model { llama_model_free(model); self.model = nil }
     }
-    public func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String {
+
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, cancelFlag: CancelFlag) throws -> String {
         guard let model else { throw CoreError.message("Tidy model is not prepared.") }
         let vocab = llama_model_get_vocab(model)!
         let template = cleanupModel == .custom ? llama_model_chat_template(model, nil).map { String(cString: $0) } : nil
@@ -413,7 +448,6 @@ public actor LlamaTidier: TextTidying {
                 ? TidyPrompt.customSegments(text: text, dictionary: entries, template: template)
                 : TidyPrompt.segments(model: cleanupModel, text: text, dictionary: entries, level: level)
         }
-        // The scaffolding is the same for every chunk, so trim the dictionary if needed and size chunks from what is left.
         let maxOverhead = TidyPrompt.Limits.maxPromptTokens - TidyPrompt.Limits.minPromptTokens
         let activeDictionary = TidyPrompt.fittingDictionary(dictionary, maxOverhead: maxOverhead) { entries in
             tokenize(prompt(for: "", entries: entries), vocab: vocab).count
@@ -424,11 +458,14 @@ public actor LlamaTidier: TextTidying {
         var pending = TidyPrompt.chunks(of: text, maxCharacters: room * TidyPrompt.Limits.charactersPerToken)
         var cleaned: [String] = [], chunks: [TidyPrompt.Chunk] = []
         while !pending.isEmpty {
-            try Task.checkCancellation()
+            if cancelFlag.isCancelled { throw CancellationError() }
             let chunk = pending.removeFirst()
-            let tokens = tokenize(prompt(for: chunk.text, entries: activeDictionary), vocab: vocab)
+            let segments = prompt(for: chunk.text, entries: activeDictionary)
+            let split = TidyPrompt.splitPrefix(segments)
+            let prefixTokens = tokenize(split.prefix, vocab: vocab, isStart: true)
+            let suffixTokens = tokenize(split.suffix, vocab: vocab, isStart: prefixTokens.isEmpty)
+            let tokens = prefixTokens + suffixTokens
             guard tokens.count <= TidyPrompt.Limits.maxPromptTokens else {
-                // The character estimate was optimistic for this text, so split it again, smaller.
                 let scaled = TidyPrompt.resplitLimit(characterCount: chunk.text.count, totalTokens: tokens.count, overhead: overhead)
                 var smaller = TidyPrompt.chunks(of: chunk.text, maxCharacters: scaled)
                 guard smaller.count > 1 else { throw CoreError.message("Dictation is too long for the tidy model context.") }
@@ -436,7 +473,7 @@ public actor LlamaTidier: TextTidying {
                 pending.insert(contentsOf: smaller, at: 0)
                 continue
             }
-            cleaned.append(try generate(tokens, model: model, vocab: vocab))
+            cleaned.append(try generate(tokens, prefixCount: prefixTokens.count, model: model, vocab: vocab, cancelFlag: cancelFlag))
             chunks.append(chunk)
         }
         let output = TidyPrompt.joining(cleaned, chunks: chunks)
@@ -444,12 +481,10 @@ public actor LlamaTidier: TextTidying {
         return output
     }
 
-    /// Tokenizes each segment with its own special-token setting, so dictated text can never become a control token.
-    private func tokenize(_ segments: [TidyPrompt.Segment], vocab: OpaquePointer) -> [llama_token] {
+    private func tokenize(_ segments: [TidyPrompt.Segment], vocab: OpaquePointer, isStart: Bool = true) -> [llama_token] {
         var tokens: [llama_token] = []
         for segment in segments where !segment.text.isEmpty {
-            // BOS/EOS belong at the very start of the prompt only, as when the whole prompt was one string.
-            let addSpecial = tokens.isEmpty
+            let addSpecial = isStart && tokens.isEmpty
             var capacity = segment.text.utf8.count + 16
             var buffer = [llama_token](repeating: 0, count: capacity)
             var count = llama_tokenize(vocab, segment.text, Int32(segment.text.utf8.count), &buffer, Int32(capacity), addSpecial, segment.parseSpecial)
@@ -464,7 +499,6 @@ public actor LlamaTidier: TextTidying {
         return tokens
     }
 
-    /// The context for this model, created on first use and reused by every later dictation.
     private func ensureContext(_ model: OpaquePointer) throws -> OpaquePointer {
         if let context { return context }
         DiagnosticLog.log(.cleanup, "creating context (n_ctx \(TidyPrompt.Limits.nContext)) · \(DiagnosticLog.memory())")
@@ -473,50 +507,63 @@ public actor LlamaTidier: TextTidying {
         params.n_batch = UInt32(TidyPrompt.Limits.batchSize)
         guard let created = llama_init_from_model(model, params) else { throw CoreError.message("Could not initialize the \(cleanupModel.shortName) context.") }
         context = created
+        cachedPrefixTokens = []
         return created
     }
 
-    /// Drops a context a failed decode may have left unusable; the next run builds a fresh one.
     private func discardContext() {
+        cachedPrefixTokens = []
         if let context { llama_free(context); self.context = nil }
     }
 
-    /// Runs one clean-up over a tokenized prompt, reusing the actor's context.
-    private func generate(_ prompt: [llama_token], model: OpaquePointer, vocab: OpaquePointer) throws -> String {
+    private func generate(_ prompt: [llama_token], prefixCount: Int, model: OpaquePointer, vocab: OpaquePointer, cancelFlag: CancelFlag) throws -> String {
         let context = try ensureContext(model)
-        // A previous run may have thrown or been cancelled mid-generation, so every run starts from clean memory.
-        llama_memory_clear(llama_get_memory(context), true)
-        for offset in stride(from: 0, to: prompt.count, by: TidyPrompt.Limits.batchSize) {
+        let shortName = cleanupModel.shortName
+        let mem = llama_get_memory(context)
+        var startOffset = 0
+        if prefixCount > 0, cachedPrefixTokens.count == prefixCount, prompt.starts(with: cachedPrefixTokens),
+           llama_memory_seq_rm(mem, 0, Int32(prefixCount), -1),
+           llama_memory_seq_pos_max(mem, 0) == Int32(prefixCount - 1) {
+            startOffset = prefixCount
+        } else {
+            // First run, changed dictionary/prompt, or a hybrid architecture that rejects partial eviction.
+            llama_memory_clear(mem, true)
+            cachedPrefixTokens = []
+        }
+        for offset in stride(from: startOffset, to: prompt.count, by: TidyPrompt.Limits.batchSize) {
+            if cancelFlag.isCancelled { cachedPrefixTokens = []; throw CancellationError() }
             var batch = Array(prompt[offset..<min(offset + TidyPrompt.Limits.batchSize, prompt.count)])
             let status = batch.withUnsafeMutableBufferPointer { llama_decode(context, llama_batch_get_one($0.baseAddress, Int32($0.count))) }
             guard status == 0 else {
                 DiagnosticLog.log(.cleanup, "llama_decode (prompt) returned \(status)")
                 discardContext()
-                throw CoreError.message("\(cleanupModel.shortName) prompt decoding failed (\(status)).")
+                throw CoreError.message("\(shortName) prompt decoding failed (\(status)).")
             }
         }
+        cachedPrefixTokens = prefixCount > 0 ? Array(prompt.prefix(prefixCount)) : []
         let sampler = llama_sampler_chain_init(llama_sampler_chain_default_params())!
         defer { llama_sampler_free(sampler) }
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy())
         var bytes = [UInt8](), ended = false
         for _ in 0..<TidyPrompt.Limits.outputBudget(promptTokens: prompt.count) {
-            try Task.checkCancellation()
+            if cancelFlag.isCancelled { cachedPrefixTokens = []; throw CancellationError() }
             var token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { ended = true; break }
             var piece = [CChar](repeating: 0, count: 256)
             var n = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false)
             if n < 0 { piece = [CChar](repeating: 0, count: Int(-n)); n = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false) }
-            guard n >= 0 else { throw CoreError.message("\(cleanupModel.shortName) token decoding failed.") }
+            guard n >= 0 else { discardContext(); throw CoreError.message("\(shortName) token decoding failed.") }
             bytes.append(contentsOf: piece.prefix(Int(n)).map { UInt8(bitPattern: $0) })
             // LFM3 sometimes closes a (disabled) think block and repeats its answer; the text before the tag is the answer.
             if cleanupModel != .custom, bytes.suffix(8).elementsEqual("</think>".utf8) { bytes.removeLast(8); ended = true; break }
-            // A small model that starts looping a phrase will not stop on its own, so the loop ends the answer.
-            // Byte-level, so the growing buffer is scanned in place instead of decoded per token.
-            if cleanupModel == .lfm3, TidyPrompt.isRepeating(bytes) { ended = true; break }
+            // A model that starts repeating a phrase consecutively is looping; fail cleanly so the raw transcript survives.
+            if TidyPrompt.isRepeating(bytes) {
+                throw CoreError.message("\(shortName) started repeating itself.")
+            }
             guard llama_decode(context, llama_batch_get_one(&token, 1)) == 0 else {
                 DiagnosticLog.log(.cleanup, "llama_decode (generation) failed after \(bytes.count) bytes")
                 discardContext()
-                throw CoreError.message("\(cleanupModel.shortName) generation failed.")
+                throw CoreError.message("\(shortName) generation failed.")
             }
         }
         var output = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -524,9 +571,85 @@ public actor LlamaTidier: TextTidying {
         if cleanupModel == .lfm3 { output = TidyPrompt.trimmingCommentary(output) }
         // A run that hit the token limit still holds a usable cleanup when it stopped on a finished sentence.
         if !ended, !(cleanupModel == .lfm3 && TidyPrompt.isCompleteCleanup(output)) {
-            throw CoreError.message("\(cleanupModel.shortName) output exceeded its token limit.")
+            throw CoreError.message("\(shortName) output exceeded its token limit.")
         }
-        guard !output.isEmpty else { throw CoreError.message("\(cleanupModel.shortName) returned empty output.") }
+        guard !output.isEmpty else { throw CoreError.message("\(shortName) returned empty output.") }
         return output
+    }
+}
+
+/// Runs a quantized GGUF through the llama.cpp C interface, entirely in process.
+public actor LlamaTidier: TextTidying {
+    private let cleanupModel: CleanupModel
+    private let modelURL: URL
+    /// Dedicated serial queue so blocking C model loads, inference, and unloads never starve Swift's cooperative pool
+    /// and never race with each other across actor suspension points.
+    private let worker = DispatchQueue(label: "murmur.llama", qos: .userInitiated)
+    private let runtime: LlamaRuntime
+
+    public init(model: CleanupModel = .murmurClean, modelURL: URL? = nil) {
+        self.cleanupModel = model
+        let resolvedURL = modelURL ?? model.url
+        self.modelURL = resolvedURL
+        self.runtime = LlamaRuntime(model: model, modelURL: resolvedURL)
+    }
+
+    private func runOnWorker<T: Sendable>(_ body: @escaping @Sendable (LlamaRuntime, CancelFlag) throws -> T) async throws -> T {
+        let runtime = self.runtime
+        let flag = CancelFlag()
+        if Task.isCancelled { throw CancellationError() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                worker.async {
+                    do { continuation.resume(returning: try body(runtime, flag)) }
+                    catch { continuation.resume(throwing: error) }
+                }
+            }
+        } onCancel: {
+            flag.cancel()
+        }
+    }
+
+    public func download(progress: @escaping @Sendable (Double) -> Void) async throws {
+        if cleanupModel == .custom, CustomCleanupModel.stored == nil { throw CoreError.message("Choose a custom clean-up model in Settings first.") }
+        if !FileManager.default.fileExists(atPath: modelURL.path) {
+            let expected = cleanupModel.approximateBytes
+            let downloader = ModelDownloader(expectedBytes: expected > 0 ? expected : nil)
+            try await downloader.download(from: cleanupModel.downloadURL, to: modelURL, expectedSHA256: cleanupModel.sha256, progress: progress)
+        }
+    }
+
+    public func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
+        let alreadyLoaded = try await runOnWorker { runtime, _ in runtime.isLoaded }
+        if alreadyLoaded { return }
+        try await download(progress: progress)
+        try Task.checkCancellation()
+        try await runOnWorker { runtime, flag in try runtime.load(cancelFlag: flag) }
+    }
+
+    public func unload() async {
+        let runtime = self.runtime
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            worker.async {
+                runtime.unload()
+                continuation.resume()
+            }
+        }
+    }
+
+    public func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String {
+        try await runOnWorker { runtime, flag in
+            try runtime.tidy(text, dictionary: dictionary, level: level, cancelFlag: flag)
+        }
+    }
+
+    /// Test hook: runs `work` on the same serial worker queue as inference and `unload()`.
+    func runSerializedForTesting(_ work: @escaping @Sendable () -> Void) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            worker.async {
+                work()
+                continuation.resume()
+            }
+        }
     }
 }

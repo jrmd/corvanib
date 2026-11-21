@@ -69,13 +69,23 @@ struct MenuContent: View {
                 .font(.system(size: 12.5))
                 HStack(spacing: 6) {
                     Circle().fill(controller.modelsReady ? Color.murmurGreen : Color.secondary.opacity(0.6)).frame(width: 6, height: 6)
-                    Text(controller.modelsReady ? "\(controller.speechModel.shortName) · \(controller.cleanupModel.shortName) ready" : "Local models not downloaded")
+                    modelsStatusText
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 .padding(.top, 1)
             }
         }
         .padding(.horizontal, 4).padding(.top, 2)
+    }
+
+    @ViewBuilder private var modelsStatusText: some View {
+        if !controller.modelsReady {
+            Text("Local models not downloaded")
+        } else if controller.cleanupEnabled {
+            Text("\(controller.speechModel.shortName) · \(controller.cleanupModel.shortName) ready")
+        } else {
+            Text("\(controller.speechModel.shortName) ready")
+        }
     }
 
     private var badge: StatusBadge.Kind {
@@ -154,7 +164,7 @@ struct MenuContent: View {
                     Capsule().fill(.white).frame(width: max(6, proxy.size.width * CGFloat(fraction ?? 0.06)))
                 }
             }.frame(height: 4)
-            (controller.prepareDescription.isEmpty ? Text("Starting…") : Text(verbatim: controller.prepareDescription))
+            (controller.localizedPrepareDescription.isEmpty ? Text("Starting…") : Text(verbatim: controller.localizedPrepareDescription))
                 .font(.system(size: 12)).opacity(0.9)
         }
         .foregroundStyle(.white)
@@ -281,7 +291,8 @@ private struct HistoryFlyout: View {
                         HistoryRow(entry: entry, flash: flash?.id == entry.id ? flash?.label : nil,
                                    copy: { NSEvent.modifierFlags.contains(.option) ? controller.paste(entry) : show("Copied", for: entry) { controller.copy(entry) } },
                                    paste: { controller.paste(entry) },
-                                   copyRaw: { show("Raw copied", for: entry) { controller.copyRaw(entry) } })
+                                   copyRaw: { show("Raw copied", for: entry) { controller.copyRaw(entry) } },
+                                   addToDictionary: { QuickDictionaryPresenter.shared.show(dictionary: controller.dictionary, raw: entry.raw, final: entry.text) })
                     }
                 }
             }
@@ -315,6 +326,7 @@ private struct HistoryRow: View {
     let copy: () -> Void
     let paste: () -> Void
     let copyRaw: () -> Void
+    let addToDictionary: () -> Void
     @State private var hovering = false
 
     var body: some View {
@@ -340,6 +352,7 @@ private struct HistoryRow: View {
                     .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Color.murmurGreen).padding(.top, 1)
             } else if hovering {
                 HStack(spacing: 2) {
+                    iconButton("text.book.closed", help: "Add to Dictionary…", hint: "Adds a word from this dictation to your dictionary", action: addToDictionary)
                     if entry.hasDistinctRaw {
                         iconButton("waveform", help: "Copy raw transcript", hint: "Copies what was said, before clean-up", action: copyRaw)
                     }
@@ -353,6 +366,7 @@ private struct HistoryRow: View {
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: Text("Copy raw transcript")) { if entry.hasDistinctRaw { copyRaw() } }
+        .accessibilityAction(named: Text("Add to Dictionary…")) { addToDictionary() }
     }
 
     private func iconButton(_ symbol: String, help: LocalizedStringKey, hint: LocalizedStringKey, action: @escaping () -> Void) -> some View {

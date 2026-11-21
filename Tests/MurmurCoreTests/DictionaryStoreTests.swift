@@ -141,10 +141,12 @@ final class DictionaryStoreTests: XCTestCase {
         store.add(DictionaryEntry(heard: "  ", replacement: ""))
         store.flush()
         XCTAssertEqual(store.entries.count, 1, "the row the UI is editing must stay in memory")
+        XCTAssertEqual(store.persistedCount, 0)
         XCTAssertTrue(try persisted(url).isEmpty)
 
         store.add(DictionaryEntry(heard: "", replacement: "Murmur"))
         store.flush()
+        XCTAssertEqual(store.persistedCount, 1)
         XCTAssertEqual(try persisted(url).map(\.replacement), ["Murmur"], "only rows with both fields blank are dropped")
     }
 

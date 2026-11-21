@@ -1,8 +1,8 @@
 # Localization
 
-Murmur's UI is localized with Xcode string catalogs. The source language is
-English (`en`); the catalog ships with the English source strings only, so the
-app is ready for translations without any of them being present yet.
+Murmur's UI is localized with Xcode string catalogs (`Sources/Murmur/Localizable.xcstrings`
+and `Sources/Murmur/InfoPlist.xcstrings`). The source language is English (`en`), and all
+24 additional languages listed below are translated and validated in CI by `Packaging/l10n.py check`.
 
 ## Target languages
 
@@ -88,7 +88,8 @@ lives in the catalog entry, because a literal has nowhere to put one.
 5. Build and check `Murmur.app/Contents/Resources/<code>.lproj/`.
 
 `InfoPlist.xcstrings` holds the strings macOS reads from `Info.plist`, currently
-`NSMicrophoneUsageDescription`. `CFBundleName` is deliberately not localized: it
+`NSMicrophoneUsageDescription`, translated into all 25 languages and checked by
+`python3 Packaging/l10n.py check`. `CFBundleName` is deliberately not localized: it
 comes from `PRODUCT_NAME`, which differs between the release and dev builds.
 
 ## Deliberately not translated

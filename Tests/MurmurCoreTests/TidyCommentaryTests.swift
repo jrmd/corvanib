@@ -55,6 +55,21 @@ final class TidyCommentaryTests: XCTestCase {
         XCTAssertFalse(TidyPrompt.isRepeating([UInt8]()))
     }
 
+    func testSeparatedRepetitionsFollowedByUniqueTextAreNotALoop() {
+        let list = "We need to review the budget for Monday. We need to review the budget for Tuesday. We need to review the budget for Wednesday."
+        XCTAssertFalse(TidyPrompt.isRepeating(list))
+        XCTAssertFalse(TidyPrompt.isRepeating(Array(list.utf8)))
+
+        let resumed = String(repeating: "also, the room is booked. ", count: 3) + "Let me know if Friday works."
+        XCTAssertFalse(TidyPrompt.isRepeating(resumed))
+    }
+
+    func testConsecutiveLongerPeriodRepetitionsAreDetected() {
+        let phrase = "We should definitely follow up on this tomorrow morning. "
+        XCTAssertTrue(TidyPrompt.isRepeating(String(repeating: phrase, count: 3)))
+        XCTAssertTrue(TidyPrompt.isRepeating(Array(String(repeating: phrase, count: 3).utf8)))
+    }
+
     // MARK: Salvage
 
     func testOnlyAFinishedSentenceIsSalvaged() {
