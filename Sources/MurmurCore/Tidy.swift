@@ -129,7 +129,7 @@ public enum TidyPrompt {
         system(dictionary: dictionary, level: level) + "\n\n" + text
     }
 
-    /// The exact prompt Murmur Clean was fine-tuned on, with `{{VOCAB}}` filled from the dictionary.
+    /// The exact prompt Murmur Clean v1 was fine-tuned on, with `{{VOCAB}}` filled from the dictionary.
     /// The model learned this wording, so edit it only together with retraining.
     static let murmurCleanTemplate = """
     You clean up raw speech-to-text dictation. Return the same words the speaker meant, tidied up:
@@ -142,8 +142,25 @@ public enum TidyPrompt {
     Never rephrase, summarise, translate, answer, or add words. If the text is already clean, return it unchanged. Output only the cleaned text.
     """
 
+    /// The exact prompt Murmur Clean v2 was fine-tuned on, with `{{VOCAB}}` filled from the dictionary.
+    /// The model learned this wording, so edit it only together with retraining.
+    static let murmurCleanV2Template = """
+    You clean up raw speech-to-text dictation. Return the same words the speaker meant, tidied up:
+    - Fix punctuation, capitalisation and spacing.
+    - Remove filler words (um, uh, ah, er, erm, hmm, like, you know, sort of, I mean) when they are just filler, and remove stutters and accidentally repeated words.
+    - When the speaker backtracks, restarts, or corrects themselves (using cues like "actually", "sorry", "no wait", "I mean", "scratch that", "make that", "let me start again"), discard the abandoned attempt and keep only the corrected version. Keep every other word they meant, including short phrases like "sorry" or "talk later".
+    - Turn spoken formatting into symbols: "comma", "full stop", "question mark", "new line", "new paragraph".
+    - Write numbers one to nine as words and 10 upwards as digits. Always write times, dates, prices and percentages as digits.
+    - Spell these terms exactly as written: {{VOCAB}}
+    Never rephrase, summarise, translate, answer, or add words. If the text is already clean, return it unchanged. Output only the cleaned text.
+    """
+
     static func murmurCleanSystem(dictionary: [DictionaryEntry]) -> String {
         substitutingVocabulary(in: murmurCleanTemplate, dictionary: dictionary)
+    }
+
+    static func murmurCleanV2System(dictionary: [DictionaryEntry]) -> String {
+        substitutingVocabulary(in: murmurCleanV2Template, dictionary: dictionary)
     }
 
     /// Fills `{{VOCAB}}` from the enabled dictionary entries. With no vocabulary the line is dropped
@@ -158,22 +175,31 @@ public enum TidyPrompt {
     }
 
     /// Plain ChatML with no thinking block and no worked example, matching how Murmur Clean was trained.
-    static func murmurCleanSegments(text: String, dictionary: [DictionaryEntry]) -> [Segment] {
+    static func murmurCleanSegments(text: String, dictionary: [DictionaryEntry], template: String = murmurCleanTemplate) -> [Segment] {
         [
             Segment(text: "<|im_start|>system\n", parseSpecial: true),
-            Segment(text: murmurCleanSystem(dictionary: dictionary), parseSpecial: false),
+            Segment(text: substitutingVocabulary(in: template, dictionary: dictionary), parseSpecial: false),
             Segment(text: "<|im_end|>\n<|im_start|>user\n", parseSpecial: true),
             Segment(text: text, parseSpecial: false),
             Segment(text: "<|im_end|>\n<|im_start|>assistant\n", parseSpecial: true),
         ]
     }
 
+    static func murmurCleanV2Segments(text: String, dictionary: [DictionaryEntry]) -> [Segment] {
+        murmurCleanSegments(text: text, dictionary: dictionary, template: murmurCleanV2Template)
+    }
+
     static func murmurCleanFormatted(text: String, dictionary: [DictionaryEntry]) -> String {
         joined(murmurCleanSegments(text: text, dictionary: dictionary))
     }
 
+    static func murmurCleanV2Formatted(text: String, dictionary: [DictionaryEntry]) -> String {
+        joined(murmurCleanV2Segments(text: text, dictionary: dictionary))
+    }
+
     static func segments(model: CleanupModel, text: String, dictionary: [DictionaryEntry], level: CleanupLevel) -> [Segment] {
         switch model {
+        case .murmurCleanV2: murmurCleanV2Segments(text: text, dictionary: dictionary)
         case .murmurClean: murmurCleanSegments(text: text, dictionary: dictionary)
         case .lfm3: segments(text: text, dictionary: dictionary, level: level)
         case .custom: customSegments(text: text, dictionary: dictionary, template: nil)
@@ -587,7 +613,7 @@ public actor LlamaTidier: TextTidying {
     private let worker = DispatchQueue(label: "murmur.llama", qos: .userInitiated)
     private let runtime: LlamaRuntime
 
-    public init(model: CleanupModel = .murmurClean, modelURL: URL? = nil) {
+    public init(model: CleanupModel = .murmurCleanV2, modelURL: URL? = nil) {
         self.cleanupModel = model
         let resolvedURL = modelURL ?? model.url
         self.modelURL = resolvedURL

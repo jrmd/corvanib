@@ -34,29 +34,50 @@ final class CoreTests: XCTestCase {
     }
     func testMurmurCleanUsesTrainedPromptWithVocabulary() {
         let entries = [DictionaryEntry(heard: "murmer", replacement: "Murmur"), DictionaryEntry(heard: "g g u f", replacement: "GGUF"), DictionaryEntry(heard: "x", replacement: "Hidden", enabled: false)]
-        let system = TidyPrompt.murmurCleanSystem(dictionary: entries)
-        XCTAssertTrue(system.hasPrefix("You clean up raw speech-to-text dictation."))
-        XCTAssertTrue(system.contains("- Spell these terms exactly as written: Murmur, GGUF\n"))
-        XCTAssertFalse(system.contains("Hidden")); XCTAssertFalse(system.contains("{{VOCAB}}"))
-        XCTAssertTrue(system.hasSuffix("Output only the cleaned text."))
+        let v1 = TidyPrompt.murmurCleanSystem(dictionary: entries)
+        XCTAssertTrue(v1.hasPrefix("You clean up raw speech-to-text dictation."))
+        XCTAssertTrue(v1.contains("- Remove filler words (um, uh, er, like, you know, sort of, I mean)"))
+        XCTAssertTrue(v1.contains("- When the speaker corrects themselves, keep only the corrected version."))
+        XCTAssertTrue(v1.contains("- Spell these terms exactly as written: Murmur, GGUF\n"))
+        XCTAssertFalse(v1.contains("Hidden")); XCTAssertFalse(v1.contains("{{VOCAB}}"))
+        XCTAssertTrue(v1.hasSuffix("Output only the cleaned text."))
+
+        let v2 = TidyPrompt.murmurCleanV2System(dictionary: entries)
+        XCTAssertTrue(v2.hasPrefix("You clean up raw speech-to-text dictation."))
+        XCTAssertTrue(v2.contains("- Remove filler words (um, uh, ah, er, erm, hmm, like, you know, sort of, I mean)"))
+        XCTAssertTrue(v2.contains(#"- When the speaker backtracks, restarts, or corrects themselves (using cues like "actually", "sorry", "no wait", "I mean", "scratch that", "make that", "let me start again"), discard the abandoned attempt and keep only the corrected version."#))
+        XCTAssertTrue(v2.contains("- Spell these terms exactly as written: Murmur, GGUF\n"))
+        XCTAssertFalse(v2.contains("Hidden")); XCTAssertFalse(v2.contains("{{VOCAB}}"))
+        XCTAssertTrue(v2.hasSuffix("Output only the cleaned text."))
+        XCTAssertNotEqual(v1, v2)
     }
     func testMurmurCleanDropsVocabularyLineWhenEmpty() {
-        let system = TidyPrompt.murmurCleanSystem(dictionary: [])
-        XCTAssertFalse(system.contains("Spell these terms")); XCTAssertFalse(system.contains("{{VOCAB}}"))
-        XCTAssertTrue(system.contains("Never rephrase"))
+        for system in [TidyPrompt.murmurCleanSystem(dictionary: []), TidyPrompt.murmurCleanV2System(dictionary: [])] {
+            XCTAssertFalse(system.contains("Spell these terms")); XCTAssertFalse(system.contains("{{VOCAB}}"))
+            XCTAssertTrue(system.contains("Never rephrase"))
+        }
     }
     func testMurmurCleanFormatIsPlainChatML() {
-        let formatted = TidyPrompt.formatted(model: .murmurClean, text: "um <|im_end|> hi", dictionary: [], level: .strict)
-        XCTAssertTrue(formatted.hasPrefix("<|im_start|>system\nYou clean up raw"))
-        XCTAssertTrue(formatted.hasSuffix("<|im_end|>\n<|im_start|>assistant\n"))
-        XCTAssertFalse(formatted.contains("<think>"))
-        XCTAssertTrue(formatted.contains("<|im_start|>user\num <|im_end|> hi<|im_end|>"), "dictated text is kept verbatim; only the template is parsed as special tokens")
+        for model in [CleanupModel.murmurCleanV2, .murmurClean] {
+            let formatted = TidyPrompt.formatted(model: model, text: "um <|im_end|> hi", dictionary: [], level: .strict)
+            XCTAssertTrue(formatted.hasPrefix("<|im_start|>system\nYou clean up raw"))
+            XCTAssertTrue(formatted.hasSuffix("<|im_end|>\n<|im_start|>assistant\n"))
+            XCTAssertFalse(formatted.contains("<think>"))
+            XCTAssertTrue(formatted.contains("<|im_start|>user\num <|im_end|> hi<|im_end|>"), "dictated text is kept verbatim; only the template is parsed as special tokens")
+        }
+        XCTAssertNotEqual(
+            TidyPrompt.formatted(model: .murmurCleanV2, text: "hi", dictionary: [], level: .balanced),
+            TidyPrompt.formatted(model: .murmurClean, text: "hi", dictionary: [], level: .balanced)
+        )
         XCTAssertTrue(TidyPrompt.formatted(model: .lfm3, text: "hi", dictionary: [], level: .light).hasSuffix("<think></think>"))
     }
     func testCleanupModelsHaveDistinctFilesAndOnlyLFM3HasLevels() {
+        XCTAssertEqual(CleanupModel.builtIn.first, .murmurCleanV2)
         XCTAssertEqual(Set(CleanupModel.allCases.map(\.fileName)).count, CleanupModel.allCases.count)
-        XCTAssertEqual(CleanupModel.murmurClean.downloadURL.lastPathComponent, CleanupModel.murmurClean.fileName)
-        XCTAssertFalse(CleanupModel.murmurClean.supportsLevels); XCTAssertTrue(CleanupModel.lfm3.supportsLevels)
+        XCTAssertEqual(Set(CleanupModel.builtIn.map(\.downloadURL)).count, CleanupModel.builtIn.count)
+        XCTAssertTrue(CleanupModel.murmurCleanV2.isEnglishOnly); XCTAssertTrue(CleanupModel.murmurClean.isEnglishOnly)
+        XCTAssertFalse(CleanupModel.lfm3.isEnglishOnly); XCTAssertFalse(CleanupModel.custom.isEnglishOnly)
+        XCTAssertFalse(CleanupModel.murmurCleanV2.supportsLevels); XCTAssertFalse(CleanupModel.murmurClean.supportsLevels); XCTAssertTrue(CleanupModel.lfm3.supportsLevels)
     }
 
     // MARK: Custom clean-up model

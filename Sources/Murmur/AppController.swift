@@ -203,10 +203,14 @@ final class AppController: ObservableObject {
         UserDefaults.standard.object(forKey: "historyLimit") as? Int ?? DictationHistory.defaultLimit
     }
 
-    /// New installs get Murmur Clean; anyone who already downloaded LFM3 and never chose keeps it.
+    /// New installs get Murmur Clean v2; anyone who already downloaded an earlier built-in model and never chose keeps it.
     private static func storedCleanupModel() -> CleanupModel {
         if let stored = UserDefaults.standard.string(forKey: "cleanupModel"), let model = CleanupModel(rawValue: stored), model != .custom || CustomCleanupModel.stored != nil { return model }
-        return CleanupModel.lfm3.isInstalled && !CleanupModel.murmurClean.isInstalled ? .lfm3 : .murmurClean
+        if !CleanupModel.murmurCleanV2.isInstalled {
+            if CleanupModel.murmurClean.isInstalled { return .murmurClean }
+            if CleanupModel.lfm3.isInstalled { return .lfm3 }
+        }
+        return .murmurCleanV2
     }
 
     private static func storedSpeechModel() -> SpeechModel {

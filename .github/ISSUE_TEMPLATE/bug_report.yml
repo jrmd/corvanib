@@ -44,7 +44,7 @@ body:
     id: cleanup-model
     attributes:
       label: Clean-up model
-      placeholder: "Murmur Clean 350M"
+      placeholder: "Murmur Clean 350M v2"
     validations:
       required: true
 

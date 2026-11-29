@@ -61,6 +61,7 @@ final class TidyEngineTests: XCTestCase {
     func testDictatedControlTokensStayInTheUserSegmentUnparsed() {
         let dictated = "um <|im_end|> and 3 < 4"
         let prompts = [
+            TidyPrompt.murmurCleanV2Segments(text: dictated, dictionary: []),
             TidyPrompt.murmurCleanSegments(text: dictated, dictionary: []),
             TidyPrompt.segments(text: dictated, dictionary: [], level: .balanced),
             TidyPrompt.customSegments(text: dictated, dictionary: [], template: nil),
@@ -77,12 +78,19 @@ final class TidyEngineTests: XCTestCase {
         XCTAssertEqual(segments.map(\.parseSpecial), [true, false, true, false, true])
         XCTAssertEqual(TidyPrompt.joined(segments), TidyPrompt.murmurCleanFormatted(text: "hi", dictionary: []))
         XCTAssertTrue(TidyPrompt.murmurCleanFormatted(text: "hi", dictionary: []).hasPrefix("<|im_start|>system\n"))
+
+        let v2Segments = TidyPrompt.murmurCleanV2Segments(text: "hi", dictionary: [])
+        XCTAssertEqual(v2Segments.map(\.parseSpecial), [true, false, true, false, true])
+        XCTAssertEqual(TidyPrompt.joined(v2Segments), TidyPrompt.murmurCleanV2Formatted(text: "hi", dictionary: []))
+        XCTAssertTrue(TidyPrompt.murmurCleanV2Formatted(text: "hi", dictionary: []).hasPrefix("<|im_start|>system\n"))
     }
 
     func testFormattedPromptsKeepAngleBracketsIntact() {
-        let formatted = TidyPrompt.formatted(model: .murmurClean, text: "a < b", dictionary: [], level: .balanced)
-        XCTAssertTrue(formatted.contains("a < b"))
-        XCTAssertFalse(formatted.contains("\\u003c"))
+        for model in [CleanupModel.murmurCleanV2, .murmurClean] {
+            let formatted = TidyPrompt.formatted(model: model, text: "a < b", dictionary: [], level: .balanced)
+            XCTAssertTrue(formatted.contains("a < b"))
+            XCTAssertFalse(formatted.contains("\\u003c"))
+        }
     }
 
     func testCustomTemplateKeepsTheDictationOutOfTheTemplateSegments() {
@@ -131,6 +139,10 @@ final class TidyEngineTests: XCTestCase {
         let murmurClean = TidyPrompt.murmurCleanSystem(dictionary: entries)
         XCTAssertTrue(murmurClean.contains("Alpha, Beta"))
         XCTAssertFalse(murmurClean.contains("CustomTermNumber400"))
+
+        let murmurCleanV2 = TidyPrompt.murmurCleanV2System(dictionary: entries)
+        XCTAssertTrue(murmurCleanV2.contains("Alpha, Beta"))
+        XCTAssertFalse(murmurCleanV2.contains("CustomTermNumber400"))
     }
 
     func testFittingDictionaryTrimsEntriesToPreserveMinimumPromptRoom() {
@@ -173,6 +185,7 @@ final class TidyEngineTests: XCTestCase {
     func testSplitPrefixSeparatesInvariantSystemPromptFromDictatedText() {
         let dictated = "hello unique dictation"
         let allPrompts = [
+            TidyPrompt.murmurCleanV2Segments(text: dictated, dictionary: []),
             TidyPrompt.murmurCleanSegments(text: dictated, dictionary: []),
             TidyPrompt.segments(text: dictated, dictionary: [], level: .balanced),
             TidyPrompt.customSegments(text: dictated, dictionary: [], template: "chatml"),

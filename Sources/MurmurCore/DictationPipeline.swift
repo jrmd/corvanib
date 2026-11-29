@@ -350,7 +350,7 @@ public actor DictationPipeline {
     private let swappableTidier: Bool
     /// Optional speech-loader override used by unit tests to exercise `prepare()` without downloading FluidAudio models.
     private let loadSpeechOverride: (@Sendable (SpeechModel) async throws -> Void)?
-    private var cleanupModel = CleanupModel.murmurClean
+    private var cleanupModel = CleanupModel.murmurCleanV2
     private let dictionary: DictionaryStore?
     private var cleanupEnabled = true
     private var cleanupLevel = CleanupLevel.balanced
@@ -361,7 +361,7 @@ public actor DictationPipeline {
     /// Bumped by every start(), stop() and cancel(), so a start() still waiting for the microphone can tell it was overtaken.
     private var startToken = 0
     private static let emptyResult = DictationResult(raw: "", final: "")
-    public init(cleanupModel: CleanupModel = .murmurClean, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced) {
+    public init(cleanupModel: CleanupModel = .murmurCleanV2, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced) {
         self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
         tidier = LlamaTidier(model: cleanupModel); swappableTidier = true; dictionary = nil; loadSpeechOverride = nil
     }
@@ -369,7 +369,7 @@ public actor DictationPipeline {
         self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
         swappableTidier = false; dictionary = nil; loadSpeechOverride = nil
     }
-    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .murmurClean, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil) {
+    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .murmurCleanV2, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil) {
         self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID
         tidier = LlamaTidier(model: cleanupModel); swappableTidier = true; loadSpeechOverride = nil
     }

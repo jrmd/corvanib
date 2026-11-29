@@ -362,7 +362,7 @@ private struct ModelsSettings: View {
                     let active = model == controller.cleanupModel
                     let preparing = controller.isPreparing && controller.prepareTarget == .cleanup(model)
                     ModelLine(
-                        symbol: "sparkles", tint: model == .murmurClean ? .murmurCoral : Color(red: 0.45, green: 0.4, blue: 1),
+                        symbol: "sparkles", tint: cleanupTint(for: model),
                         title: model.displayName,
                         detail: [model.detail, sizeText(installed: model.isInstalled, bytes: model.installedBytes, approximate: model.approximateBytes), active && model.isInstalled ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
                         state: state(installed: model.isInstalled, active: active),
@@ -374,7 +374,7 @@ private struct ModelsSettings: View {
                         remove: { confirm = .cleanup(model) })
                 }
                 customRow
-                if controller.cleanupModel == .murmurClean, isNonEnglishLocale {
+                if controller.cleanupModel.isEnglishOnly, isNonEnglishLocale {
                     Label("Murmur Clean is English-only. For other languages, try LFM3 or a multilingual custom model.", systemImage: "globe")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -466,6 +466,15 @@ private struct ModelsSettings: View {
 
     /// The badge on the row of the model dictation currently uses.
     private var inUse: String { String(localized: "In use", comment: "Badge on the model row that dictation is currently using.") }
+
+    private func cleanupTint(for model: CleanupModel) -> Color {
+        switch model {
+        case .murmurCleanV2: .murmurCoral
+        case .murmurClean: .gray
+        case .lfm3: Color(red: 0.45, green: 0.4, blue: 1)
+        case .custom: .orange
+        }
+    }
 
     private func state(installed: Bool, active: Bool) -> ModelLine.State { installed ? (active ? .ready : .installed) : .missing }
 
@@ -811,7 +820,7 @@ private struct AboutSettings: View {
                 LabeledContent { LinkButton(title: "Licence", url: "https://huggingface.co/moondream/parakeet-ultra") } label: {
                     SettingLabel(title: "Parakeet Ultra", subtitle: "Post-trained v3 by moondream · CC BY 4.0")
                 }
-                LabeledContent { LinkButton(title: "Licence", url: CleanupModel.murmurClean.licenceURL.absoluteString) } label: {
+                LabeledContent { LinkButton(title: "Licence", url: CleanupModel.murmurCleanV2.licenceURL.absoluteString) } label: {
                     SettingLabel(title: "Murmur Clean 350M", subtitle: "Clean-up model by Bonus Objective, based on LFM2.5")
                 }
                 LabeledContent { LinkButton(title: "Licence", url: CleanupModel.lfm3.licenceURL.absoluteString) } label: {
@@ -849,7 +858,7 @@ private struct AcknowledgementsView: View {
         ("Parakeet TDT 0.6B", "NVIDIA speech recognition models · CC BY 4.0", "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"),
         ("llama.cpp", "On-device inference for the clean-up model · MIT", "https://github.com/ggml-org/llama.cpp"),
         ("Sparkle", "Software updates · MIT", "https://github.com/sparkle-project/Sparkle"),
-        ("Murmur Clean 350M", "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM2.5-350M · LFM Open License v1.0", "https://huggingface.co/bonusobjective/murmur-clean-350m"),
+        ("Murmur Clean 350M", "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM2.5-350M · LFM Open License v1.0", "https://huggingface.co/bonusobjective/murmur-clean-350m-v2"),
         ("LFM3", "Liquid AI clean-up model · LFM Open License v1.0", "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF"),
     ]
     var body: some View {

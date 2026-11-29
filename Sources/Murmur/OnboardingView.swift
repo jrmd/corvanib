@@ -457,7 +457,7 @@ struct OnboardingView: View {
                     ModelRow(symbol: "sparkles", name: "Clean-up model", detail: "\(cleanup.summary) · \(cleanupSize)", size: cleanupSize,
                              state: modelsPhase == .ready ? .ready : cleanupActive ? .downloading(fraction, started: cleanupStart) : modelsPhase == .downloading ? .queued : .idle,
                              choices: AnyView(ChoiceControl(options: CleanupModel.builtIn, selection: Binding(get: { controller.cleanupModel }, set: { model in Task { await controller.chooseCleanupModel(model) } }),
-                                                            label: \.displayName, enabled: !locked)))
+                                                            label: \.shortName, enabled: !locked)))
                 }
             }
             if modelsPhase == .failed, let message = controller.errorMessage {
@@ -470,7 +470,7 @@ struct OnboardingView: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .background(Color.murmurAmber.opacity(0.13), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.murmurAmber.opacity(0.25), lineWidth: 1))
-            } else if cleanup == .murmurClean && isNonEnglishLocale {
+            } else if cleanup.isEnglishOnly && isNonEnglishLocale {
                 HStack(spacing: 10) {
                     Image(systemName: "globe").font(.system(size: 14)).foregroundStyle(OB.amberText).accessibilityHidden(true)
                     Text("Murmur Clean is English-only. For other languages, try LFM3 or a multilingual custom model.")
