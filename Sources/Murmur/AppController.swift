@@ -616,9 +616,9 @@ final class AppController: ObservableObject {
         OverlayPresenter.shared.dismiss()
     }
 
-    func pasteLastDictation() {
+    func pasteLastDictation(fromMenu: Bool = false) {
         guard let text = lastInserted, !text.isEmpty else { return }
-        deliver(text, seconds: nil)
+        if fromMenu { pasteFromMenu(text) } else { deliver(text, seconds: nil) }
     }
 
     /// Puts an earlier dictation on the clipboard without pasting it or moving it in the history.
@@ -628,13 +628,15 @@ final class AppController: ObservableObject {
     func copyRaw(_ entry: DictationHistoryEntry) { TextInserter.copyOnly(entry.raw ?? entry.text) }
 
     /// Pastes an earlier dictation into the app that was frontmost before the menu opened, without adding a second history entry.
-    func paste(_ entry: DictationHistoryEntry) {
-        // The menu bar window holds key focus; close it and hand activation back so ⌘V reaches the app the user was typing in.
+    func paste(_ entry: DictationHistoryEntry) { pasteFromMenu(entry.text) }
+
+    /// Closes the menu bar window and hands activation back so ⌘V reaches the app the user was typing in.
+    private func pasteFromMenu(_ text: String) {
         (NSApp.keyWindow.map { $0.parent ?? $0 })?.close()
         NSApp.deactivate()
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))
-            deliver(entry.text, seconds: nil)
+            deliver(text, seconds: nil)
         }
     }
 

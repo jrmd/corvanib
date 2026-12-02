@@ -47,12 +47,20 @@ final class IslandModel: ObservableObject {
         switch phase {
         case .hidden: return CGSize(width: notch, height: h)
         case .listening: return CGSize(width: notch + 2 * 124, height: h)
-        case .working: return CGSize(width: notch + 2 * 92, height: h)
+        case .working(let label): return CGSize(width: min(notch + 2 * Self.workingWingWidth(for: label), Self.panelWidth), height: h)
         case .pasted: return CGSize(width: min(notch + 2 * 140, Self.panelWidth), height: h + 38)
         case .error: return CGSize(width: min(notch + 2 * 140, Self.panelWidth), height: h + 46)
         }
     }
-    static let panelWidth: CGFloat = 540
+    static let panelWidth: CGFloat = 640
+
+    private static let workingFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+
+    /// Right-wing width that fits the sparkles icon, label and padding on one line across localizations.
+    static func workingWingWidth(for label: String) -> CGFloat {
+        let textWidth = ceil((label as NSString).size(withAttributes: [.font: workingFont]).width)
+        return max(92, textWidth + 44)
+    }
 }
 
 // MARK: - Presenter
@@ -116,6 +124,7 @@ final class OverlayPresenter {
         switch name {
         case "listening", "warning": show(.listening)
         case "working": show(.working("Tidying…"))
+        case "transcribing": show(.working("Transcribing…"))
         case "pasted": show(.pasted(preview: "Pick up oat milk and book the van MOT for Friday.", app: "Notes", seconds: 0.4, verb: "Pasted"))
         case "error": show(.error(title: "No mic", message: "No microphone found. Pick an input.", action: .openMicrophoneSettings))
         default: break
@@ -480,11 +489,11 @@ private struct ShimmerText: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         if reduceMotion {
-            Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+            Text(text).font(.system(size: 13, weight: .medium)).lineLimit(1).foregroundStyle(.white)
         } else {
             TimelineView(.animation) { context in
                 let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
-                Text(text).font(.system(size: 13, weight: .medium))
+                Text(text).font(.system(size: 13, weight: .medium)).lineLimit(1)
                     .foregroundStyle(LinearGradient(
                         colors: [.white.opacity(0.45), .white, .white.opacity(0.45)],
                         startPoint: UnitPoint(x: phase * 2 - 1, y: 0.5), endPoint: UnitPoint(x: phase * 2, y: 0.5)))

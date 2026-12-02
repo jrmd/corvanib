@@ -27,7 +27,7 @@ struct MenuContent: View {
             MenuToggleRow(symbol: "sparkles", title: "Clean-up", isOn: $controller.cleanupEnabled)
                 .disabled(!controller.modelsReady).opacity(controller.modelsReady ? 1 : 0.45)
             MenuRow(symbol: "doc.on.clipboard", title: "Paste Last Dictation", subtitle: controller.lastInserted.map { "“\($0.replacingOccurrences(of: "\n", with: " "))”" },
-                    shortcut: pasteLastShortcut, enabled: controller.lastInserted != nil) { controller.pasteLastDictation() }
+                    shortcut: pasteLastShortcut, enabled: controller.lastInserted != nil) { controller.pasteLastDictation(fromMenu: true) }
             if controller.historyLimit > 0 {
                 HistorySubmenu(controller: controller)
             }
