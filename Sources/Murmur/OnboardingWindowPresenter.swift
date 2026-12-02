@@ -12,7 +12,7 @@ final class OnboardingWindowPresenter: NSObject, NSWindowDelegate {
         NSApp.setActivationPolicy(.regular)
         if window == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
+                contentRect: NSRect(x: 0, y: 0, width: 760, height: 600),
                 styleMask: [.titled, .closable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
@@ -32,7 +32,7 @@ final class OnboardingWindowPresenter: NSObject, NSWindowDelegate {
 
             let hosting = NSHostingView(rootView: OnboardingView(controller: controller) { self.controller?.showOnboarding = false })
             hosting.sizingOptions = []
-            hosting.frame = NSRect(x: 0, y: 0, width: 760, height: 560)
+            hosting.frame = NSRect(x: 0, y: 0, width: 760, height: 600)
             hosting.autoresizingMask = [.width, .height]
 
             // Real Liquid Glass behind the content; the warm tint keeps it from reading as cold grey.
@@ -45,7 +45,7 @@ final class OnboardingWindowPresenter: NSObject, NSWindowDelegate {
             }
             glass.contentView = hosting
             window.contentView = glass
-            window.setContentSize(NSSize(width: 760, height: 560))
+            window.setContentSize(NSSize(width: 760, height: 600))
             window.center()
             window.delegate = self
             self.window = window

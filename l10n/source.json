@@ -275,6 +275,10 @@
       "comment": "Acknowledgements description for Murmur Clean 350M."
     },
     {
+      "key": "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM3-1.7B · LFM Open License v1.0",
+      "comment": "Acknowledgements description for Murmur Clean 1.7B."
+    },
+    {
       "key": "Built with",
       "comment": "Section header in About listing the third-party components."
     },
@@ -323,8 +327,8 @@
       "comment": "Subtitle of the Murmur Clean model row in About."
     },
     {
-      "key": "Clean-up model by Liquid AI",
-      "comment": "Subtitle of the LFM3 model row in About."
+      "key": "Clean-up model by Bonus Objective, based on LFM3",
+      "comment": "Subtitle of the Murmur Clean 1.7B model row in About."
     },
     {
       "key": "Clean-up skipped",
@@ -683,10 +687,6 @@
       "comment": "Link button that opens a model's licence page."
     },
     {
-      "key": "Liquid AI clean-up model · LFM Open License v1.0",
-      "comment": "Acknowledgements description for LFM3."
-    },
-    {
       "key": "Listening",
       "comment": "Dictation state: the microphone is recording."
     },
@@ -787,8 +787,8 @@
       "comment": "Name of an extra mouse button shown on a shortcut keycap; the number is the button's position, 4 for the first side button."
     },
     {
-      "key": "Murmur Clean is English-only. For other languages, try LFM3 or a multilingual custom model.",
-      "comment": "Hint shown to non-English users when the English-only Murmur Clean model is selected."
+      "key": "Murmur Clean is English-only. For other languages, try a multilingual custom model.",
+      "comment": "Hint shown when an English-only Murmur Clean model is selected on a non-English Mac."
     },
     {
       "key": "Murmur app icon",
@@ -1071,6 +1071,14 @@
       "comment": "Tagline in About."
     },
     {
+      "key": "Q4 is quantised for memory-constrained Macs (~1.1 GB) and runs slightly faster, with a small drop in accuracy.",
+      "comment": "Explanation of the Q4 version of Murmur Clean 1.7B."
+    },
+    {
+      "key": "Q8 is higher precision and more accurate (~1.85 GB). Choose Q4 for memory-constrained Macs.",
+      "comment": "Explanation of the Q8 version of Murmur Clean 1.7B."
+    },
+    {
       "key": "Queued. Starts after Parakeet.",
       "comment": "Model row note: this download waits for the speech model."
     },
@@ -1331,10 +1339,6 @@
       "comment": "Model row note: the model file is on disk."
     },
     {
-      "key": "Strictness",
-      "comment": "Label of the clean-up strictness picker."
-    },
-    {
       "key": "System Default",
       "comment": ""
     },
@@ -1417,6 +1421,10 @@
     {
       "key": "Use",
       "comment": "Button on a model row that switches dictation to that model."
+    },
+    {
+      "key": "Version",
+      "comment": "Label for choosing between the Q8 and Q4 versions of Murmur Clean 1.7B."
     },
     {
       "key": "Version %@ (%@)",

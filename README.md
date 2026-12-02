@@ -9,7 +9,7 @@ Speech recognition and clean-up both run on your Mac. There is no account and no
 ## How it works
 
 1. **Speech to text.** [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) models run through [FluidAudio](https://github.com/FluidInference/FluidAudio) on the Apple Neural Engine.
-2. **Clean-up.** A small language model ([Murmur Clean 350M v2](https://huggingface.co/bonusobjective/murmur-clean-350m-v2), Murmur Clean v1, Liquid AI's LFM3, or any GGUF you pick from Hugging Face) runs through [llama.cpp](https://github.com/ggml-org/llama.cpp). It removes filler words, fixes repeats and adds punctuation, without rewriting what you meant.
+2. **Clean-up.** A small language model ([Murmur Clean 350M v2](https://huggingface.co/bonusobjective/murmur-clean-350m-v2), [Murmur Clean 1.7B](https://huggingface.co/bonusobjective/murmur-clean-1.7b) in Q8 or Q4, Murmur Clean 350M v1, or any GGUF you pick from Hugging Face) runs through [llama.cpp](https://github.com/ggml-org/llama.cpp). It removes filler words, fixes repeats and adds punctuation, without rewriting what you meant.
 3. **Insert.** The text is pasted into the focused app. A personal dictionary corrects names and jargon.
 
 Models are downloaded from Hugging Face on first use and stored locally. Nothing you say is sent anywhere.
@@ -61,7 +61,7 @@ swift test
 
 ```sh
 MURMUR_LIVE=1 swift test --filter TidyLiveTests
-MURMUR_LIVE=1 MURMUR_LIVE_MODEL=lfm3 swift test --filter TidyLiveTests
+MURMUR_LIVE=1 MURMUR_LIVE_MODEL=murmurClean1_7B swift test --filter TidyLiveTests
 ```
 
 ## Project layout

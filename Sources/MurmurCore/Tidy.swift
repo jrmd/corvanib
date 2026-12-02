@@ -189,6 +189,18 @@ public enum TidyPrompt {
         murmurCleanSegments(text: text, dictionary: dictionary, template: murmurCleanV2Template)
     }
 
+    /// Plain ChatML with explicit `<|startoftext|>` BOS token for Murmur Clean 1.7B, whose LFM3-based GGUF sets
+    /// `add_bos_token = false` and relies on the prompt template to supply it. Uses the exact same system prompt as v2.
+    static func murmurClean1_7BSegments(text: String, dictionary: [DictionaryEntry]) -> [Segment] {
+        [
+            Segment(text: "<|startoftext|><|im_start|>system\n", parseSpecial: true),
+            Segment(text: substitutingVocabulary(in: murmurCleanV2Template, dictionary: dictionary), parseSpecial: false),
+            Segment(text: "<|im_end|>\n<|im_start|>user\n", parseSpecial: true),
+            Segment(text: text, parseSpecial: false),
+            Segment(text: "<|im_end|>\n<|im_start|>assistant\n", parseSpecial: true),
+        ]
+    }
+
     static func murmurCleanFormatted(text: String, dictionary: [DictionaryEntry]) -> String {
         joined(murmurCleanSegments(text: text, dictionary: dictionary))
     }
@@ -197,11 +209,15 @@ public enum TidyPrompt {
         joined(murmurCleanV2Segments(text: text, dictionary: dictionary))
     }
 
+    static func murmurClean1_7BFormatted(text: String, dictionary: [DictionaryEntry]) -> String {
+        joined(murmurClean1_7BSegments(text: text, dictionary: dictionary))
+    }
+
     static func segments(model: CleanupModel, text: String, dictionary: [DictionaryEntry], level: CleanupLevel) -> [Segment] {
         switch model {
         case .murmurCleanV2: murmurCleanV2Segments(text: text, dictionary: dictionary)
+        case .murmurClean1_7B, .murmurClean1_7BQ4: murmurClean1_7BSegments(text: text, dictionary: dictionary)
         case .murmurClean: murmurCleanSegments(text: text, dictionary: dictionary)
-        case .lfm3: segments(text: text, dictionary: dictionary, level: level)
         case .custom: customSegments(text: text, dictionary: dictionary, template: nil)
         }
     }
@@ -580,8 +596,6 @@ private final class LlamaRuntime: @unchecked Sendable {
             if n < 0 { piece = [CChar](repeating: 0, count: Int(-n)); n = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false) }
             guard n >= 0 else { discardContext(); throw CoreError.message("\(shortName) token decoding failed.") }
             bytes.append(contentsOf: piece.prefix(Int(n)).map { UInt8(bitPattern: $0) })
-            // LFM3 sometimes closes a (disabled) think block and repeats its answer; the text before the tag is the answer.
-            if cleanupModel != .custom, bytes.suffix(8).elementsEqual("</think>".utf8) { bytes.removeLast(8); ended = true; break }
             // A model that starts repeating a phrase consecutively is looping; fail cleanly so the raw transcript survives.
             if TidyPrompt.isRepeating(bytes) {
                 throw CoreError.message("\(shortName) started repeating itself.")
@@ -594,9 +608,7 @@ private final class LlamaRuntime: @unchecked Sendable {
         }
         var output = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         if cleanupModel == .custom { output = TidyPrompt.strippingThinking(output) }
-        if cleanupModel == .lfm3 { output = TidyPrompt.trimmingCommentary(output) }
-        // A run that hit the token limit still holds a usable cleanup when it stopped on a finished sentence.
-        if !ended, !(cleanupModel == .lfm3 && TidyPrompt.isCompleteCleanup(output)) {
+        if !ended {
             throw CoreError.message("\(shortName) output exceeded its token limit.")
         }
         guard !output.isEmpty else { throw CoreError.message("\(shortName) returned empty output.") }

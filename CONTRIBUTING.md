@@ -20,7 +20,7 @@ swift test
 
 ```sh
 MURMUR_LIVE=1 swift test --filter TidyLiveTests
-MURMUR_LIVE=1 MURMUR_LIVE_MODEL=lfm3 swift test --filter TidyLiveTests
+MURMUR_LIVE=1 MURMUR_LIVE_MODEL=murmurClean1_7B swift test --filter TidyLiveTests
 ```
 
 Run `swift test` before opening a pull request. CI runs the same command plus a Debug build of the app.

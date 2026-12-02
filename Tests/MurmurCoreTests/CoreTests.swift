@@ -65,19 +65,45 @@ final class CoreTests: XCTestCase {
             XCTAssertFalse(formatted.contains("<think>"))
             XCTAssertTrue(formatted.contains("<|im_start|>user\num <|im_end|> hi<|im_end|>"), "dictated text is kept verbatim; only the template is parsed as special tokens")
         }
+        for model in [CleanupModel.murmurClean1_7B, .murmurClean1_7BQ4] {
+            let formatted = TidyPrompt.formatted(model: model, text: "um <|im_end|> hi", dictionary: [], level: .strict)
+            XCTAssertTrue(formatted.hasPrefix("<|startoftext|><|im_start|>system\nYou clean up raw"), "LFM3-based GGUFs set add_bos_token=false and need explicit BOS")
+            XCTAssertTrue(formatted.hasSuffix("<|im_end|>\n<|im_start|>assistant\n"))
+            XCTAssertFalse(formatted.contains("<think>"))
+            XCTAssertTrue(formatted.contains("<|im_start|>user\num <|im_end|> hi<|im_end|>"))
+        }
+        XCTAssertEqual(
+            TidyPrompt.formatted(model: .murmurClean1_7B, text: "hi", dictionary: [], level: .balanced),
+            "<|startoftext|>" + TidyPrompt.formatted(model: .murmurCleanV2, text: "hi", dictionary: [], level: .balanced)
+        )
+        XCTAssertEqual(
+            TidyPrompt.formatted(model: .murmurClean1_7B, text: "hi", dictionary: [], level: .balanced),
+            TidyPrompt.formatted(model: .murmurClean1_7BQ4, text: "hi", dictionary: [], level: .balanced)
+        )
         XCTAssertNotEqual(
             TidyPrompt.formatted(model: .murmurCleanV2, text: "hi", dictionary: [], level: .balanced),
             TidyPrompt.formatted(model: .murmurClean, text: "hi", dictionary: [], level: .balanced)
         )
-        XCTAssertTrue(TidyPrompt.formatted(model: .lfm3, text: "hi", dictionary: [], level: .light).hasSuffix("<think></think>"))
     }
-    func testCleanupModelsHaveDistinctFilesAndOnlyLFM3HasLevels() {
+    func testCleanupModelsHaveDistinctFilesAndProperties() {
         XCTAssertEqual(CleanupModel.builtIn.first, .murmurCleanV2)
         XCTAssertEqual(Set(CleanupModel.allCases.map(\.fileName)).count, CleanupModel.allCases.count)
         XCTAssertEqual(Set(CleanupModel.builtIn.map(\.downloadURL)).count, CleanupModel.builtIn.count)
-        XCTAssertTrue(CleanupModel.murmurCleanV2.isEnglishOnly); XCTAssertTrue(CleanupModel.murmurClean.isEnglishOnly)
-        XCTAssertFalse(CleanupModel.lfm3.isEnglishOnly); XCTAssertFalse(CleanupModel.custom.isEnglishOnly)
-        XCTAssertFalse(CleanupModel.murmurCleanV2.supportsLevels); XCTAssertFalse(CleanupModel.murmurClean.supportsLevels); XCTAssertTrue(CleanupModel.lfm3.supportsLevels)
+        for model in CleanupModel.builtIn {
+            XCTAssertTrue(model.isEnglishOnly)
+            XCTAssertFalse(model.supportsLevels)
+        }
+        XCTAssertFalse(CleanupModel.custom.isEnglishOnly)
+        XCTAssertFalse(CleanupModel.custom.supportsLevels)
+        XCTAssertTrue(CleanupModel.murmurClean1_7B.is1_7B)
+        XCTAssertTrue(CleanupModel.murmurClean1_7BQ4.is1_7B)
+        XCTAssertFalse(CleanupModel.murmurCleanV2.is1_7B)
+        XCTAssertEqual(CleanupModel.murmurClean1_7B.quantization, .q8)
+        XCTAssertEqual(CleanupModel.murmurClean1_7BQ4.quantization, .q4)
+        XCTAssertNil(CleanupModel.murmurCleanV2.quantization)
+        XCTAssertEqual(CleanupQuantization.q8.model, .murmurClean1_7B)
+        XCTAssertEqual(CleanupQuantization.q4.model, .murmurClean1_7BQ4)
+        XCTAssertGreaterThan(CleanupModel.murmurClean1_7B.approximateBytes, CleanupModel.murmurClean1_7BQ4.approximateBytes)
     }
 
     // MARK: Custom clean-up model

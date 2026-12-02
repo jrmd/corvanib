@@ -207,8 +207,9 @@ final class AppController: ObservableObject {
     private static func storedCleanupModel() -> CleanupModel {
         if let stored = UserDefaults.standard.string(forKey: "cleanupModel"), let model = CleanupModel(rawValue: stored), model != .custom || CustomCleanupModel.stored != nil { return model }
         if !CleanupModel.murmurCleanV2.isInstalled {
+            if CleanupModel.murmurClean1_7B.isInstalled { return .murmurClean1_7B }
+            if CleanupModel.murmurClean1_7BQ4.isInstalled { return .murmurClean1_7BQ4 }
             if CleanupModel.murmurClean.isInstalled { return .murmurClean }
-            if CleanupModel.lfm3.isInstalled { return .lfm3 }
         }
         return .murmurCleanV2
     }

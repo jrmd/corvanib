@@ -21,7 +21,7 @@ Models are not part of this repository or of the app download. They are fetched 
 | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (NVIDIA) | Speech recognition (v2 also available) | CC BY 4.0 |
 | [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) (moondream) | Speech recognition, post-trained from v3 | CC BY 4.0 |
 | [Murmur Clean 350M v2](https://huggingface.co/bonusobjective/murmur-clean-350m-v2) (Bonus Objective) | Clean-up, fine-tuned from Liquid AI LFM2.5-350M (v1 also available) | LFM Open License v1.0 |
-| [LFM3 1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF) (Liquid AI) | Optional larger clean-up model | LFM Open License v1.0 |
+| [Murmur Clean 1.7B](https://huggingface.co/bonusobjective/murmur-clean-1.7b) (Bonus Objective) | Higher-accuracy clean-up (Q8 and Q4), fine-tuned from Liquid AI LFM3-1.7B-Base | LFM Open License v1.0 |
 
 Any custom clean-up model you choose in Settings is governed by the license of its Hugging Face repository.
 

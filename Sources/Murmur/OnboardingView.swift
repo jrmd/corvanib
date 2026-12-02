@@ -38,6 +38,8 @@ struct OnboardingView: View {
     @State private var downloadStart: Date?
     /// When the clean-up model's own download started, so its row can show the same ETA as the speech row.
     @State private var cleanupStart: Date?
+    /// Remembered Q8 vs Q4 choice for Murmur Clean 1.7B while browsing options in onboarding.
+    @State private var preferred17BQuant: CleanupQuantization
 
     init(controller: AppController, onFinish: @escaping () -> Void) {
         self.controller = controller
@@ -45,6 +47,7 @@ struct OnboardingView: View {
         let saved = UserDefaults.standard.object(forKey: "onboardingStep") as? Int
         let start = DebugPreview.step ?? (UserDefaults.standard.bool(forKey: "onboardingFinished") ? nil : saved) ?? Self.firstIncomplete(controller).rawValue
         _step = State(initialValue: SetupStep(rawValue: start) ?? .welcome)
+        _preferred17BQuant = State(initialValue: controller.cleanupModel.quantization ?? .q8)
     }
 
     private static func firstIncomplete(_ c: AppController) -> SetupStep {
@@ -114,7 +117,7 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             footer
         }
-        .frame(width: 760, height: 560)
+        .frame(width: 760, height: 600)
         .background {
             ZStack {
                 RadialGradient(colors: [Color.murmurCoralDeep.opacity(0.22), .clear], center: .topLeading, startRadius: 0, endRadius: 460)
@@ -435,6 +438,45 @@ struct OnboardingView: View {
 
     // MARK: 6 Models
 
+    private enum OnboardingCleanupChoice: String, CaseIterable, Identifiable {
+        case v2, large, v1
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .v2: "Clean 350M v2"
+            case .large: "Clean 1.7B"
+            case .v1: "Clean 350M v1"
+            }
+        }
+    }
+
+    private var cleanupChoiceBinding: Binding<OnboardingCleanupChoice> {
+        Binding(
+            get: {
+                if controller.cleanupModel.is1_7B { return .large }
+                return controller.cleanupModel == .murmurClean ? .v1 : .v2
+            },
+            set: { choice in
+                let target: CleanupModel = switch choice {
+                case .v2: .murmurCleanV2
+                case .large: preferred17BQuant.model
+                case .v1: .murmurClean
+                }
+                Task { await controller.chooseCleanupModel(target) }
+            }
+        )
+    }
+
+    private var quantizationBinding: Binding<CleanupQuantization> {
+        Binding(
+            get: { controller.cleanupModel.quantization ?? preferred17BQuant },
+            set: { quant in
+                preferred17BQuant = quant
+                Task { await controller.chooseCleanupModel(quant.model) }
+            }
+        )
+    }
+
     private var modelsStep: some View {
         let pill: PillKind = modelsPhase == .ready ? .ready : modelsPhase == .downloading ? .downloading : .notDownloaded
         let cleanup = controller.cleanupModel
@@ -445,19 +487,39 @@ struct OnboardingView: View {
         let speechSize = ByteCountFormatter.string(fromByteCount: speech.approximateBytes, countStyle: .file)
         let cleanupSize = ByteCountFormatter.string(fromByteCount: cleanup.approximateBytes, countStyle: .file)
         let locked = modelsPhase == .downloading
-        return content(spacing: 12, top: 40) {
+        let quant = cleanup.quantization ?? preferred17BQuant
+        return content(spacing: 10, top: 34) {
             StepHeader(symbol: "arrow.down.circle", eyebrow: "Step 6 of 7 · Local models", title: "Download models", pill: pill)
             Lead("Pick your models and download them once. Dictation then works offline.")
-            GlassEffectContainer(spacing: 12) {
-                VStack(spacing: 12) {
+            GlassEffectContainer(spacing: 10) {
+                VStack(spacing: 10) {
                     ModelRow(symbol: "waveform", name: "Speech model", detail: "\(speech.detail) · \(speechSize)", size: speechSize,
                              state: parakeetDone ? .ready : modelsPhase == .downloading ? .downloading(fraction, started: downloadStart) : .idle,
                              choices: AnyView(ChoiceControl(options: SpeechModel.allCases, selection: Binding(get: { controller.speechModel }, set: { model in Task { await controller.chooseSpeechModel(model) } }),
                                                             label: \.shortName, enabled: !locked)))
                     ModelRow(symbol: "sparkles", name: "Clean-up model", detail: "\(cleanup.summary) · \(cleanupSize)", size: cleanupSize,
                              state: modelsPhase == .ready ? .ready : cleanupActive ? .downloading(fraction, started: cleanupStart) : modelsPhase == .downloading ? .queued : .idle,
-                             choices: AnyView(ChoiceControl(options: CleanupModel.builtIn, selection: Binding(get: { controller.cleanupModel }, set: { model in Task { await controller.chooseCleanupModel(model) } }),
-                                                            label: \.shortName, enabled: !locked)))
+                             choices: AnyView(ChoiceControl(options: OnboardingCleanupChoice.allCases, selection: cleanupChoiceBinding,
+                                                            label: \.label, enabled: !locked)),
+                             extra: cleanup.is1_7B ? AnyView(
+                                HStack(alignment: .center, spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Version").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OB.text)
+                                        Group {
+                                            if quant == .q8 {
+                                                Text("Q8 is higher precision and more accurate (~1.85 GB). Choose Q4 for memory-constrained Macs.")
+                                            } else {
+                                                Text("Q4 is quantised for memory-constrained Macs (~1.1 GB) and runs slightly faster, with a small drop in accuracy.")
+                                            }
+                                        }
+                                        .font(.system(size: 12)).foregroundStyle(OB.secondary).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer(minLength: 8)
+                                    ChoiceControl(options: CleanupQuantization.allCases, selection: quantizationBinding, label: \.label, width: 112, enabled: !locked)
+                                }
+                                .padding(.leading, 50)
+                                .padding(.top, 2)
+                             ) : nil)
                 }
             }
             if modelsPhase == .failed, let message = controller.errorMessage {
@@ -473,7 +535,7 @@ struct OnboardingView: View {
             } else if cleanup.isEnglishOnly && isNonEnglishLocale {
                 HStack(spacing: 10) {
                     Image(systemName: "globe").font(.system(size: 14)).foregroundStyle(OB.amberText).accessibilityHidden(true)
-                    Text("Murmur Clean is English-only. For other languages, try LFM3 or a multilingual custom model.")
+                    Text("Murmur Clean is English-only. For other languages, try a multilingual custom model.")
                         .font(.system(size: 12.5)).foregroundStyle(OB.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
@@ -638,17 +700,20 @@ private struct ModelRow: View {
     let state: RowState
     /// The model picker for this row.
     let choices: AnyView
+    /// Optional sub-options shown below the description (e.g. Q8 vs Q4 for 1.7B).
+    var extra: AnyView? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 14) {
                     IconChip(symbol: symbol, size: 36, radius: 11)
                     Text(name).font(.system(size: 15, weight: .semibold)).foregroundStyle(OB.text)
                     Spacer(minLength: 8)
                     choices
                 }
-                Text(detail).font(.system(size: 12.5)).foregroundStyle(OB.secondary).lineLimit(1).padding(.leading, 50)
+                Text(detail).font(.system(size: 12.5)).foregroundStyle(OB.secondary).fixedSize(horizontal: false, vertical: true).padding(.leading, 50)
+                if let extra { extra }
             }
             switch state {
             case .idle:
@@ -677,7 +742,7 @@ private struct ModelRow: View {
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(.horizontal, 16).padding(.vertical, 12)
         .obCard()
         .animation(.easeOut(duration: 0.25), value: String(describing: state))
         // The model picker inside stays reachable, so the row is a group rather than one merged element.

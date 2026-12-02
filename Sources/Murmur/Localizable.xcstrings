@@ -5962,6 +5962,155 @@
         }
       }
     },
+    "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM3-1.7B · LFM Open License v1.0": {
+      "comment": "Acknowledgements description for Murmur Clean 1.7B.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модел за изчистване на Bonus Objective, дообучен от Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model pro úpravu od Bonus Objective, doladěný z Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bonus Objective-oprydningsmodel, finjusteret ud fra Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereinigungsmodell von Bonus Objective, feinabgestimmt auf Basis von Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Μοντέλο καθαρισμού Bonus Objective, προσαρμοσμένο από το Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelo de limpieza de Bonus Objective, ajustado a partir de Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bonus Objective’i korrastusmudel, peenhäälestatud mudeli Liquid AI LFM3-1.7B põhjal · LFM Open License v1.0"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bonus Objectiven siistintämalli, hienosäädetty mallista Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modèle de nettoyage Bonus Objective, affiné à partir de Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model za čišćenje tvrtke Bonus Objective, dodatno uvježban iz Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bonus Objective tisztítási modell, a Liquid AI LFM3-1.7B finomhangolt változata · LFM Open License v1.0"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modello di pulizia di Bonus Objective, ottimizzato a partire da Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bonus Objective valymo modelis, pritaikytas iš Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bonus Objective sakārtošanas modelis, precizēts no Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudell tat-tindif ta’ Bonus Objective, iffinettjat minn Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opschoningsmodel van Bonus Objective, fine-tuned op Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model korekty od Bonus Objective, dostrojony z Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelo de limpeza Bonus Objective, afinado a partir do Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model de curățare Bonus Objective, ajustat fin din Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модель очистки Bonus Objective, дообученная на Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model na úpravu od Bonus Objective, doladený z Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model za čiščenje Bonus Objective, dodatno usposobljen na osnovi Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bonus Objectives städningsmodell, finjusterad från Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модель очищення від Bonus Objective, донавчена на Liquid AI LFM3-1.7B · LFM Open License v1.0"
+          }
+        }
+      }
+    },
     "Built with": {
       "comment": "Section header in About listing the third-party components.",
       "localizations": {
@@ -7750,151 +7899,151 @@
         }
       }
     },
-    "Clean-up model by Liquid AI": {
-      "comment": "Subtitle of the LFM3 model row in About.",
+    "Clean-up model by Bonus Objective, based on LFM3": {
+      "comment": "Subtitle of the Murmur Clean 1.7B model row in About.",
       "localizations": {
         "bg": {
           "stringUnit": {
             "state": "translated",
-            "value": "Модел за изчистване от Liquid AI"
+            "value": "Модел за изчистване от Bonus Objective, базиран на LFM3"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Model pro úpravu od Liquid AI"
+            "value": "Model pro úpravu od Bonus Objective, založený na LFM3"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oprydningsmodel fra Liquid AI"
+            "value": "Oprydningsmodel fra Bonus Objective, baseret på LFM3"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bereinigungsmodell von Liquid AI"
+            "value": "Bereinigungsmodell von Bonus Objective, basierend auf LFM3"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Μοντέλο καθαρισμού από τη Liquid AI"
+            "value": "Μοντέλο καθαρισμού από τη Bonus Objective, βασισμένο στο LFM3"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modelo de limpieza de Liquid AI"
+            "value": "Modelo de limpieza de Bonus Objective, basado en LFM3"
           }
         },
         "et": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liquid AI korrastusmudel"
+            "value": "Bonus Objective’i korrastusmudel, LFM3 põhjal"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liquid AI:n siistintämalli"
+            "value": "Bonus Objectiven siistintämalli, perustuu LFM3:een"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modèle de nettoyage de Liquid AI"
+            "value": "Modèle de nettoyage de Bonus Objective, basé sur LFM3"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Model za čišćenje tvrtke Liquid AI"
+            "value": "Model za čišćenje tvrtke Bonus Objective, zasnovan na LFM3"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tisztítási modell a Liquid AI-tól"
+            "value": "Tisztítási modell a Bonus Objective-tól, LFM3 alapján"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modello di pulizia di Liquid AI"
+            "value": "Modello di pulizia di Bonus Objective, basato su LFM3"
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liquid AI valymo modelis"
+            "value": "Bonus Objective valymo modelis, pagrįstas LFM3"
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sakārtošanas modelis no Liquid AI"
+            "value": "Sakārtošanas modelis no Bonus Objective, balstīts uz LFM3"
           }
         },
         "mt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mudell tat-tindif minn Liquid AI"
+            "value": "Mudell tat-tindif minn Bonus Objective, ibbażat fuq LFM3"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opschoningsmodel van Liquid AI"
+            "value": "Opschoningsmodel van Bonus Objective, op basis van LFM3"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Model korekty od Liquid AI"
+            "value": "Model korekty od Bonus Objective, oparty na LFM3"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modelo de limpeza da Liquid AI"
+            "value": "Modelo de limpeza da Bonus Objective, baseado no LFM3"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Model de curățare de la Liquid AI"
+            "value": "Model de curățare de la Bonus Objective, bazat pe LFM3"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Модель очистки от Liquid AI"
+            "value": "Модель очистки от Bonus Objective на основе LFM3"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Model na úpravu od Liquid AI"
+            "value": "Model na úpravu od Bonus Objective, založený na LFM3"
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Model za čiščenje podjetja Liquid AI"
+            "value": "Model za čiščenje podjetja Bonus Objective, osnovan na LFM3"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Städningsmodell från Liquid AI"
+            "value": "Städningsmodell från Bonus Objective, baserad på LFM3"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Модель очищення від Liquid AI"
+            "value": "Модель очищення від Bonus Objective на основі LFM3"
           }
         }
       }
@@ -20265,10 +20414,6 @@
         }
       }
     },
-    "LFM3": {
-      "comment": "A model name. Never translate.",
-      "shouldTranslate": false
-    },
     "Last %lld dictations": {
       "comment": "Choice in the dictation history menu, e.g. 'Last 10 dictations'.",
       "localizations": {
@@ -21757,155 +21902,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ліцензія"
-          }
-        }
-      }
-    },
-    "Liquid AI clean-up model · LFM Open License v1.0": {
-      "comment": "Acknowledgements description for LFM3.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Модел за изчистване на Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Model pro úpravu od Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liquid AI-oprydningsmodel · LFM Open License v1.0"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bereinigungsmodell von Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Μοντέλο καθαρισμού Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modelo de limpieza de Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liquid AI korrastusmudel · LFM Open License v1.0"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liquid AI:n siistintämalli · LFM Open License v1.0"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modèle de nettoyage Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liquid AI model za čišćenje · LFM Open License v1.0"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liquid AI tisztítási modell · LFM Open License v1.0"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modello di pulizia Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liquid AI valymo modelis · LFM Open License v1.0"
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liquid AI sakārtošanas modelis · LFM Open License v1.0"
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mudell tat-tindif ta’ Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opschoningsmodel van Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Model korekty Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modelo de limpeza da Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Model de curățare Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Модель очистки Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Model na úpravu od Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Model za čiščenje Liquid AI · LFM Open License v1.0"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liquid AI:s städningsmodell · LFM Open License v1.0"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Модель очищення від Liquid AI · LFM Open License v1.0"
           }
         }
       }
@@ -25639,155 +25635,158 @@
       "comment": "The app name. Never translate.",
       "shouldTranslate": false
     },
+    "Murmur Clean 1.7B": {
+      "shouldTranslate": false
+    },
     "Murmur Clean 350M": {
       "comment": "A model name. Never translate.",
       "shouldTranslate": false
     },
-    "Murmur Clean is English-only. For other languages, try LFM3 or a multilingual custom model.": {
-      "comment": "Hint shown to non-English users when the English-only Murmur Clean model is selected.",
+    "Murmur Clean is English-only. For other languages, try a multilingual custom model.": {
+      "comment": "Hint shown when an English-only Murmur Clean model is selected on a non-English Mac.",
       "localizations": {
         "bg": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean е само за английски. За други езици опитайте LFM3 или многоезичен персонализиран модел."
+            "value": "Murmur Clean е само за английски. За други езици опитайте многоезичен персонализиран модел."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean je pouze pro angličtinu. Pro jiné jazyky vyzkoušejte LFM3 nebo vícejazyčný vlastní model."
+            "value": "Murmur Clean je pouze pro angličtinu. Pro jiné jazyky vyzkoušejte vícejazyčný vlastní model."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean er kun til engelsk. Til andre sprog kan du prøve LFM3 eller en flersproget tilpasset model."
+            "value": "Murmur Clean er kun til engelsk. Til andre sprog kan du prøve en flersproget tilpasset model."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean unterstützt nur Englisch. Für andere Sprachen versuchen Sie LFM3 oder ein mehrsprachiges eigenes Modell."
+            "value": "Murmur Clean unterstützt nur Englisch. Für andere Sprachen versuchen Sie ein mehrsprachiges eigenes Modell."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Το Murmur Clean υποστηρίζει μόνο Αγγλικά. Για άλλες γλώσσες, δοκιμάστε το LFM3 ή ένα πολύγλωσσο προσαρμοσμένο μοντέλο."
+            "value": "Το Murmur Clean υποστηρίζει μόνο Αγγλικά. Για άλλες γλώσσες, δοκιμάστε ένα πολύγλωσσο προσαρμοσμένο μοντέλο."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean es solo para inglés. Para otros idiomas, prueba LFM3 o un modelo personalizado multilingüe."
+            "value": "Murmur Clean es solo para inglés. Para otros idiomas, prueba un modelo personalizado multilingüe."
           }
         },
         "et": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean toetab ainult inglise keelt. Teiste keelte jaoks proovi LFM3 või mitmekeelset kohandatud mudelit."
+            "value": "Murmur Clean toetab ainult inglise keelt. Teiste keelte jaoks proovi mitmekeelset kohandatud mudelit."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean tukee vain englantia. Muille kielille kokeile LFM3-mallia tai monikielistä mukautettua mallia."
+            "value": "Murmur Clean tukee vain englantia. Muille kielille kokeile monikielistä mukautettua mallia."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean fonctionne uniquement en anglais. Pour d’autres langues, essayez LFM3 ou un modèle personnalisé multilingue."
+            "value": "Murmur Clean fonctionne uniquement en anglais. Pour d’autres langues, essayez un modèle personnalisé multilingue."
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean podržava samo engleski. Za druge jezike isprobajte LFM3 ili višejezični prilagođeni model."
+            "value": "Murmur Clean podržava samo engleski. Za druge jezike isprobajte višejezični prilagođeni model."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "A Murmur Clean csak angol nyelven működik. Más nyelvekhez próbáld az LFM3-at vagy egy többnyelvű egyéni modellt."
+            "value": "A Murmur Clean csak angol nyelven működik. Más nyelvekhez próbálj egy többnyelvű egyéni modellt."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean supporta solo l’inglese. Per altre lingue, prova LFM3 o un modello personalizzato multilingue."
+            "value": "Murmur Clean supporta solo l’inglese. Per altre lingue, prova un modello personalizzato multilingue."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean skirtas tik anglų kalbai. Kitoms kalboms išbandykite LFM3 arba daugiakalbį pasirinktinį modelį."
+            "value": "Murmur Clean skirtas tik anglų kalbai. Kitoms kalboms išbandykite daugiakalbį pasirinktinį modelį."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean ir paredzēts tikai angļu valodai. Citām valodām izmēģiniet LFM3 vai daudzvalodu pielāgotu modeli."
+            "value": "Murmur Clean ir paredzēts tikai angļu valodai. Citām valodām izmēģiniet daudzvalodu pielāgotu modeli."
           }
         },
         "mt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean huwa bl-Ingliż biss. Għal lingwi oħra, ipprova LFM3 jew mudell personalizzat multilingwi."
+            "value": "Murmur Clean huwa bl-Ingliż biss. Għal lingwi oħra, ipprova mudell personalizzat multilingwi."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean is alleen voor Engels. Probeer voor andere talen LFM3 of een meertalig aangepast model."
+            "value": "Murmur Clean is alleen voor Engels. Probeer voor andere talen een meertalig aangepast model."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean obsługuje tylko język angielski. Dla innych języków wypróbuj LFM3 lub wielojęzyczny własny model."
+            "value": "Murmur Clean obsługuje tylko język angielski. Dla innych języków wypróbuj wielojęzyczny własny model."
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Murmur Clean é apenas para inglês. Para outros idiomas, experimente o LFM3 ou um modelo personalizado multilingue."
+            "value": "O Murmur Clean é apenas para inglês. Para outros idiomas, experimente um modelo personalizado multilingue."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean este doar pentru limba engleză. Pentru alte limbi, încearcă LFM3 sau un model personalizat multilingv."
+            "value": "Murmur Clean este doar pentru limba engleză. Pentru alte limbi, încearcă un model personalizat multilingv."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean работает только с английским языком. Для других языков попробуйте LFM3 или многоязычную пользовательскую модель."
+            "value": "Murmur Clean работает только с английским языком. Для других языков попробуйте многоязычную пользовательскую модель."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean podporuje iba angličtinu. Pre iné jazyky vyskúšajte LFM3 alebo viacjazyčný vlastný model."
+            "value": "Murmur Clean podporuje iba angličtinu. Pre iné jazyky vyskúšajte viacjazyčný vlastný model."
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean deluje samo v angleščini. Za druge jezike poskusite LFM3 ali večjezični model po meri."
+            "value": "Murmur Clean deluje samo v angleščini. Za druge jezike poskusite večjezični model po meri."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean stöder bara engelska. För andra språk kan du prova LFM3 eller en flerspråkig anpassad modell."
+            "value": "Murmur Clean stöder bara engelska. För andra språk kan du prova en flerspråkig anpassad modell."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Murmur Clean підтримує лише англійську. Для інших мов спробуйте LFM3 або багатомовну власну модель."
+            "value": "Murmur Clean підтримує лише англійську. Для інших мов спробуйте багатомовну власну модель."
           }
         }
       }
@@ -36222,6 +36221,304 @@
         }
       }
     },
+    "Q4 is quantised for memory-constrained Macs (~1.1 GB) and runs slightly faster, with a small drop in accuracy.": {
+      "comment": "Explanation of the Q4 version of Murmur Clean 1.7B.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 е квантуван за Mac с ограничена памет (~1,1 GB) и работи малко по-бързо, с лек спад в точността."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 je kvantovaný pro Mac s omezenou pamětí (~1,1 GB) a běží o něco rychleji s mírným poklesem přesnosti."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 er kvantiseret til Macs med begrænset hukommelse (~1,1 GB) og kører lidt hurtigere, med et lille fald i nøjagtighed."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 ist für Macs mit wenig Arbeitsspeicher quantisiert (~1,1 GB) und läuft etwas schneller, mit geringfügig niedrigerer Genauigkeit."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το Q4 είναι κβαντισμένο για Mac με περιορισμένη μνήμη (~1,1 GB) και τρέχει λίγο πιο γρήγορα, με μικρή μείωση στην ακρίβεια."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 está cuantizado para Mac con poca memoria (~1,1 GB) y funciona algo más rápido, con una pequeña pérdida de precisión."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 on kvantiseeritud piiratud mäluga Maci jaoks (~1,1 GB) ja töötab veidi kiiremini, väikese täpsuskaoga."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 on kvantisoitu rajoitetulle muistille (~1,1 Gt) ja toimii hieman nopeammin, hieman pienemmällä tarkkuudella."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 est quantifié pour les Mac disposant de peu de mémoire (~1,1 Go) et s’exécute un peu plus vite, avec une légère baisse de précision."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 je kvantiziran za Macove s ograničenom memorijom (~1,1 GB) i radi nešto brže, uz mali pad točnosti."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Q4 korlátozott memóriájú Macekhez kvantált (~1,1 GB), és kissé gyorsabban fut, enyhe pontosságcsökkenéssel."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 è quantizzato per Mac con memoria limitata (~1,1 GB) ed è leggermente più veloce, con un piccolo calo di accuratezza."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 yra kvantuotas „Mac“ kompiuteriams su ribota atmintimi (~1,1 GB) ir veikia šiek tiek greičiau, šiek tiek sumažėjus tikslumui."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 ir kvantēts Mac datoriem ar ierobežotu atmiņu (~1,1 GB) un darbojas nedaudz ātrāk ar nelielu precizitātes samazinājumu."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 huwa kwantizzat għal Macs b’memorja limitata (~1.1 GB) u jaħdem ftit aktar malajr, bi tnaqqis żgħir fil-preċiżjoni."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 is gekwantiseerd voor Macs met beperkt geheugen (~1,1 GB) en werkt iets sneller, met iets minder nauwkeurigheid."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 jest skwantyzowany dla Maców z mniejszą ilością pamięci (~1,1 GB) i działa nieco szybciej przy niewielkim spadku dokładności."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Q4 é quantizado para Macs com memória limitada (~1,1 GB) e corre um pouco mais depressa, com uma ligeira perda de precisão."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 este cuantizat pentru Mac-uri cu memorie limitată (~1,1 GB) și rulează puțin mai rapid, cu o mică scădere a preciziei."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 квантована для Mac с ограниченным объёмом памяти (~1,1 ГБ) и работает чуть быстрее при небольшом снижении точности."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 je kvantovaný pre Macy s obmedzenou pamäťou (~1,1 GB) a beží o niečo rýchlejšie s malým poklesom presnosti."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 je kvantiziran za Mace z omejenim pomnilnikom (~1,1 GB) in deluje nekoliko hitreje z majhnim padcem natančnosti."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 är kvantiserad för Macar med begränsat minne (~1,1 GB) och körs något snabbare, med en liten minskning i träffsäkerhet."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q4 квантована для Mac з обмеженим обсягом пам’яті (~1,1 ГБ) і працює трохи швидше з невеликим зниженням точності."
+          }
+        }
+      }
+    },
+    "Q8 is higher precision and more accurate (~1.85 GB). Choose Q4 for memory-constrained Macs.": {
+      "comment": "Explanation of the Q8 version of Murmur Clean 1.7B.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 е с по-висока прецизност и по-голяма точност (~1,85 GB). Изберете Q4 за Mac с ограничена памет."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 má vyšší přesnost a lepší výsledky (~1,85 GB). Zvolte Q4 pro Mac s omezenou pamětí."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 har højere præcision og er mere nøjagtig (~1,85 GB). Vælg Q4 til Macs med begrænset hukommelse."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 bietet höhere Präzision und Genauigkeit (~1,85 GB). Wählen Sie Q4 für Macs mit wenig Arbeitsspeicher."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το Q8 έχει υψηλότερη ακρίβεια και καλύτερα αποτελέσματα (~1,85 GB). Επιλέξτε Q4 για Mac με περιορισμένη μνήμη."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 tiene mayor precisión y es más exacto (~1,85 GB). Elige Q4 para Mac con poca memoria."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 on suurema täpsusega (~1,85 GB). Piiratud mäluga Maci jaoks vali Q4."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 on tarkempi (~1,85 Gt). Valitse Q4, jos Macissasi on rajoitetusti muistia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 offre une précision supérieure et de meilleurs résultats (~1,85 Go). Choisissez Q4 pour les Mac disposant de peu de mémoire."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 ima veću preciznost i točnost (~1,85 GB). Odaberite Q4 za Macove s ograničenom memorijom."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Q8 nagyobb pontosságú (~1,85 GB). Korlátozott memóriájú Macen válaszd a Q4-et."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 offre maggiore precisione e accuratezza (~1,85 GB). Scegli Q4 per Mac con memoria limitata."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 pasižymi didesniu tikslumu (~1,85 GB). „Mac“ kompiuteriams su ribota atmintimi rinkitės Q4."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 nodrošina augstāku precizitāti (~1,85 GB). Izvēlieties Q4 Mac datoriem ar ierobežotu atmiņu."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 għandu preċiżjoni ogħla u huwa aktar preċiż (~1.85 GB). Agħżel Q4 għal Macs b’memorja limitata."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 heeft een hogere precisie en is nauwkeuriger (~1,85 GB). Kies Q4 voor Macs met beperkt geheugen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 oferuje wyższą precyzję i dokładność (~1,85 GB). Wybierz Q4 na Macach z mniejszą ilością pamięci."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Q8 tem maior precisão e exatidão (~1,85 GB). Escolha Q4 para Macs com memória limitada."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 are precizie mai mare și rezultate mai exacte (~1,85 GB). Alege Q4 pentru Mac-uri cu memorie limitată."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 обеспечивает более высокую точность (~1,85 ГБ). Выберите Q4 для Mac с ограниченным объёмом памяти."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 má vyššiu presnosť a lepšie výsledky (~1,85 GB). Zvoľte Q4 pre Macy s obmedzenou pamäťou."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 ima večjo natančnost (~1,85 GB). Izberite Q4 za Mace z omejenim pomnilnikom."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 har högre precision och är mer träffsäker (~1,85 GB). Välj Q4 för Macar med begränsat minne."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Q8 має вищу точність (~1,85 ГБ). Виберіть Q4 для Mac з обмеженим обсягом пам’яті."
+          }
+        }
+      }
+    },
     "Queued. Starts after Parakeet.": {
       "comment": "Model row note: this download waits for the speech model.",
       "localizations": {
@@ -45904,155 +46201,6 @@
         }
       }
     },
-    "Strictness": {
-      "comment": "Label of the clean-up strictness picker.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Строгост"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Přísnost"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strenghed"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strenge"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Αυστηρότητα"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rigor"
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rangus"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tiukkuus"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rigueur"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strogost"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Szigorúság"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rigore"
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Griežtumas"
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stingrība"
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strettezza"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Striktheid"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rygorystyczność"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rigor"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strictete"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Строгость"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prísnosť"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strogost"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stränghet"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Суворість"
-          }
-        }
-      }
-    },
     "System Default": {
       "localizations": {
         "bg": {
@@ -49172,6 +49320,155 @@
           "stringUnit": {
             "state": "translated",
             "value": "Використати"
+          }
+        }
+      }
+    },
+    "Version": {
+      "comment": "Label for choosing between the Q8 and Q4 versions of Murmur Clean 1.7B.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Версия"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verze"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Έκδοση"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versión"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versioon"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verzija"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verzió"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versione"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versija"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versija"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verżjoni"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versie"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wersja"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versão"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versiune"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Версия"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verzia"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Različica"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Версія"
           }
         }
       }

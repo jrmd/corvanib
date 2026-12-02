@@ -326,15 +326,28 @@ private struct PermissionRow: View {
 private struct ModelsSettings: View {
     @ObservedObject var controller: AppController
     @State private var confirm: Removal?
+    @State private var selected17BQuant: CleanupQuantization
     #if DEBUG
     @State private var editingCustom = ProcessInfo.processInfo.arguments.contains("-obCustomSheet")
     #else
     @State private var editingCustom = false
     #endif
 
+    init(controller: AppController) {
+        self.controller = controller
+        let initialQuant: CleanupQuantization = controller.cleanupModel.quantization
+            ?? (CleanupModel.murmurClean1_7BQ4.isInstalled && !CleanupModel.murmurClean1_7B.isInstalled ? .q4 : .q8)
+        _selected17BQuant = State(initialValue: initialQuant)
+    }
+
     private enum Removal: Identifiable {
         case speech(SpeechModel), cleanup(CleanupModel)
         var id: String { switch self { case .speech(let m): m.rawValue; case .cleanup(let m): m.rawValue } }
+    }
+
+    private var shown17BModel: CleanupModel {
+        if controller.isPreparing, case .cleanup(let target) = controller.prepareTarget, target.is1_7B { return target }
+        return selected17BQuant.model
     }
 
     var body: some View {
@@ -358,34 +371,37 @@ private struct ModelsSettings: View {
                 }
             }
             Section {
-                ForEach(CleanupModel.builtIn) { model in
-                    let active = model == controller.cleanupModel
-                    let preparing = controller.isPreparing && controller.prepareTarget == .cleanup(model)
-                    ModelLine(
-                        symbol: "sparkles", tint: cleanupTint(for: model),
-                        title: model.displayName,
-                        detail: [model.detail, sizeText(installed: model.isInstalled, bytes: model.installedBytes, approximate: model.approximateBytes), active && model.isInstalled ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
-                        state: state(installed: model.isInstalled, active: active),
-                        busy: preparing, locked: controller.isPreparing,
-                        progress: preparing ? controller.prepareFraction : nil,
-                        note: preparing ? controller.localizedPrepareDescription : nil,
-                        cancel: preparing ? { controller.cancelPreparing() } : nil,
-                        primary: { Task { await controller.selectCleanupModel(model) } },
-                        remove: { confirm = .cleanup(model) })
+                cleanupRow(for: .murmurCleanV2)
+                cleanupRow(for: shown17BModel)
+                LabeledContent {
+                    Picker("Version", selection: $selected17BQuant) {
+                        Text(verbatim: "Q8").tag(CleanupQuantization.q8)
+                        Text(verbatim: "Q4").tag(CleanupQuantization.q4)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).fixedSize().controlSize(.small)
+                    .disabled(controller.isPreparing)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("Version", systemImage: "arrow.turn.down.right")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Group {
+                            if selected17BQuant == .q8 {
+                                Text("Q8 is higher precision and more accurate (~1.85 GB). Choose Q4 for memory-constrained Macs.")
+                            } else {
+                                Text("Q4 is quantised for memory-constrained Macs (~1.1 GB) and runs slightly faster, with a small drop in accuracy.")
+                            }
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 20)
+                    }
+                    .padding(.leading, 12)
                 }
+                cleanupRow(for: .murmurClean)
                 customRow
                 if controller.cleanupModel.isEnglishOnly, isNonEnglishLocale {
-                    Label("Murmur Clean is English-only. For other languages, try LFM3 or a multilingual custom model.", systemImage: "globe")
+                    Label("Murmur Clean is English-only. For other languages, try a multilingual custom model.", systemImage: "globe")
                         .font(.caption).foregroundStyle(.secondary)
-                }
-                if controller.cleanupModel.supportsLevels {
-                    LabeledContent {
-                        Picker("Strictness", selection: $controller.cleanupLevel) {
-                            ForEach(CleanupLevel.allCases) { Text($0.displayName).tag($0) }
-                        }.labelsHidden().pickerStyle(.segmented).frame(width: 220)
-                    } label: {
-                        SettingLabel(title: "Strictness", verbatimSubtitle: controller.cleanupLevel.summary)
-                    }
                 }
             } header: { Text("Clean-up") } footer: { Text(controller.cleanupModel.summary) }
             Section("Storage") {
@@ -416,7 +432,10 @@ private struct ModelsSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 560)
+        .frame(height: 620)
+        .onChange(of: controller.cleanupModel) { _, model in
+            if let quant = model.quantization { selected17BQuant = quant }
+        }
         .sheet(isPresented: $editingCustom) { CustomCleanupSheet(controller: controller, existing: controller.customCleanup) }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
@@ -424,6 +443,22 @@ private struct ModelsSettings: View {
                 Task { switch item { case .speech(let m): await controller.removeSpeechModel(m); case .cleanup(let m): await controller.removeCleanupModel(m); case nil: break } }
             }
         } message: { Text("You can download it again at any time. Dictation won’t work until the models are back.") }
+    }
+
+    private func cleanupRow(for model: CleanupModel) -> some View {
+        let active = model == controller.cleanupModel
+        let preparing = controller.isPreparing && controller.prepareTarget == .cleanup(model)
+        return ModelLine(
+            symbol: "sparkles", tint: cleanupTint(for: model),
+            title: model.displayName,
+            detail: [model.detail, sizeText(installed: model.isInstalled, bytes: model.installedBytes, approximate: model.approximateBytes), active && model.isInstalled ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
+            state: state(installed: model.isInstalled, active: active),
+            busy: preparing, locked: controller.isPreparing,
+            progress: preparing ? controller.prepareFraction : nil,
+            note: preparing ? controller.localizedPrepareDescription : nil,
+            cancel: preparing ? { controller.cancelPreparing() } : nil,
+            primary: { Task { await controller.selectCleanupModel(model) } },
+            remove: { confirm = .cleanup(model) })
     }
 
     @ViewBuilder private var customRow: some View {
@@ -470,8 +505,8 @@ private struct ModelsSettings: View {
     private func cleanupTint(for model: CleanupModel) -> Color {
         switch model {
         case .murmurCleanV2: .murmurCoral
+        case .murmurClean1_7B, .murmurClean1_7BQ4: Color(red: 0.45, green: 0.4, blue: 1)
         case .murmurClean: .gray
-        case .lfm3: Color(red: 0.45, green: 0.4, blue: 1)
         case .custom: .orange
         }
     }
@@ -521,7 +556,7 @@ private struct ModelLine: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 if busy {
                     if state != .ready || progress != nil {
                         ProgressView(value: progress).progressViewStyle(.linear).tint(.murmurCoral).frame(maxWidth: 220)
@@ -823,8 +858,8 @@ private struct AboutSettings: View {
                 LabeledContent { LinkButton(title: "Licence", url: CleanupModel.murmurCleanV2.licenceURL.absoluteString) } label: {
                     SettingLabel(title: "Murmur Clean 350M", subtitle: "Clean-up model by Bonus Objective, based on LFM2.5")
                 }
-                LabeledContent { LinkButton(title: "Licence", url: CleanupModel.lfm3.licenceURL.absoluteString) } label: {
-                    SettingLabel(title: "LFM3", subtitle: "Clean-up model by Liquid AI")
+                LabeledContent { LinkButton(title: "Licence", url: CleanupModel.murmurClean1_7B.licenceURL.absoluteString) } label: {
+                    SettingLabel(title: "Murmur Clean 1.7B", subtitle: "Clean-up model by Bonus Objective, based on LFM3")
                 }
                 LabeledContent {
                     Button { showAcknowledgements = true } label: { HStack(spacing: 3) { Text("View"); Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true) } }
@@ -859,7 +894,7 @@ private struct AcknowledgementsView: View {
         ("llama.cpp", "On-device inference for the clean-up model · MIT", "https://github.com/ggml-org/llama.cpp"),
         ("Sparkle", "Software updates · MIT", "https://github.com/sparkle-project/Sparkle"),
         ("Murmur Clean 350M", "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM2.5-350M · LFM Open License v1.0", "https://huggingface.co/bonusobjective/murmur-clean-350m-v2"),
-        ("LFM3", "Liquid AI clean-up model · LFM Open License v1.0", "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF"),
+        ("Murmur Clean 1.7B", "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM3-1.7B · LFM Open License v1.0", "https://huggingface.co/bonusobjective/murmur-clean-1.7b"),
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

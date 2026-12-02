@@ -97,7 +97,7 @@ comes from `PRODUCT_NAME`, which differs between the release and dev builds.
 These stay as they are in every language:
 
 - Product and model names: Murmur, Parakeet, Parakeet Ultra, Murmur Clean 350M,
-  LFM3, Hugging Face, GGUF, GitHub, FluidAudio, llama.cpp, Sparkle.
+  Murmur Clean 1.7B, Q8, Q4, Hugging Face, GGUF, GitHub, FluidAudio, llama.cpp, Sparkle.
 - Keyboard key glyphs and labels: ⌘ ⌥ ⌃ ⇧, fn, and the key names in
   `ShortcutLabel`.
 - Sample dictation text and the dictionary's example rows.

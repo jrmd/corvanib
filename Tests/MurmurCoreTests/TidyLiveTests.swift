@@ -2,12 +2,13 @@ import XCTest
 @testable import MurmurCore
 
 /// Runs the real clean-up models, downloading them on first use. Skipped unless MURMUR_LIVE=1.
-/// MURMUR_LIVE_MODEL=murmurClean or lfm3 tests another built-in model instead of Murmur Clean v2.
+/// MURMUR_LIVE_MODEL=murmurClean1_7B, murmurClean1_7BQ4, or murmurClean tests another built-in model instead of Murmur Clean v2.
 final class TidyLiveTests: XCTestCase {
     func testTidyTerminatesAndKeepsMeaning() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["MURMUR_LIVE"] == "1")
         let model = CleanupModel(rawValue: ProcessInfo.processInfo.environment["MURMUR_LIVE_MODEL"] ?? "") ?? .murmurCleanV2
-        let tidier = LlamaTidier(model: model)
+        let localURL = ProcessInfo.processInfo.environment["MURMUR_LIVE_PATH"].map { URL(fileURLWithPath: $0) }
+        let tidier = LlamaTidier(model: model, modelURL: localURL)
         try await tidier.prepare()
         let samples = [
             "um can you pick up oat milk no wait two oat milks and uh some dog food on the way home",

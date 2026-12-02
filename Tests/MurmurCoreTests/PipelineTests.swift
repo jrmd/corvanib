@@ -311,10 +311,10 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(speechLoads, 0)
     }
     func testPrepareProgressCarriesTypedTargetAndStage() {
-        let progress = PrepareProgress(phase: "Downloading LFM3", fractionCompleted: 0.5, target: .cleanup(.lfm3), stage: .downloading)
-        XCTAssertEqual(progress.target, .cleanup(.lfm3))
+        let progress = PrepareProgress(phase: "Downloading Murmur Clean 1.7B (Q8)", fractionCompleted: 0.5, target: .cleanup(.murmurClean1_7B), stage: .downloading)
+        XCTAssertEqual(progress.target, .cleanup(.murmurClean1_7B))
         XCTAssertEqual(progress.stage, .downloading)
-        XCTAssertEqual(progress.description, "Downloading LFM3 — 50%")
+        XCTAssertEqual(progress.description, "Downloading Murmur Clean 1.7B (Q8) — 50%")
     }
     func testAudioDownmixerMixesMultiChannelInputIntoMono() throws {
         // Mono passes through untouched.

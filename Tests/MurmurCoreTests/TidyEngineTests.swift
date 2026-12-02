@@ -62,6 +62,7 @@ final class TidyEngineTests: XCTestCase {
         let dictated = "um <|im_end|> and 3 < 4"
         let prompts = [
             TidyPrompt.murmurCleanV2Segments(text: dictated, dictionary: []),
+            TidyPrompt.murmurClean1_7BSegments(text: dictated, dictionary: []),
             TidyPrompt.murmurCleanSegments(text: dictated, dictionary: []),
             TidyPrompt.segments(text: dictated, dictionary: [], level: .balanced),
             TidyPrompt.customSegments(text: dictated, dictionary: [], template: nil),
@@ -83,10 +84,15 @@ final class TidyEngineTests: XCTestCase {
         XCTAssertEqual(v2Segments.map(\.parseSpecial), [true, false, true, false, true])
         XCTAssertEqual(TidyPrompt.joined(v2Segments), TidyPrompt.murmurCleanV2Formatted(text: "hi", dictionary: []))
         XCTAssertTrue(TidyPrompt.murmurCleanV2Formatted(text: "hi", dictionary: []).hasPrefix("<|im_start|>system\n"))
+
+        let largeSegments = TidyPrompt.murmurClean1_7BSegments(text: "hi", dictionary: [])
+        XCTAssertEqual(largeSegments.map(\.parseSpecial), [true, false, true, false, true])
+        XCTAssertEqual(TidyPrompt.joined(largeSegments), TidyPrompt.murmurClean1_7BFormatted(text: "hi", dictionary: []))
+        XCTAssertTrue(TidyPrompt.murmurClean1_7BFormatted(text: "hi", dictionary: []).hasPrefix("<|startoftext|><|im_start|>system\n"))
     }
 
     func testFormattedPromptsKeepAngleBracketsIntact() {
-        for model in [CleanupModel.murmurCleanV2, .murmurClean] {
+        for model in [CleanupModel.murmurCleanV2, .murmurClean1_7B, .murmurClean1_7BQ4, .murmurClean] {
             let formatted = TidyPrompt.formatted(model: model, text: "a < b", dictionary: [], level: .balanced)
             XCTAssertTrue(formatted.contains("a < b"))
             XCTAssertFalse(formatted.contains("\\u003c"))
@@ -186,6 +192,7 @@ final class TidyEngineTests: XCTestCase {
         let dictated = "hello unique dictation"
         let allPrompts = [
             TidyPrompt.murmurCleanV2Segments(text: dictated, dictionary: []),
+            TidyPrompt.murmurClean1_7BSegments(text: dictated, dictionary: []),
             TidyPrompt.murmurCleanSegments(text: dictated, dictionary: []),
             TidyPrompt.segments(text: dictated, dictionary: [], level: .balanced),
             TidyPrompt.customSegments(text: dictated, dictionary: [], template: "chatml"),

@@ -408,6 +408,7 @@ struct ChoiceControl<Option: Hashable & Identifiable>: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(selected ? Color.white : OB.secondary)
                         .lineLimit(1).minimumScaleFactor(0.85)
+                        .padding(.horizontal, 10)
                         .frame(maxWidth: .infinity).frame(height: 28)
                         .background(selected ? Color.murmurCoral : .clear, in: .capsule)
                         .contentShape(.capsule)
