@@ -77,6 +77,17 @@ final class HotkeyMonitor {
         releaseEverything()
     }
 
+    /// Forgets any held keys or buttons without emitting a release edge, for when dictation is stopped manually.
+    func reset() {
+        tracker.reset()
+        swallowedKeys.removeAll()
+        swallowedButtons.removeAll()
+        if let tap, !CGEvent.tapIsEnabled(tap: tap) {
+            DiagnosticLog.log(.hotkey, "re-enabling event tap on manual reset")
+            CGEvent.tapEnable(tap: tap, enable: true)
+        }
+    }
+
     /// Forgets what was held, since events were missed, and lets any active shortcut end.
     private func releaseEverything() {
         tracker.reset()

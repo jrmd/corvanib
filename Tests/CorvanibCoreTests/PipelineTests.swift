@@ -161,6 +161,21 @@ final class PipelineTests: XCTestCase {
         let result = try await pipeline.stop()
         XCTAssertEqual(result.final, "")
     }
+    func testCancelFromListeningReturnsToIdle() async {
+        let pipeline = DictationPipeline(tidier: StubTidier())
+        await pipeline.setState(.listening)
+        await pipeline.cancel()
+        let state = await latestState(of: pipeline)
+        XCTAssertEqual(state, .idle)
+    }
+    func testStopWhileWaitingForMicrophoneReturnsToIdle() async throws {
+        let pipeline = DictationPipeline(tidier: StubTidier())
+        await pipeline.setState(.listening)
+        let result = try await pipeline.stop()
+        XCTAssertEqual(result.final, "")
+        let state = await latestState(of: pipeline)
+        XCTAssertEqual(state, .idle)
+    }
     func testStartWithoutModelsThrowsModelsNotReady() async {
         let pipeline = DictationPipeline(tidier: StubTidier())
         do { try await pipeline.start(); XCTFail("start() must need a prepared model") }

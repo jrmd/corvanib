@@ -345,6 +345,7 @@ public actor DictationPipeline {
     private var speechReady = false
     private var tidierPrepared = false
     private var capture: Capture?
+    private var pendingCapture: Capture?
     private var tidier: any TextTidying
     /// False when a tidier was injected (tests), in which case `setCleanupModel` leaves it alone.
     private let swappableTidier: Bool
@@ -546,7 +547,14 @@ public actor DictationPipeline {
             guard granted else { throw DictationError(.microphoneDenied, "Microphone access was denied.") }
             let events = pipelineEvents
             let capture = Capture(levels: levelEvents, preferredDeviceUID: preferredInputDeviceUID, onLimit: { events.send(.maxDurationReached) })
-            try await capture.start()
+            pendingCapture = capture
+            do {
+                try await capture.start()
+            } catch {
+                if pendingCapture === capture { pendingCapture = nil }
+                throw error
+            }
+            if pendingCapture === capture { pendingCapture = nil }
             // stop() or cancel() may have run while the microphone was opening; drop this capture cleanly.
             guard PipelineRules.isCurrent(start: token, current: startToken) else {
                 DiagnosticLog.log(.pipeline, "start overtaken while microphone was opening")
@@ -566,10 +574,18 @@ public actor DictationPipeline {
         // A stop with nothing recording at all is a no-op, not an error.
         guard currentState == .listening else { return Self.emptyResult }
         // A stop can also arrive while start() is still waiting for the microphone; then there is nothing to transcribe.
-        guard let capture else { startToken &+= 1; setState(.idle); return Self.emptyResult }
+        guard let capture else {
+            startToken &+= 1
+            let pending = pendingCapture
+            pendingCapture = nil
+            if let pending { _ = try? await pending.stop() }
+            setState(.idle)
+            return Self.emptyResult
+        }
         setState(.transcribing); self.capture = nil
         do {
             let samples = try await capture.stop()
+            try Task.checkCancellation()
             // An accidental tap of the hotkey is not an error, it is just nothing to transcribe.
             guard PipelineRules.isTranscribable(samples.count) else { DiagnosticLog.log(.pipeline, "recording too short to transcribe (\(samples.count) samples)"); setState(.idle); return Self.emptyResult }
             guard let manager else { throw DictationError(.modelsNotReady, "The speech model was unloaded during recording.") }
@@ -577,6 +593,7 @@ public actor DictationPipeline {
             let transcribeStart = Date()
             DiagnosticLog.log(.pipeline, "transcribing \(samples.count) samples · \(DiagnosticLog.memory())")
             let raw = try await manager.transcribe(samples, decoderState: &decoderState).text
+            try Task.checkCancellation()
             DiagnosticLog.log(.pipeline, "transcribed in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(raw.count) characters · \(DiagnosticLog.memory())")
             let selectedStore = dictionary
             // A dictionary file that failed to load must not cost the user their dictation: carry on with what did load.
@@ -606,8 +623,9 @@ public actor DictationPipeline {
         guard currentState == .listening else { return }
         DiagnosticLog.log(.pipeline, "recording cancelled")
         startToken &+= 1
-        let active = capture
+        let active = capture ?? pendingCapture
         capture = nil
+        pendingCapture = nil
         if let active { _ = try? await active.stop() }
         if currentState == .listening { setState(.idle) }
     }

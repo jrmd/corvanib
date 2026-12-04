@@ -227,6 +227,13 @@ final class AppController: ObservableObject {
     }
 
     var permissionsReady: Bool { microphoneGranted && inputMonitoringGranted && accessibilityGranted }
+    /// True while a dictation is actively recording, transcribing, or being tidied.
+    var isDictating: Bool {
+        switch status {
+        case .listening, .transcribing, .tidying: true
+        case .idle, .preparing, .error: false
+        }
+    }
     /// The menu-bar item's accessibility label: the app name and what it is doing.
     var menuTitle: String { String(localized: "Corvanib · \(statusText)", comment: "Accessibility label of the menu-bar item: the app name, a middle dot, then the current state such as Listening.") }
 
@@ -559,7 +566,14 @@ final class AppController: ObservableObject {
     private func enqueueFlow(_ operation: @escaping @MainActor () async -> Void) {
         let previous = flowTask
         flowTask = Task { @MainActor in
-            await previous?.value
+            if let previous {
+                await withTaskCancellationHandler {
+                    await previous.value
+                } onCancel: {
+                    previous.cancel()
+                }
+            }
+            guard !Task.isCancelled else { return }
             await operation()
         }
     }
@@ -589,8 +603,12 @@ final class AppController: ObservableObject {
         }
         do {
             try await pipeline.start()
+            guard !Task.isCancelled else { isPracticing = false; return }
             // The key may have been released while the microphone was opening; never leave it recording.
             if mode == .hold && !heldHotkey { DiagnosticLog.log(.app, "shortcut released while the microphone was opening"); await finishRecording() }
+        } catch is CancellationError {
+            isPracticing = false
+            DiagnosticLog.log(.app, "begin cancelled")
         } catch {
             isPracticing = false
             DiagnosticLog.log(.app, "begin failed: \(DiagnosticLog.describe(error))")
@@ -613,11 +631,35 @@ final class AppController: ObservableObject {
                 history.record(result.final, raw: result.raw)
                 deliver(result.final, seconds: result.cleanupDuration)
             }
+        } catch is CancellationError {
+            isPracticing = false
+            DiagnosticLog.log(.app, "finish cancelled")
         } catch {
             DiagnosticLog.log(.app, "finish failed: \(DiagnosticLog.describe(error))")
             errorMessage = AppController.localizedMessage(for: error)
             status = .error
         }
+    }
+
+    /// Manually stops an active dictation from the menu bar, resetting any stuck shortcut state.
+    func stopDictation() {
+        guard isDictating else { return }
+        let wasListening = status == .listening
+        DiagnosticLog.log(.app, "manual stop requested while \(status)")
+        isPracticing = false
+        hotkeyMonitor?.reset()
+        hotkeyTrigger.reset()
+        alternateTrigger.reset()
+        let activeFlow = flowTask
+        activeFlow?.cancel()
+        if wasListening {
+            status = .idle
+            // Run immediately rather than queuing behind a stuck flowTask, while still serializing future starts after cancel().
+            flowTask = Task { @MainActor in
+                await self.pipeline.cancel()
+            }
+        }
+        OverlayPresenter.shared.dismiss()
     }
 
     /// Esc while listening: throw the recording away instead of transcribing it.

@@ -1541,6 +1541,14 @@
     {
       "key": "⌥-click to paste",
       "comment": ""
+    },
+    {
+      "key": "Discard the current dictation",
+      "comment": "Subtitle under the Stop Dictation menu item."
+    },
+    {
+      "key": "Stop Dictation",
+      "comment": "Menu bar action that manually stops an active dictation."
     }
   ]
 }

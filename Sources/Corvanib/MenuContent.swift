@@ -24,6 +24,15 @@ struct MenuContent: View {
             if controller.isPreparing { preparingBanner.padding(.top, 10) }
             else if let banner { bannerView(banner).padding(.top, 10) }
             Rule()
+            if controller.isDictating {
+                MenuRow(symbol: "stop.circle.fill", title: "Stop Dictation",
+                        subtitle: String(localized: "Discard the current dictation", comment: "Subtitle under the Stop Dictation menu item."),
+                        shortcut: controller.status == .listening ? "⎋" : nil,
+                        tint: .red) {
+                    controller.stopDictation()
+                }
+                Rule()
+            }
             MenuToggleRow(symbol: "sparkles", title: "Clean-up", isOn: $controller.cleanupEnabled)
                 .disabled(!controller.modelsReady).opacity(controller.modelsReady ? 1 : 0.45)
             MenuRow(symbol: "doc.on.clipboard", title: "Paste Last Dictation", subtitle: controller.lastInserted.map { "“\($0.replacingOccurrences(of: "\n", with: " "))”" },
@@ -213,6 +222,7 @@ private struct MenuRow: View {
     /// Already-formatted text, such as the last dictation, shown verbatim.
     var subtitle: String?
     var shortcut: String?
+    var tint: Color?
     var enabled = true
     let action: () -> Void
     @State private var hovering = false
@@ -220,9 +230,12 @@ private struct MenuRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 18).padding(.top, 1)
+                Image(systemName: symbol).font(.system(size: 13))
+                    .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+                    .frame(width: 18).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 13.5))
+                        .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
                     if let subtitle { Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail) }
                 }
                 Spacer(minLength: 8)
@@ -230,7 +243,7 @@ private struct MenuRow: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(hovering && enabled ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(hovering && enabled ? (tint ?? Color.primary).opacity(tint == nil ? 0.08 : 0.12) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
