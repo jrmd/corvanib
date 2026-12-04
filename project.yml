@@ -1,4 +1,4 @@
-name: Murmur
+name: Corvanib
 options:
   bundleIdPrefix: com.bonusobjective
   developmentLanguage: en
@@ -10,20 +10,20 @@ packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     from: 2.8.0
-  MurmurCore:
+  CorvanibCore:
     path: .
 targets:
-  Murmur:
+  Corvanib:
     type: application
     platform: macOS
     deploymentTarget: "26.0"
     sources:
-      - path: Sources/Murmur
+      - path: Sources/Corvanib
     dependencies:
       - package: Sparkle
         product: Sparkle
-      - package: MurmurCore
-        product: MurmurCore
+      - package: CorvanibCore
+        product: CorvanibCore
     postBuildScripts:
       - name: Strip llama development headers from embedded framework
         script: |
@@ -34,13 +34,15 @@ targets:
         basedOnDependencyAnalysis: false
     settings:
       base:
+        # Kept as com.bonusobjective.murmur after the rename to Corvanib so Sparkle updates,
+        # macOS TCC permissions, UserDefaults, and Launch at Login migrate seamlessly.
         PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur
-        PRODUCT_NAME: Murmur
+        PRODUCT_NAME: Corvanib
         MACOSX_DEPLOYMENT_TARGET: "26.0"
         SWIFT_VERSION: "5.0"
         INFOPLIST_FILE: project/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGN_ENTITLEMENTS: Packaging/Murmur.entitlements
+        CODE_SIGN_ENTITLEMENTS: Packaging/Corvanib.entitlements
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: DQG6RVCCWV
         CODE_SIGN_IDENTITY: "Apple Development"
@@ -61,14 +63,14 @@ targets:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.dev
-          PRODUCT_NAME: "Murmur (dev)"
+          PRODUCT_NAME: "Corvanib (dev)"
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
 schemes:
-  Murmur:
+  Corvanib:
     build:
       targets:
-        Murmur: all
+        Corvanib: all
     run:
       config: Debug
     archive:

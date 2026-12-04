@@ -1,12 +1,12 @@
 name: Feature request
-description: Suggest a change to how Murmur works.
+description: Suggest a change to how Corvanib works.
 labels: [enhancement]
 body:
   - type: textarea
     id: problem
     attributes:
       label: What's the problem?
-      description: What are you trying to do that Murmur makes hard today?
+      description: What are you trying to do that Corvanib makes hard today?
     validations:
       required: true
 
@@ -27,4 +27,4 @@ body:
   - type: markdown
     attributes:
       value: |
-        Murmur runs entirely on the device: no accounts, no telemetry, and model downloads only from Hugging Face. Proposals that need a server are unlikely to be accepted.
+        Corvanib runs entirely on the device: no accounts, no telemetry, and model downloads only from Hugging Face. Proposals that need a server are unlikely to be accepted.

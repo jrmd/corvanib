@@ -1,0 +1,162 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "The sentence macOS shows in the microphone permission prompt. Keep it short.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib използва микрофона, за да транскрибира диктовката ви локално."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib používá mikrofon k lokálnímu přepisu vašeho diktování."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib bruger mikrofonen til at transskribere din diktering lokalt."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib verwendet das Mikrofon, um Ihr Diktat lokal zu transkribieren."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Corvanib χρησιμοποιεί το μικρόφωνο για να μεταγράφει την υπαγόρευσή σας τοπικά."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib uses the microphone to transcribe your dictation locally."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib usa el micrófono para transcribir tu dictado de forma local."
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib kasutab mikrofoni sinu dikteerimise kohalikuks transkribeerimiseks."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib käyttää mikrofonia sanelusi paikalliseen litterointiin."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib utilise le microphone pour transcrire votre dictée localement."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib koristi mikrofon za lokalnu transkripciju vašeg diktiranja."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Corvanib a mikrofont használja a diktálás helyi átírásához."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib usa il microfono per trascrivere localmente la tua dettatura."
+          }
+        },
+        "lt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib naudoja mikrofoną jūsų diktavimui transkribuoti vietoje."
+          }
+        },
+        "lv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib izmanto mikrofonu, lai lokāli transkribētu jūsu diktātu."
+          }
+        },
+        "mt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib juża l-mikrofonu biex jittraskrivi d-dettatura tiegħek lokalment."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib gebruikt de microfoon om je dictaat lokaal te transcriberen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib używa mikrofonu do lokalnej transkrypcji Twojego dyktowania."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Corvanib utiliza o microfone para transcrever o seu ditado localmente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib folosește microfonul pentru a transcrie local dictarea ta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib использует микрофон для локальной расшифровки вашей диктовки."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib používa mikrofón na lokálny prepis vášho diktovania."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib uporablja mikrofon za lokalno prepisovanje vašega narekovanja."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib använder mikrofonen för att transkribera din diktering lokalt."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib використовує мікрофон для локальної транскрипції вашого диктування."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -2,7 +2,7 @@
 #import <CoreAudio/CoreAudio.h>
 
 NS_ASSUME_NONNULL_BEGIN
-@interface MurmurMicrophone : NSObject
+@interface CorvanibMicrophone : NSObject
 + (BOOL)startEngine:(AVAudioEngine *)engine
          bufferSize:(AVAudioFrameCount)size
            deviceID:(AudioDeviceID)deviceID

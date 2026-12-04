@@ -1,6 +1,6 @@
 #import "MicrophoneBridge.h"
 
-@implementation MurmurMicrophone
+@implementation CorvanibMicrophone
 + (BOOL)startEngine:(AVAudioEngine *)engine
          bufferSize:(AVAudioFrameCount)size
            deviceID:(AudioDeviceID)deviceID
@@ -17,7 +17,7 @@
             AudioUnit unit = input.audioUnit;
             OSStatus status = unit ? AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &deviceID, sizeof(deviceID)) : -1;
             if (status != noErr) {
-                if (error) *error = [NSError errorWithDomain:@"MurmurMicrophone" code:3 userInfo:@{
+                if (error) *error = [NSError errorWithDomain:@"CorvanibMicrophone" code:3 userInfo:@{
                     NSLocalizedDescriptionKey: @"The selected microphone could not be opened."
                 }];
                 return NO;
@@ -30,12 +30,12 @@
             [engine prepare];
             if ([engine startAndReturnError:error]) return YES;
         } else if (error) {
-            *error = [NSError errorWithDomain:@"MurmurMicrophone" code:1 userInfo:@{
+            *error = [NSError errorWithDomain:@"CorvanibMicrophone" code:1 userInfo:@{
                 NSLocalizedDescriptionKey: @"The microphone format is unavailable."
             }];
         }
     } @catch (NSException *exception) {
-        if (error) *error = [NSError errorWithDomain:@"MurmurMicrophone" code:2 userInfo:@{
+        if (error) *error = [NSError errorWithDomain:@"CorvanibMicrophone" code:2 userInfo:@{
             NSLocalizedDescriptionKey: exception.reason ?: @"The microphone could not be opened."
         }];
     }

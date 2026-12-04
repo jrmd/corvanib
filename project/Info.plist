@@ -40,24 +40,26 @@
 		<string>ru</string>
 		<string>uk</string>
 	</array>
+	<key>CFBundleDisplayName</key>
+	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.11.0</string>
+	<string>0.12.2</string>
 	<key>CFBundleVersion</key>
-	<string>16</string>
+	<string>19</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Murmur uses the microphone to transcribe your dictation locally.</string>
+	<string>Corvanib uses the microphone to transcribe your dictation locally.</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>
-	<string>https://updates.murmur.bonusobjective.com/appcast.xml</string>
+	<string>https://updates.corvanib.com/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>QM0eOU3jfwrILNbsUq/5/FaI4J+NRwQDm8KK3IQNjNQ=</string>
 </dict>

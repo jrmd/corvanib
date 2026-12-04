@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   test:
-    name: MurmurCore tests
+    name: CorvanibCore tests
     # macos-26 is GitHub's Apple Silicon macOS 26 image, which ships Xcode 26.
     runs-on: macos-26
     timeout-minutes: 30
@@ -34,7 +34,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-swiftpm-
 
-      # TidyLiveTests skip themselves unless MURMUR_LIVE=1, so no models are
+      # TidyLiveTests skip themselves unless CORVANIB_LIVE=1, so no models are
       # downloaded here and no secrets are needed.
       - name: swift test
         run: swift test
@@ -57,8 +57,8 @@ jobs:
       - name: Build Debug
         run: |
           xcodebuild \
-            -project Murmur.xcodeproj \
-            -scheme Murmur \
+            -project Corvanib.xcodeproj \
+            -scheme Corvanib \
             -configuration Debug \
             -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath build/DerivedData \
@@ -70,8 +70,8 @@ jobs:
       - name: Build Release
         run: |
           xcodebuild \
-            -project Murmur.xcodeproj \
-            -scheme Murmur \
+            -project Corvanib.xcodeproj \
+            -scheme Corvanib \
             -configuration Release \
             -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath build/DerivedData \

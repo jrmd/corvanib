@@ -127,11 +127,11 @@
       "comment": "Setup banner. The placeholder is a bold lead-in sentence."
     },
     {
-      "key": "%@ has no GGUF files Murmur can run. Look for a repo with “GGUF” in its name.",
+      "key": "%@ has no GGUF files Corvanib can run. Look for a repo with “GGUF” in its name.",
       "comment": "Error in the custom clean-up sheet when the Hugging Face repo has no usable GGUF file. The placeholder is the repo name."
     },
     {
-      "key": "%@ macOS often needs Murmur to restart before the shortcut works. You’ll come straight back to this step.",
+      "key": "%@ macOS often needs Corvanib to restart before the shortcut works. You’ll come straight back to this step.",
       "comment": "Setup banner. The placeholder is a bold lead-in sentence."
     },
     {
@@ -140,7 +140,7 @@
     },
     {
       "key": "%@ so macOS applies the change.",
-      "comment": "Setup instruction. The placeholder is a bold “Relaunch Murmur”."
+      "comment": "Setup instruction. The placeholder is a bold “Relaunch Corvanib”."
     },
     {
       "key": "%@ · %@ ready",
@@ -163,7 +163,7 @@
       "comment": "VoiceOver: the dictation will stop recording in 30 seconds."
     },
     {
-      "key": "A soft tick when Murmur starts and stops listening.",
+      "key": "A soft tick when Corvanib starts and stops listening.",
       "comment": "Subtitle of the play-sounds toggle."
     },
     {
@@ -183,7 +183,7 @@
       "comment": "Settings permission row, and the name of the macOS Accessibility pane."
     },
     {
-      "key": "Accessibility lets Murmur paste your finished dictation into the app you’re using.",
+      "key": "Accessibility lets Corvanib paste your finished dictation into the app you’re using.",
       "comment": "Lead paragraph on the accessibility step."
     },
     {
@@ -199,7 +199,7 @@
       "comment": "Button that adds a dictionary entry."
     },
     {
-      "key": "Add names, brands and jargon that come out wrong,\nand Murmur will swap them in every time.",
+      "key": "Add names, brands and jargon that come out wrong,\nand Corvanib will swap them in every time.",
       "comment": "Dictionary empty state detail."
     },
     {
@@ -272,11 +272,11 @@
     },
     {
       "key": "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM2.5-350M · LFM Open License v1.0",
-      "comment": "Acknowledgements description for Murmur Clean 350M."
+      "comment": "Acknowledgements description for Corvanib Clean 350M."
     },
     {
       "key": "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM3-1.7B · LFM Open License v1.0",
-      "comment": "Acknowledgements description for Murmur Clean 1.7B."
+      "comment": "Acknowledgements description for Corvanib Clean 1.7B."
     },
     {
       "key": "Built with",
@@ -287,7 +287,7 @@
       "comment": "Button that abandons the import."
     },
     {
-      "key": "Changes save automatically. Murmur listens for the shortcut even when it’s in the background.",
+      "key": "Changes save automatically. Corvanib listens for the shortcut even when it’s in the background.",
       "comment": "Footer of the Shortcut section in Settings."
     },
     {
@@ -315,7 +315,7 @@
       "comment": "Menu toggle that turns the clean-up pass on or off."
     },
     {
-      "key": "Clean-up failed, so Murmur pasted the raw transcript.",
+      "key": "Clean-up failed, so Corvanib pasted the raw transcript.",
       "comment": "Menu banner message when the clean-up model failed."
     },
     {
@@ -324,11 +324,11 @@
     },
     {
       "key": "Clean-up model by Bonus Objective, based on LFM2.5",
-      "comment": "Subtitle of the Murmur Clean model row in About."
+      "comment": "Subtitle of the Corvanib Clean model row in About."
     },
     {
       "key": "Clean-up model by Bonus Objective, based on LFM3",
-      "comment": "Subtitle of the Murmur Clean 1.7B model row in About."
+      "comment": "Subtitle of the Corvanib Clean 1.7B model row in About."
     },
     {
       "key": "Clean-up skipped",
@@ -412,7 +412,7 @@
     },
     {
       "key": "Couldn't paste — text copied to clipboard",
-      "comment": "Error shown when Murmur could not paste the text and left it on the clipboard instead."
+      "comment": "Error shown when Corvanib could not paste the text and left it on the clipboard instead."
     },
     {
       "key": "Couldn’t dictate",
@@ -440,7 +440,7 @@
     },
     {
       "key": "Diagnostic log",
-      "comment": "Label of the button that exports a private log of what Murmur was doing, to send when the app crashes."
+      "comment": "Label of the button that exports a private log of what Corvanib was doing, to send when the app crashes."
     },
     {
       "key": "Diagnostics",
@@ -452,7 +452,7 @@
     },
     {
       "key": "Dictation history",
-      "comment": "Title of the setting that chooses how many recent dictations Murmur remembers."
+      "comment": "Title of the setting that chooses how many recent dictations Corvanib remembers."
     },
     {
       "key": "Dictation shortcut",
@@ -539,7 +539,7 @@
       "comment": ""
     },
     {
-      "key": "Fix names and jargon Murmur mishears.\nReplacements run on your Mac before text is pasted.",
+      "key": "Fix names and jargon Corvanib mishears.\nReplacements run on your Mac before text is pasted.",
       "comment": "Header of the dictionary tab."
     },
     {
@@ -647,7 +647,7 @@
       "comment": "Settings permission row, and the name of the macOS Input Monitoring pane."
     },
     {
-      "key": "Input Monitoring lets Murmur notice your shortcut while another app is in front.",
+      "key": "Input Monitoring lets Corvanib notice your shortcut while another app is in front.",
       "comment": "Lead paragraph on the input monitoring step."
     },
     {
@@ -668,7 +668,7 @@
     },
     {
       "key": "Launch at login",
-      "comment": "Toggle that starts Murmur when the user logs in."
+      "comment": "Toggle that starts Corvanib when the user logs in."
     },
     {
       "key": "Launch at login: %@",
@@ -751,7 +751,7 @@
       "comment": "Microphone step: confirmation that the permission is in place."
     },
     {
-      "key": "Microphone access was denied. Turn Murmur on in System Settings › Privacy & Security › Microphone.",
+      "key": "Microphone access was denied. Turn Corvanib on in System Settings › Privacy & Security › Microphone.",
       "comment": "Microphone step: the permission was refused."
     },
     {
@@ -787,51 +787,51 @@
       "comment": "Name of an extra mouse button shown on a shortcut keycap; the number is the button's position, 4 for the first side button."
     },
     {
-      "key": "Murmur Clean is English-only. For other languages, try a multilingual custom model.",
-      "comment": "Hint shown when an English-only Murmur Clean model is selected on a non-English Mac."
+      "key": "Corvanib Clean is English-only. For other languages, try a multilingual custom model.",
+      "comment": "Hint shown when an English-only Corvanib Clean model is selected on a non-English Mac."
     },
     {
-      "key": "Murmur app icon",
+      "key": "Corvanib app icon",
       "comment": "Accessibility label of the app icon."
     },
     {
-      "key": "Murmur can’t use the microphone.",
+      "key": "Corvanib can’t use the microphone.",
       "comment": "Message in the dictation overlay when microphone permission was refused."
     },
     {
-      "key": "Murmur can’t use the microphone. Allow it in System Settings › Privacy & Security › Microphone.",
+      "key": "Corvanib can’t use the microphone. Allow it in System Settings › Privacy & Security › Microphone.",
       "comment": "Error shown when microphone permission was refused."
     },
     {
-      "key": "Murmur is busy with another dictation. Try again in a moment.",
+      "key": "Corvanib is busy with another dictation. Try again in a moment.",
       "comment": "Error shown when a dictation is started while one is already running."
     },
     {
-      "key": "Murmur is free and open source under the MIT License.",
+      "key": "Corvanib is free and open source under the MIT License.",
       "comment": "Subtitle of the source code row."
     },
     {
-      "key": "Murmur is still setting up its local models.",
+      "key": "Corvanib is still setting up its local models.",
       "comment": "Message in the dictation overlay when the models are still loading."
     },
     {
-      "key": "Murmur is still setting up its local models. Try again in a moment.",
+      "key": "Corvanib is still setting up its local models. Try again in a moment.",
       "comment": "Error shown when dictation starts before the models finished loading."
     },
     {
-      "key": "Murmur listens only while you hold your dictation shortcut.",
+      "key": "Corvanib listens only while you hold your dictation shortcut.",
       "comment": "Subtitle in the illustration of the macOS microphone permission prompt."
     },
     {
-      "key": "Murmur lives in your menu bar",
+      "key": "Corvanib lives in your menu bar",
       "comment": "Setup tip title."
     },
     {
-      "key": "Murmur needs your microphone to hear you while you dictate. It only listens while you hold your dictation shortcut.",
+      "key": "Corvanib needs your microphone to hear you while you dictate. It only listens while you hold your dictation shortcut.",
       "comment": "Lead paragraph on the microphone step."
     },
     {
-      "key": "Murmur · %@",
+      "key": "Corvanib · %@",
       "comment": "Accessibility label of the menu-bar item: the app name, a middle dot, then the current state such as Listening."
     },
     {
@@ -852,7 +852,7 @@
     },
     {
       "key": "Never",
-      "comment": "Shown as the last update check time when Murmur has never checked."
+      "comment": "Shown as the last update check time when Corvanib has never checked."
     },
     {
       "key": "No matches",
@@ -915,7 +915,7 @@
       "comment": "Link button that opens a licence page in the browser."
     },
     {
-      "key": "Open Murmur",
+      "key": "Open Corvanib",
       "comment": "Button in the dictation overlay that brings the app forward."
     },
     {
@@ -955,7 +955,7 @@
       "comment": "Menu row that pastes the previous dictation again."
     },
     {
-      "key": "Paste a Hugging Face model page that has GGUF files. Murmur downloads one file and runs it on your Mac. Check the model’s licence on its page first.",
+      "key": "Paste a Hugging Face model page that has GGUF files. Corvanib downloads one file and runs it on your Mac. Check the model’s licence on its page first.",
       "comment": "Description at the top of the custom clean-up model sheet."
     },
     {
@@ -1072,18 +1072,18 @@
     },
     {
       "key": "Q4 is quantised for memory-constrained Macs (~1.1 GB) and runs slightly faster, with a small drop in accuracy.",
-      "comment": "Explanation of the Q4 version of Murmur Clean 1.7B."
+      "comment": "Explanation of the Q4 version of Corvanib Clean 1.7B."
     },
     {
       "key": "Q8 is higher precision and more accurate (~1.85 GB). Choose Q4 for memory-constrained Macs.",
-      "comment": "Explanation of the Q8 version of Murmur Clean 1.7B."
+      "comment": "Explanation of the Q8 version of Corvanib Clean 1.7B."
     },
     {
       "key": "Queued. Starts after Parakeet.",
       "comment": "Model row note: this download waits for the speech model."
     },
     {
-      "key": "Quit Murmur",
+      "key": "Quit Corvanib",
       "comment": "Menu row that quits the app."
     },
     {
@@ -1092,7 +1092,7 @@
     },
     {
       "key": "Reached the 5-minute limit",
-      "comment": "Notice shown when a recording hit Murmur's maximum length and was stopped automatically."
+      "comment": "Notice shown when a recording hit Corvanib's maximum length and was stopped automatically."
     },
     {
       "key": "Ready",
@@ -1103,7 +1103,7 @@
       "comment": "Menu row that expands to list the last few dictations, each one copyable."
     },
     {
-      "key": "Recent dictations to copy from the menu bar. Kept in memory only, and forgotten when Murmur quits.",
+      "key": "Recent dictations to copy from the menu bar. Kept in memory only, and forgotten when Corvanib quits.",
       "comment": "Subtitle under the dictation history setting. Nothing is written to disk."
     },
     {
@@ -1123,7 +1123,7 @@
       "comment": "Setup shortcut step: start recording a shortcut."
     },
     {
-      "key": "Relaunch Murmur",
+      "key": "Relaunch Corvanib",
       "comment": "Setup footer: restart the app so macOS applies the input monitoring permission."
     },
     {
@@ -1255,7 +1255,7 @@
       "comment": "Label of the total disk usage row."
     },
     {
-      "key": "Speak naturally. Murmur transcribes and tidies up your words, then types them into whatever app you’re using.",
+      "key": "Speak naturally. Corvanib transcribes and tidies up your words, then types them into whatever app you’re using.",
       "comment": "Lead paragraph on the welcome screen."
     },
     {
@@ -1347,7 +1347,7 @@
       "comment": "Label of the system prompt editor."
     },
     {
-      "key": "Tap what Murmur misheard",
+      "key": "Tap what Corvanib misheard",
       "comment": ""
     },
     {
@@ -1355,11 +1355,11 @@
       "comment": "Error in the custom clean-up sheet when the pasted link is not a Hugging Face model page."
     },
     {
-      "key": "That’s it. Murmur asks once and remembers.",
+      "key": "That’s it. Corvanib asks once and remembers.",
       "comment": "Setup step: the last instruction on the microphone step."
     },
     {
-      "key": "The chosen microphone isn’t connected, so Murmur uses the system default.",
+      "key": "The chosen microphone isn’t connected, so Corvanib uses the system default.",
       "comment": ""
     },
     {
@@ -1367,11 +1367,11 @@
       "comment": "Message in the save panel when exporting the diagnostic log."
     },
     {
-      "key": "The microphone changed while Murmur was listening. Try again.",
+      "key": "The microphone changed while Corvanib was listening. Try again.",
       "comment": "Error shown when the audio input route changed mid-recording."
     },
     {
-      "key": "The model changed while Murmur was working. Try again.",
+      "key": "The model changed while Corvanib was working. Try again.",
       "comment": "Error shown when a model switch interrupted a dictation."
     },
     {
@@ -1424,7 +1424,7 @@
     },
     {
       "key": "Version",
-      "comment": "Label for choosing between the Q8 and Q4 versions of Murmur Clean 1.7B."
+      "comment": "Label for choosing between the Q8 and Q4 versions of Corvanib Clean 1.7B."
     },
     {
       "key": "Version %@ (%@)",
@@ -1436,14 +1436,14 @@
     },
     {
       "key": "Waiting for System Settings",
-      "comment": "Status pill: the user was sent to System Settings and Murmur is waiting for the switch."
+      "comment": "Status pill: the user was sent to System Settings and Corvanib is waiting for the switch."
     },
     {
-      "key": "Welcome to Murmur",
+      "key": "Welcome to Corvanib",
       "comment": "Title of the setup window, also used as its accessibility title."
     },
     {
-      "key": "What Murmur wrote",
+      "key": "What Corvanib wrote",
       "comment": ""
     },
     {
@@ -1456,7 +1456,7 @@
     },
     {
       "key": "Working…",
-      "comment": "Status badge in the menu: Murmur is transcribing or tidying."
+      "comment": "Status badge in the menu: Corvanib is transcribing or tidying."
     },
     {
       "key": "Works in every app",
@@ -1483,7 +1483,7 @@
       "comment": "Start of the practice result, before the words the user dictated. Ends with an opening curly quote."
     },
     {
-      "key": "You skipped the model download, so dictation is off for now. Download the models any time in Settings › Models and Murmur starts working.",
+      "key": "You skipped the model download, so dictation is off for now. Download the models any time in Settings › Models and Corvanib starts working.",
       "comment": "Lead paragraph when the model download was skipped."
     },
     {
@@ -1512,7 +1512,7 @@
     },
     {
       "key": "heard",
-      "comment": "Placeholder in the dictionary table: the word Murmur mishears."
+      "comment": "Placeholder in the dictionary table: the word Corvanib mishears."
     },
     {
       "key": "macOS shows a prompt. Choose %@.",
@@ -1531,7 +1531,7 @@
       "comment": "Menu header after the shortcut keycaps."
     },
     {
-      "key": "“Murmur” would like to access the microphone.",
+      "key": "“Corvanib” would like to access the microphone.",
       "comment": "Illustration of the macOS microphone permission prompt."
     },
     {

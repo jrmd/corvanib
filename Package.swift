@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "MurmurCore",
+    name: "CorvanibCore",
     platforms: [.macOS(.v14)],
     products: [
-        .library(name: "MurmurCore", targets: ["MurmurCore"])
+        .library(name: "CorvanibCore", targets: ["CorvanibCore"])
     ],
     dependencies: [
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.17.7")
@@ -17,8 +17,8 @@ let package = Package(
             checksum: "feba05e0b7cb5e682ae3354abb455bf9723ae2cc95c69e24d073264e6a34d759"
         ),
         .target(name: "MicrophoneBridge"),
-        .target(name: "MurmurCore", dependencies: ["MicrophoneBridge", .product(name: "FluidAudio", package: "FluidAudio"), "llama"]),
-        .testTarget(name: "MurmurCoreTests", dependencies: ["MurmurCore"])
+        .target(name: "CorvanibCore", dependencies: ["MicrophoneBridge", .product(name: "FluidAudio", package: "FluidAudio"), "llama"]),
+        .testTarget(name: "CorvanibCoreTests", dependencies: ["CorvanibCore"])
     ],
     swiftLanguageModes: [.v5]
 )

@@ -1,6 +1,6 @@
 # Third-party notices
 
-Murmur itself is released under the [MIT License](LICENSE). It builds on the following software and models, each under its own terms. The same list is available in the app under Settings → About → Acknowledgements.
+Corvanib itself is released under the [MIT License](LICENSE). It builds on the following software and models, each under its own terms. The same list is available in the app under Settings → About → Acknowledgements.
 
 ## Software
 
@@ -20,11 +20,11 @@ Models are not part of this repository or of the app download. They are fetched 
 | --- | --- | --- |
 | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (NVIDIA) | Speech recognition (v2 also available) | CC BY 4.0 |
 | [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) (moondream) | Speech recognition, post-trained from v3 | CC BY 4.0 |
-| [Murmur Clean 350M v2](https://huggingface.co/bonusobjective/murmur-clean-350m-v2) (Bonus Objective) | Clean-up, fine-tuned from Liquid AI LFM2.5-350M (v1 also available) | LFM Open License v1.0 |
-| [Murmur Clean 1.7B](https://huggingface.co/bonusobjective/murmur-clean-1.7b) (Bonus Objective) | Higher-accuracy clean-up (Q8 and Q4), fine-tuned from Liquid AI LFM3-1.7B-Base | LFM Open License v1.0 |
+| [Corvanib Clean 350M v2](https://huggingface.co/bonusobjective/corvanib-clean-350m-v2) (Bonus Objective) | Clean-up, fine-tuned from Liquid AI LFM2.5-350M (v1 also available) | LFM Open License v1.0 |
+| [Corvanib Clean 1.7B](https://huggingface.co/bonusobjective/corvanib-clean-1.7b) (Bonus Objective) | Higher-accuracy clean-up (Q8 and Q4), fine-tuned from Liquid AI LFM3-1.7B-Base | LFM Open License v1.0 |
 
 Any custom clean-up model you choose in Settings is governed by the license of its Hugging Face repository.
 
 ## Design assets
 
-The app icon and menu bar icons in `murmur-icons` and `Sources/Murmur/Assets.xcassets` are part of this repository and covered by the MIT License. If you distribute a modified build, please use your own name and icon.
+The app icon and menu bar icons in `corvanib-icons` and `Sources/Corvanib/Assets.xcassets` are part of this repository and covered by the MIT License. If you distribute a modified build, please use your own name and icon.

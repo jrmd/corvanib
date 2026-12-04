@@ -1,0 +1,640 @@
+import Foundation
+import AVFoundation
+import FluidAudio
+
+public struct DictationResult: Sendable {
+    public let raw: String
+    public let final: String
+    /// Why clean-up was skipped when the raw transcript had to be used instead (nil when clean-up ran or was switched off).
+    public let cleanupFailure: String?
+    /// How long the tidy step took, when it ran.
+    public let cleanupDuration: TimeInterval?
+    public init(raw: String, final: String, cleanupFailure: String? = nil, cleanupDuration: TimeInterval? = nil) {
+        self.raw = raw; self.final = final; self.cleanupFailure = cleanupFailure; self.cleanupDuration = cleanupDuration
+    }
+}
+public enum DictationState: Sendable, Equatable { case idle, preparing, listening, transcribing, tidying, error(DictationError) }
+/// Something the app has to react to while a recording is running.
+public enum PipelineEvent: Sendable, Equatable { case maxDurationReached }
+public struct PrepareProgress: Sendable, Equatable, CustomStringConvertible {
+    public enum Target: Sendable, Equatable {
+        case speech(SpeechModel)
+        case cleanup(CleanupModel)
+        case ready
+    }
+    public enum Stage: Sendable, Equatable {
+        case preparing, downloading, loading, ready
+    }
+    public let phase: String
+    public let fractionCompleted: Double?
+    public let target: Target?
+    public let stage: Stage?
+    public init(phase: String, fractionCompleted: Double? = nil, target: Target? = nil, stage: Stage? = nil) {
+        self.phase = phase
+        self.fractionCompleted = fractionCompleted
+        self.target = target
+        self.stage = stage
+    }
+    public var description: String { fractionCompleted.map { "\(phase) — \(Int($0 * 100))%" } ?? phase }
+}
+
+/// Mixes multi-channel microphone buffers into mono so audio interfaces with the mic on input 2+ are not dropped
+/// when `AVAudioConverter` converts to 1-channel 16 kHz.
+enum AudioDownmixer {
+    static func mixToMono(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        let format = buffer.format
+        let channels = Int(format.channelCount)
+        guard channels > 1 else { return buffer }
+        let frames = Int(buffer.frameLength)
+        guard frames > 0, let monoFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: format.sampleRate, channels: 1, interleaved: false) else { return nil }
+        let source: AVAudioPCMBuffer
+        if format.commonFormat == .pcmFormatFloat32 && !format.isInterleaved {
+            source = buffer
+        } else {
+            guard let floatFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: format.sampleRate, channels: format.channelCount, interleaved: false),
+                  let converter = AVAudioConverter(from: format, to: floatFormat),
+                  let converted = AVAudioPCMBuffer(pcmFormat: floatFormat, frameCapacity: buffer.frameLength) else { return nil }
+            var supplied = false, error: NSError?
+            let status = converter.convert(to: converted, error: &error) { _, inputStatus in
+                if supplied { inputStatus.pointee = .noDataNow; return nil }
+                supplied = true; inputStatus.pointee = .haveData; return buffer
+            }
+            guard status != .error else { return nil }
+            source = converted
+        }
+        guard let srcChannels = source.floatChannelData,
+              let mono = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: source.frameLength),
+              let dst = mono.floatChannelData?[0] else { return nil }
+        let count = Int(source.frameLength)
+        mono.frameLength = source.frameLength
+        let scale = 1.0 / Float(channels)
+        for i in 0..<count {
+            var sum: Float = 0
+            for c in 0..<channels { sum += srcChannels[c][i] }
+            dst[i] = sum * scale
+        }
+        return mono
+    }
+}
+
+/// The decisions the pipeline makes about a recording, kept pure so they can be tested without a microphone or a model.
+enum PipelineRules {
+    static let sampleRate = 16_000
+    /// FluidAudio rejects anything shorter than 0.3 s (`ASRConstants.minimumRequiredSamples`), so a stray tap is dropped instead.
+    static let minimumSamples = 4_800
+    /// Five minutes of audio; anything longer is dropped rather than buffered.
+    static let maximumSamples = 5 * 60 * sampleRate
+    /// Whether a start that was waiting for the microphone is still the recording the app wants.
+    static func isCurrent(start: Int, current: Int) -> Bool { start == current }
+    /// Whether the captured audio is long enough for the speech model.
+    static func isTranscribable(_ sampleCount: Int) -> Bool { sampleCount >= minimumSamples }
+    /// Whether the capture may keep appending samples.
+    static func accepts(_ sampleCount: Int) -> Bool { sampleCount < maximumSamples }
+    /// Whether the models may be freed: only when nothing is being recorded, transcribed or loaded.
+    static func canUnload(in state: DictationState) -> Bool {
+        switch state {
+        case .idle, .error: true
+        case .preparing, .listening, .transcribing, .tidying: false
+        }
+    }
+    /// `kAudioUnitErr_FormatNotSupported`: the engine was started against a format the hardware no longer has,
+    /// which is what a Bluetooth headset switching to its hands-free profile looks like.
+    static let formatNotSupported = -10868
+    /// Whether a failure to open the microphone was the input changing under the engine rather than a broken device.
+    static func isRouteChange(_ error: Error) -> Bool {
+        if error is DictationError { return false }
+        let error = error as NSError
+        return error.domain == "com.apple.coreaudio.avfaudio" && error.code == formatNotSupported
+    }
+    /// What the user is told when the microphone could not be opened: a route change gets the app's own wording.
+    static func startFailure(_ error: Error) -> Error {
+        isRouteChange(error) ? DictationError(.microphoneChanged, "The microphone changed while it was opening.") : error
+    }
+}
+
+/// What the listening timer shows: a count-up, then a countdown for the last seconds before the recording limit cuts in.
+public struct ListeningCountdown: Equatable, Sendable {
+    public static let warningThreshold: TimeInterval = 30
+    public let isWarning: Bool
+    /// Whole seconds until the limit, rounded up and never negative.
+    public let remainingSeconds: Int
+    /// `m:ss` counting up, then `-0:ss` counting down so it fits the island's right wing.
+    public let formatted: String
+
+    public init(elapsed: TimeInterval, limit: TimeInterval = DictationPipeline.maximumDuration, warningThreshold: TimeInterval = ListeningCountdown.warningThreshold) {
+        let elapsed = max(0, elapsed)
+        remainingSeconds = Int(max(0, limit - elapsed).rounded(.up))
+        isWarning = limit - elapsed <= warningThreshold
+        let whole = Int(elapsed)
+        formatted = isWarning ? String(format: "-%d:%02d", remainingSeconds / 60, remainingSeconds % 60) : String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+}
+
+private final class Broadcast<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuations: [UUID: AsyncStream<Value>.Continuation] = [:]
+    private var latest: Value?
+    init(_ initial: Value? = nil) { latest = initial }
+    func stream() -> AsyncStream<Value> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { c in
+            let id = UUID(); lock.lock(); continuations[id] = c; if let latest { c.yield(latest) }; lock.unlock()
+            c.onTermination = { [weak self] _ in self?.remove(id) }
+        }
+    }
+    private func remove(_ id: UUID) { lock.lock(); continuations.removeValue(forKey: id); lock.unlock() }
+    func send(_ value: Value) { lock.lock(); latest = value; let targets = Array(continuations.values); lock.unlock(); targets.forEach { $0.yield(value) } }
+}
+
+private final class Capture: @unchecked Sendable {
+    /// A new engine per start attempt: after a route change the old engine's input node keeps the previous format,
+    /// and starting it against the new hardware fails with -10868 every time. Accessed only on `control`.
+    private var engine: AVAudioEngine?
+    private let lock = NSLock()
+    private var samples = [Float]()
+    private var failure: Error?
+    private var observer: NSObjectProtocol?
+    private var stopped = false
+    private var limitSent = false
+    private var tapInstalled = false // Accessed only on control.
+    private var restarts = 0
+    private var loggedConversionFailure = false
+    private let startedAt = Date()
+    /// Serializes starting, restarting and stopping the engine, which a route change would otherwise race with.
+    private let control = DispatchQueue(label: "corvanib.capture.control")
+    private static let maxRestarts = 8
+    private static let restartAttempts = 5
+    private static let restartDelay: TimeInterval = 0.2
+    private let levels: Broadcast<Float>
+    private let onLimit: @Sendable () -> Void
+    private let preferredDeviceUID: String?
+    init(levels: Broadcast<Float>, preferredDeviceUID: String?, onLimit: @escaping @Sendable () -> Void) {
+        self.levels = levels; self.preferredDeviceUID = preferredDeviceUID; self.onLimit = onLimit
+        self.samples.reserveCapacity(PipelineRules.sampleRate * 10)
+    }
+    /// Starts the engine and keeps it running across route changes. Bluetooth headsets switch from their output
+    /// profile to the hands-free one the moment the microphone opens, which changes the format and stops the engine;
+    /// that is expected, so the capture restarts itself on the new format instead of failing.
+    func start() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            control.async { [self] in
+                DiagnosticLog.log(.audio, "capture starting · \(AudioDevices.summary())")
+                do {
+                    try startWhenInputSettles()
+                    continuation.resume()
+                } catch {
+                    DiagnosticLog.log(.audio, "capture failed to start: \(DiagnosticLog.describe(error))")
+                    lock.lock(); stopped = true; lock.unlock()
+                    tearDownEngine()
+                    continuation.resume(throwing: PipelineRules.startFailure(error))
+                }
+            }
+        }
+    }
+    /// Builds a fresh engine, reads the input's current format, taps it and starts it. Must run on `control`.
+    private func installTapAndStart() throws {
+        guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false) else {
+            throw DictationError(.other, "Could not create the transcription audio format.")
+        }
+        tearDownEngine()
+        let engine = AVAudioEngine()
+        self.engine = engine
+        let obs = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self, weak engine] _ in
+            DiagnosticLog.log(.audio, "engine configuration change · \(AudioDevices.summary())")
+            self?.control.async {
+                // A change from an engine that was already replaced is stale; the current one gets its own.
+                guard let self, let engine, self.engine === engine else { return }
+                self.restart()
+            }
+        }
+        lock.lock(); observer = obs; lock.unlock()
+        var converter: AVAudioConverter?
+        var lastFormat: AVAudioFormat?
+        try MicrophoneInput.start(engine, bufferSize: 4096, preferredDeviceUID: preferredDeviceUID) { [weak self] buffer, _ in
+            guard let self else { return }
+            let source = buffer.format
+            // Route changes can briefly deliver 0-frame or 0 Hz buffers before the new format settles.
+            guard buffer.frameLength > 0, source.sampleRate > 0 else { return }
+            let inputBuffer: AVAudioPCMBuffer
+            if source.channelCount > 1 {
+                guard let mixed = AudioDownmixer.mixToMono(buffer) else { return }
+                inputBuffer = mixed
+            } else {
+                inputBuffer = buffer
+            }
+            let inputFormat = inputBuffer.format
+            if lastFormat != source {
+                lastFormat = source
+                converter = AVAudioConverter(from: inputFormat, to: target)
+                self.control.async { [rate = source.sampleRate, channels = source.channelCount] in
+                    DiagnosticLog.log(.audio, "tap format \(rate) Hz, \(channels) ch")
+                }
+            }
+            guard let converter else {
+                self.lock.lock(); self.failure = DictationError(.other, "Unsupported microphone format."); self.lock.unlock()
+                return
+            }
+            let capacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * 16000 / inputFormat.sampleRate)) + 32
+            guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
+            var supplied = false, error: NSError?
+            let status = converter.convert(to: converted, error: &error) { _, inputStatus in
+                if supplied { inputStatus.pointee = .noDataNow; return nil }
+                supplied = true; inputStatus.pointee = .haveData; return inputBuffer
+            }
+            if status == .error {
+                self.lock.lock(); self.failure = DictationError(.other, error?.localizedDescription ?? "Audio conversion failed."); let first = !self.loggedConversionFailure; self.loggedConversionFailure = true; self.lock.unlock()
+                if first {
+                    self.control.async { [error] in
+                        DiagnosticLog.log(.audio, "audio conversion failed: \(error?.localizedDescription ?? "unknown")")
+                    }
+                }
+                return
+            }
+            guard let channel = converted.floatChannelData?[0] else { return }
+            let data = Array(UnsafeBufferPointer(start: channel, count: Int(converted.frameLength)))
+            let rms = data.isEmpty ? 0 : sqrt(data.reduce(Float(0)) { $0 + $1 * $1 } / Float(data.count))
+            self.lock.lock()
+            let room = PipelineRules.maximumSamples - self.samples.count
+            if room > 0 { self.samples.append(contentsOf: data.prefix(room)) }
+            let reachedLimit = self.samples.count >= PipelineRules.maximumSamples && !self.limitSent
+            if reachedLimit { self.limitSent = true }
+            self.lock.unlock()
+            if reachedLimit { self.onLimit() }
+            self.levels.send(min(1, rms * 5))
+        }
+        tapInstalled = true
+        DiagnosticLog.log(.audio, "engine running")
+    }
+    /// The route changed: rebuild the tap for the new format and carry on, keeping what was already recorded.
+    /// The device can take a moment to settle (its format may read as 0 Hz meanwhile), so a failed attempt is retried.
+    private func restart() {
+        guard !isFinished else { return }
+        lock.lock(); restarts += 1; let tooMany = restarts > Self.maxRestarts; lock.unlock()
+        DiagnosticLog.log(.audio, "route change \(restarts): rebuilding the capture (engine running: \(engine?.isRunning ?? false))")
+        guard !tooMany else { DiagnosticLog.log(.audio, "giving up: too many route changes"); fail(); return }
+        tearDownEngine()
+        do {
+            try startWhenInputSettles()
+        } catch {
+            tearDownEngine()
+            guard !isFinished else { return }
+            DiagnosticLog.log(.audio, "giving up: the capture could not be restarted")
+            fail()
+        }
+    }
+    private func startWhenInputSettles() throws {
+        var attempt = 1
+        while true {
+            guard !isFinished else { throw CancellationError() }
+            do {
+                try installTapAndStart()
+                return
+            } catch {
+                DiagnosticLog.log(.audio, "capture attempt \(attempt) failed: \(DiagnosticLog.describe(error))")
+                guard attempt < Self.restartAttempts else { throw error }
+                attempt += 1
+                Thread.sleep(forTimeInterval: Self.restartDelay)
+            }
+        }
+    }
+    /// Stops and drops the current engine, its tap and its route-change observer. Must run on `control`.
+    private func tearDownEngine() {
+        removeObserver()
+        guard let engine else { return }
+        if engine.isRunning { engine.stop() }
+        if tapInstalled { engine.inputNode.removeTap(onBus: 0) }
+        tapInstalled = false
+        self.engine = nil
+    }
+    private var isFinished: Bool { lock.lock(); defer { lock.unlock() }; return stopped || failure != nil }
+    private func fail() {
+        lock.lock(); if failure == nil { failure = DictationError(.microphoneChanged, "The microphone changed during recording.") }; lock.unlock()
+    }
+    func stop() async throws -> [Float] {
+        let alreadyStopped = lock.withLock { let was = stopped; stopped = true; return was }
+        removeObserver()
+        if !alreadyStopped {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                control.async { [self] in
+                    tearDownEngine()
+                    continuation.resume()
+                }
+            }
+            levels.send(0)
+        }
+        return try lock.withLock {
+            DiagnosticLog.log(.audio, "capture stopped · \(samples.count) samples (\(String(format: "%.1f", Double(samples.count) / Double(PipelineRules.sampleRate))) s of audio) over \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s · route changes: \(restarts) · failed: \(failure != nil)")
+            if let failure { throw failure }
+            return samples
+        }
+    }
+    private func removeObserver() {
+        lock.lock(); let observer = self.observer; self.observer = nil; lock.unlock()
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+}
+
+public actor DictationPipeline {
+    /// The longest recording in seconds, so the UI and the capture limit cannot disagree.
+    public static let maximumDuration = TimeInterval(PipelineRules.maximumSamples / PipelineRules.sampleRate)
+    private let progressEvents = Broadcast<PrepareProgress>()
+    private let levelEvents = Broadcast<Float>(0)
+    private let stateEvents = Broadcast<DictationState>(.idle)
+    private let pipelineEvents = Broadcast<PipelineEvent>()
+    private var currentState: DictationState = .idle
+    private var manager: AsrManager?
+    private var speechReady = false
+    private var tidierPrepared = false
+    private var capture: Capture?
+    private var tidier: any TextTidying
+    /// False when a tidier was injected (tests), in which case `setCleanupModel` leaves it alone.
+    private let swappableTidier: Bool
+    /// Optional speech-loader override used by unit tests to exercise `prepare()` without downloading FluidAudio models.
+    private let loadSpeechOverride: (@Sendable (SpeechModel) async throws -> Void)?
+    private var cleanupModel = CleanupModel.corvanibCleanV2
+    private let dictionary: DictionaryStore?
+    private var cleanupEnabled = true
+    private var cleanupLevel = CleanupLevel.balanced
+    private var preferredInputDeviceUID: String?
+    private var speechModel = SpeechModel.parakeetV3
+    /// Bumped whenever the loaded models change, so a prepare() that finishes late can tell it is stale.
+    private var modelGeneration = 0
+    /// Bumped by every start(), stop() and cancel(), so a start() still waiting for the microphone can tell it was overtaken.
+    private var startToken = 0
+    private static let emptyResult = DictationResult(raw: "", final: "")
+    public init(cleanupModel: CleanupModel = .corvanibCleanV2, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced) {
+        self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
+        tidier = LlamaTidier(model: cleanupModel); swappableTidier = true; dictionary = nil; loadSpeechOverride = nil
+    }
+    public init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced) {
+        self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
+        swappableTidier = false; dictionary = nil; loadSpeechOverride = nil
+    }
+    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibCleanV2, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil) {
+        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID
+        tidier = LlamaTidier(model: cleanupModel); swappableTidier = true; loadSpeechOverride = nil
+    }
+    public init(dictionary: DictionaryStore, tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced) {
+        self.dictionary = dictionary; self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
+        swappableTidier = false; loadSpeechOverride = nil
+    }
+    init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, loadSpeech: @escaping @Sendable (SpeechModel) async throws -> Void) {
+        self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
+        swappableTidier = false; dictionary = nil; loadSpeechOverride = loadSpeech
+    }
+    public var isSpeechLoaded: Bool { speechReady }
+    /// Switch the clean-up pass on or off; turning it off unloads the clean-up model to free GPU memory.
+    public func setCleanupEnabled(_ enabled: Bool) async {
+        guard enabled != cleanupEnabled else { return }
+        cleanupEnabled = enabled
+        if !enabled {
+            tidierPrepared = false
+            await tidier.unload()
+        }
+    }
+    public func setCleanupLevel(_ level: CleanupLevel) { cleanupLevel = level }
+    /// The microphone to pin, or nil for the system default. Takes effect from the next recording.
+    public func setInputDeviceUID(_ uid: String?) { preferredInputDeviceUID = uid }
+    /// Choosing a different speech model unloads the current one; call `prepare()` to load it.
+    public func setSpeechModel(_ model: SpeechModel) { if model != speechModel { speechModel = model; manager = nil; speechReady = false; modelGeneration &+= 1 } }
+    /// Choosing a different clean-up model unloads the current one; call `prepare()` to download and load the new one.
+    /// `reload` rebuilds the tidier even for the same model, for a custom model whose file changed.
+    public func setCleanupModel(_ model: CleanupModel, reload: Bool = false) async {
+        guard swappableTidier, reload || model != cleanupModel else { return }
+        modelGeneration &+= 1
+        tidierPrepared = false
+        await tidier.unload()
+        cleanupModel = model; tidier = LlamaTidier(model: model)
+    }
+    public func unloadSpeech() { manager = nil; speechReady = false; modelGeneration &+= 1 }
+    public func unloadCleanup() async { modelGeneration &+= 1; tidierPrepared = false; await tidier.unload() }
+    /// Frees both models to give the memory back, but only while nothing is recording, transcribing or loading.
+    /// The files stay on disk; `prepare()` loads them again. Returns whether anything was unloaded.
+    @discardableResult
+    public func unloadIfIdle(reason: String) async -> Bool {
+        guard PipelineRules.canUnload(in: currentState) else {
+            DiagnosticLog.log(.models, "unload skipped (\(reason)): busy · state \(currentState)")
+            return false
+        }
+        DiagnosticLog.log(.models, "unloading (\(reason)) · \(DiagnosticLog.memory())")
+        // Cleared before the first await so a start() that gets in during the unload sees no models rather than half of them.
+        manager = nil; speechReady = false; tidierPrepared = false; modelGeneration &+= 1
+        await tidier.unload()
+        DiagnosticLog.log(.models, "unloaded · \(DiagnosticLog.memory())")
+        return true
+    }
+    /// Whether the speech model is loaded, which is what `start()` needs.
+    public var isLoaded: Bool { manager != nil || speechReady }
+    public var progress: AsyncStream<PrepareProgress> { progressEvents.stream() }
+    public var audioLevel: AsyncStream<Float> { levelEvents.stream() }
+    public var state: AsyncStream<DictationState> { stateEvents.stream() }
+    /// Recording events the app has to act on, such as the recording hitting its maximum length.
+    public var events: AsyncStream<PipelineEvent> { pipelineEvents.stream() }
+    func setState(_ value: DictationState) {
+        currentState = value; stateEvents.send(value)
+        if case .error(let error) = value { DiagnosticLog.log(.pipeline, "state error · \(error.kind): \(error.message)") }
+        else { DiagnosticLog.log(.pipeline, "state \(value)") }
+    }
+    /// A failure the app can switch on: our own errors keep their kind, anything from another layer becomes `.other`.
+    private static func published(_ error: Error) -> DictationError {
+        if let error = error as? DictationError { return error }
+        return DictationError(.other, error.localizedDescription)
+    }
+    public func prepare() async throws {
+        guard currentState == .idle || isError else { throw DictationError(.busy, "Dictation is busy.") }
+        let generation = modelGeneration
+        setState(.preparing)
+        let began = Date()
+        func took() -> String { String(format: "%.1f s", Date().timeIntervalSince(began)) }
+        DiagnosticLog.log(.models, "prepare begin · speech \(speechModel.shortName) (installed: \(speechModel.isInstalled)) · clean-up \(cleanupEnabled ? cleanupModel.shortName : "off") · \(DiagnosticLog.memory())")
+        do {
+            let events = progressEvents
+            if !speechReady {
+                let speech = speechModel
+                let speechName = speech.shortName
+                progressEvents.send(.init(phase: "Preparing \(speechName)", target: .speech(speech), stage: .preparing))
+                if let loadSpeechOverride {
+                    try await loadSpeechOverride(speech)
+                    try ensureCurrent(generation)
+                    speechReady = true
+                } else {
+                    let models = try await AsrModels.downloadAndLoad(version: speech.asrVersion, progressHandler: { p in
+                        events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: p.fractionCompleted, target: .speech(speech), stage: .preparing))
+                    })
+                    try ensureCurrent(generation)
+                    DiagnosticLog.log(.models, "speech model files ready after \(took()) · \(DiagnosticLog.memory())")
+                    let manager = AsrManager(config: .default); try await manager.loadModels(models)
+                    try ensureCurrent(generation)
+                    self.manager = manager
+                    speechReady = true
+                    DiagnosticLog.log(.models, "speech model loaded after \(took()) · \(DiagnosticLog.memory())")
+                }
+            }
+            if cleanupEnabled && !tidierPrepared {
+                let cleanup = cleanupModel
+                let cleanupName = cleanup.shortName
+                progressEvents.send(.init(phase: "Loading \(cleanupName)", target: .cleanup(cleanup), stage: .loading))
+                try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading)) })
+                try ensureCurrent(generation)
+                if cleanupEnabled {
+                    tidierPrepared = true
+                } else {
+                    await tidier.unload()
+                }
+            }
+            DiagnosticLog.log(.models, "prepare done after \(took()) · \(DiagnosticLog.memory())")
+            progressEvents.send(.init(phase: "Ready", fractionCompleted: 1, target: .ready, stage: .ready)); setState(.idle)
+        } catch let error as CancellationError {
+            // A cancelled prepare is not a failure to show; the caller asked for it.
+            DiagnosticLog.log(.models, "prepare cancelled after \(took())")
+            setState(.idle); throw error
+        } catch {
+            // A model swapped out from under us is not a failure the user should see as an error.
+            DiagnosticLog.log(.models, "prepare failed after \(took()): \(DiagnosticLog.describe(error))")
+            guard generation == modelGeneration else { setState(.idle); throw DictationError(.modelChanged, "The model changed while it was loading.") }
+            setState(.error(Self.published(error))); throw error
+        }
+    }
+    /// Downloads and verifies the active clean-up model on disk without loading it into GPU memory when clean-up is off.
+    public func downloadCleanupModel() async throws {
+        guard currentState == .idle || isError else { throw DictationError(.busy, "Dictation is busy.") }
+        let generation = modelGeneration
+        let cleanup = cleanupModel
+        let cleanupName = cleanup.shortName
+        let events = progressEvents
+        setState(.preparing)
+        let began = Date()
+        func took() -> String { String(format: "%.1f s", Date().timeIntervalSince(began)) }
+        DiagnosticLog.log(.models, "cleanup download begin · \(cleanupName) · \(DiagnosticLog.memory())")
+        do {
+            progressEvents.send(.init(phase: "Downloading \(cleanupName)", target: .cleanup(cleanup), stage: .downloading))
+            try await tidier.download(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading)) })
+            try ensureCurrent(generation)
+            if cleanupEnabled && !tidierPrepared {
+                progressEvents.send(.init(phase: "Loading \(cleanupName)", target: .cleanup(cleanup), stage: .loading))
+                try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading)) })
+                try ensureCurrent(generation)
+                if cleanupEnabled { tidierPrepared = true } else { await tidier.unload() }
+            }
+            DiagnosticLog.log(.models, "cleanup download done after \(took()) · \(DiagnosticLog.memory())")
+            progressEvents.send(.init(phase: "Ready", fractionCompleted: 1, target: .ready, stage: .ready)); setState(.idle)
+        } catch let error as CancellationError {
+            DiagnosticLog.log(.models, "cleanup download cancelled after \(took())")
+            setState(.idle); throw error
+        } catch {
+            DiagnosticLog.log(.models, "cleanup download failed after \(took()): \(DiagnosticLog.describe(error))")
+            guard generation == modelGeneration else { setState(.idle); throw DictationError(.modelChanged, "The model changed while it was loading.") }
+            setState(.error(Self.published(error))); throw error
+        }
+    }
+    private func ensureCurrent(_ generation: Int) throws {
+        guard generation == modelGeneration else { throw DictationError(.modelChanged, "The model changed while it was loading.") }
+    }
+    private var isError: Bool { if case .error = currentState { return true }; return false }
+    public func start() async throws {
+        guard (currentState == .idle || isError), manager != nil else { throw DictationError(.modelsNotReady, "Prepare models before recording, and wait for any current dictation to finish.") }
+        startToken &+= 1
+        let token = startToken
+        setState(.listening)
+        do {
+            let granted: Bool
+            let authorization = AVCaptureDevice.authorizationStatus(for: .audio)
+            DiagnosticLog.log(.pipeline, "start · microphone authorization \(authorization.rawValue) (3 = allowed) · \(DiagnosticLog.memory())")
+            if authorization == .authorized { granted = true }
+            else { granted = await AVCaptureDevice.requestAccess(for: .audio) }
+            // stop() or cancel() may have run while the permission prompt was up; then this recording is already over.
+            guard PipelineRules.isCurrent(start: token, current: startToken) else { DiagnosticLog.log(.pipeline, "start overtaken by a stop or cancel"); return }
+            guard granted else { throw DictationError(.microphoneDenied, "Microphone access was denied.") }
+            let events = pipelineEvents
+            let capture = Capture(levels: levelEvents, preferredDeviceUID: preferredInputDeviceUID, onLimit: { events.send(.maxDurationReached) })
+            try await capture.start()
+            // stop() or cancel() may have run while the microphone was opening; drop this capture cleanly.
+            guard PipelineRules.isCurrent(start: token, current: startToken) else {
+                DiagnosticLog.log(.pipeline, "start overtaken while microphone was opening")
+                _ = try? await capture.stop()
+                return
+            }
+            self.capture = capture
+        } catch let error as CancellationError {
+            if PipelineRules.isCurrent(start: token, current: startToken) { setState(.idle) }
+            throw error
+        } catch {
+            guard PipelineRules.isCurrent(start: token, current: startToken) else { return }
+            setState(.error(Self.published(error))); throw error
+        }
+    }
+    public func stop() async throws -> DictationResult {
+        // A stop with nothing recording at all is a no-op, not an error.
+        guard currentState == .listening else { return Self.emptyResult }
+        // A stop can also arrive while start() is still waiting for the microphone; then there is nothing to transcribe.
+        guard let capture else { startToken &+= 1; setState(.idle); return Self.emptyResult }
+        setState(.transcribing); self.capture = nil
+        do {
+            let samples = try await capture.stop()
+            // An accidental tap of the hotkey is not an error, it is just nothing to transcribe.
+            guard PipelineRules.isTranscribable(samples.count) else { DiagnosticLog.log(.pipeline, "recording too short to transcribe (\(samples.count) samples)"); setState(.idle); return Self.emptyResult }
+            guard let manager else { throw DictationError(.modelsNotReady, "The speech model was unloaded during recording.") }
+            var decoderState = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
+            let transcribeStart = Date()
+            DiagnosticLog.log(.pipeline, "transcribing \(samples.count) samples · \(DiagnosticLog.memory())")
+            let raw = try await manager.transcribe(samples, decoderState: &decoderState).text
+            DiagnosticLog.log(.pipeline, "transcribed in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(raw.count) characters · \(DiagnosticLog.memory())")
+            let selectedStore = dictionary
+            // A dictionary file that failed to load must not cost the user their dictation: carry on with what did load.
+            let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
+            let corrected = DictionaryReplacer.apply(raw, entries: entries)
+            DiagnosticLog.log(.pipeline, "dictionary: \(entries.count) entries · clean-up \(cleanupEnabled ? "on (\(cleanupLevel))" : "off")")
+            if cleanupEnabled { setState(.tidying) }
+            var final = corrected, failure: String?, duration: TimeInterval?
+            if cleanupEnabled, !corrected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let tidied = try await tidyPrepared(corrected, dictionary: entries, level: cleanupLevel)
+                final = tidied.text; failure = tidied.failure; duration = tidied.duration
+            }
+            let cleanupSummary: String
+            if let failure { cleanupSummary = "failed: \(failure)" }
+            else if let duration { cleanupSummary = String(format: "finished in %.2f s", duration) }
+            else { cleanupSummary = "skipped" }
+            DiagnosticLog.log(.pipeline, "dictation finished · \(final.count) characters · clean-up \(cleanupSummary)")
+            setState(.idle); return DictationResult(raw: raw, final: final, cleanupFailure: failure, cleanupDuration: duration)
+        } catch let error as CancellationError {
+            DiagnosticLog.log(.pipeline, "dictation cancelled")
+            setState(.idle); throw error
+        } catch { DiagnosticLog.log(.pipeline, "dictation failed: \(DiagnosticLog.describe(error))"); setState(.error(Self.published(error))); throw error }
+    }
+    /// Abandons the current recording without transcribing it.
+    public func cancel() async {
+        // Past this point the audio is already being transcribed; only a recording can be abandoned.
+        guard currentState == .listening else { return }
+        DiagnosticLog.log(.pipeline, "recording cancelled")
+        startToken &+= 1
+        let active = capture
+        capture = nil
+        if let active { _ = try? await active.stop() }
+        if currentState == .listening { setState(.idle) }
+    }
+    /// Ensures the clean-up model is prepared before tidying; a failed load or tidy still falls back to `text`.
+    func tidyPrepared(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> (text: String, failure: String?, duration: TimeInterval) {
+        if !tidierPrepared {
+            let started = Date()
+            let cleanup = cleanupModel
+            let cleanupName = cleanup.shortName
+            let events = progressEvents
+            let generation = modelGeneration
+            do {
+                try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading)) })
+                if generation == modelGeneration && cleanupEnabled { tidierPrepared = true }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                return (text, error.localizedDescription, Date().timeIntervalSince(started))
+            }
+        }
+        return try await Self.tidy(text, using: tidier, dictionary: dictionary, level: level)
+    }
+    /// A failed clean-up must never lose the dictation: fall back to the transcript and say why.
+    static func tidy(_ text: String, using tidier: any TextTidying, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> (text: String, failure: String?, duration: TimeInterval) {
+        let started = Date()
+        do { return (try await tidier.tidy(text, dictionary: dictionary, level: level), nil, Date().timeIntervalSince(started)) }
+        catch is CancellationError { throw CancellationError() }
+        catch { return (text, error.localizedDescription, Date().timeIntervalSince(started)) }
+    }
+}

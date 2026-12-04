@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Translation tooling for Sources/Murmur/Localizable.xcstrings.
+"""Translation tooling for Sources/Corvanib/Localizable.xcstrings.
 
   l10n.py export            write l10n/source.json (what translators work from)
   l10n.py merge  [lang...]  fold l10n/translations/<lang>.json into the catalog
@@ -12,8 +12,8 @@ import json, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CATALOG = ROOT / "Sources/Murmur/Localizable.xcstrings"
-INFO_PLIST_CATALOG = ROOT / "Sources/Murmur/InfoPlist.xcstrings"
+CATALOG = ROOT / "Sources/Corvanib/Localizable.xcstrings"
+INFO_PLIST_CATALOG = ROOT / "Sources/Corvanib/InfoPlist.xcstrings"
 L10N = ROOT / "l10n"
 SOURCE = L10N / "source.json"
 SHARDS = L10N / "translations"

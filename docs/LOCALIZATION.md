@@ -1,13 +1,13 @@
 # Localization
 
-Murmur's UI is localized with Xcode string catalogs (`Sources/Murmur/Localizable.xcstrings`
-and `Sources/Murmur/InfoPlist.xcstrings`). The source language is English (`en`), and all
+Corvanib's UI is localized with Xcode string catalogs (`Sources/Corvanib/Localizable.xcstrings`
+and `Sources/Corvanib/InfoPlist.xcstrings`). The source language is English (`en`), and all
 24 additional languages listed below are translated and validated in CI by `Packaging/l10n.py check`.
 
 ## Target languages
 
 The Parakeet v3 speech model understands 25 European languages, so those are the
-languages Murmur aims to speak:
+languages Corvanib aims to speak:
 
 bg, hr, cs, da, nl, en, et, fi, fr, de, el, hu, it, lv, lt, mt, pl, pt-PT, ro,
 sk, sl, es, sv, ru, uk
@@ -79,13 +79,13 @@ lives in the catalog entry, because a literal has nowhere to put one.
 
 ## Adding a language
 
-1. Open `Sources/Murmur/Localizable.xcstrings` in Xcode.
+1. Open `Sources/Corvanib/Localizable.xcstrings` in Xcode.
 2. Select the catalog, then add the language in the file inspector (or add a
    `localizations.<code>` object to each string by hand).
 3. Translate the entries. Leave `shouldTranslate: false` entries alone.
 4. Add the language to `CFBundleLocalizations` in `project/Info.plist` if it is
    not there yet.
-5. Build and check `Murmur.app/Contents/Resources/<code>.lproj/`.
+5. Build and check `Corvanib.app/Contents/Resources/<code>.lproj/`.
 
 `InfoPlist.xcstrings` holds the strings macOS reads from `Info.plist`, currently
 `NSMicrophoneUsageDescription`, translated into all 25 languages and checked by
@@ -96,12 +96,12 @@ comes from `PRODUCT_NAME`, which differs between the release and dev builds.
 
 These stay as they are in every language:
 
-- Product and model names: Murmur, Parakeet, Parakeet Ultra, Murmur Clean 350M,
-  Murmur Clean 1.7B, Q8, Q4, Hugging Face, GGUF, GitHub, FluidAudio, llama.cpp, Sparkle.
+- Product and model names: Corvanib, Parakeet, Parakeet Ultra, Corvanib Clean 350M,
+  Corvanib Clean 1.7B, Q8, Q4, Hugging Face, GGUF, GitHub, FluidAudio, llama.cpp, Sparkle.
 - Keyboard key glyphs and labels: ⌘ ⌥ ⌃ ⇧, fn, and the key names in
   `ShortcutLabel`.
 - Sample dictation text and the dictionary's example rows.
-- File names, such as the default `Murmur Dictionary.csv` export name.
+- File names, such as the default `Corvanib Dictionary.csv` export name.
 - URLs, SF Symbol names, `UserDefaults` keys, log text, and anything inside
   `#if DEBUG`.
 
@@ -109,7 +109,7 @@ In the catalog these are marked `"shouldTranslate": false`.
 
 ## Known gaps
 
-`MurmurCore` is a separate package and its strings are English only. The app
+`CorvanibCore` is a separate package and its strings are English only. The app
 never shows a package error message for a failure whose kind it knows: it maps
 `DictationError.Kind` to its own localized text in
 `AppController.localizedMessage(for:)`, and only `.other` falls back to the
