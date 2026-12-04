@@ -8,6 +8,7 @@ struct MenuContent: View {
     @ObservedObject var updates: UpdateController
     @Environment(\.openSettings) private var openSettings
     @State private var showDetails = false
+    @State private var contentHeight: CGFloat = 0
 
     private enum Status { case ready, setup, listening, working }
     private var status: Status {
@@ -58,6 +59,9 @@ struct MenuContent: View {
         }
         .padding(10)
         .frame(width: 340)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        .background(MenuBarWindowResizer(height: contentHeight))
     }
 
     // MARK: Header
@@ -407,5 +411,120 @@ private struct MenuToggleRow: View {
             Toggle(isOn: $isOn) { EmptyView() }.toggleStyle(.switch).labelsHidden().tint(.corvanibAccent).controlSize(.small)
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
+    }
+}
+
+/// Keeps the MenuBarExtra window, its glass border, and its shadow fitted to `height`.
+/// On macOS 26, shrinking a `.window`-styled MenuBarExtra can leave the outer Liquid Glass
+/// border and shadow at the previous taller height unless the window frame and chrome refresh.
+private struct MenuBarWindowResizer: NSViewRepresentable {
+    let height: CGFloat
+
+    final class HelperView: NSView {
+        var latestHeight: CGFloat = 0
+        var lastSyncedHeight: CGFloat = 0
+        var pendingSync: DispatchWorkItem?
+        var windowObserver: NSObjectProtocol?
+
+        deinit {
+            pendingSync?.cancel()
+            if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let windowObserver { NotificationCenter.default.removeObserver(windowObserver); self.windowObserver = nil }
+            guard let window else { return }
+            windowObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scheduleSync(forceShrinkRefresh: false) }
+            }
+            scheduleSync(forceShrinkRefresh: false)
+        }
+
+        @MainActor
+        func scheduleSync(forceShrinkRefresh: Bool) {
+            guard latestHeight > 0 else { return }
+            let target = latestHeight
+            let shrank = forceShrinkRefresh || (lastSyncedHeight > 0 && target + 0.5 < lastSyncedHeight)
+            pendingSync?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, window.isVisible, let contentView = window.contentView else { return }
+                    self.lastSyncedHeight = target
+                    Self.sync(window: window, contentView: contentView, contentHeight: target, shrank: shrank)
+                }
+            }
+            pendingSync = work
+            DispatchQueue.main.async(execute: work)
+        }
+
+        @MainActor
+        private static func sync(window: NSWindow, contentView: NSView, contentHeight: CGFloat, shrank: Bool) {
+            let safe = contentView.safeAreaInsets.top + contentView.safeAreaInsets.bottom
+            let targetContentHeight = ceil(contentHeight + safe)
+            let targetContentRect = NSRect(origin: .zero, size: CGSize(width: contentView.bounds.width, height: targetContentHeight))
+            let targetHeight = ceil(window.frameRect(forContentRect: targetContentRect).height)
+
+            if window.contentMinSize.height > targetContentHeight {
+                window.contentMinSize.height = targetContentHeight
+            }
+            if window.minSize.height > targetHeight {
+                window.minSize.height = targetHeight
+            }
+
+            var targetFrame = window.frame
+            let top = targetFrame.maxY
+            targetFrame.size.height = targetHeight
+            targetFrame.origin.y = top - targetHeight
+
+            let needsResize = abs(window.frame.height - targetHeight) > 0.5
+            let needsMacOS26BorderRefresh = shrank && ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26
+            guard needsResize || needsMacOS26BorderRefresh else { return }
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if needsResize {
+                window.setFrame(targetFrame, display: true, animate: false)
+            } else if needsMacOS26BorderRefresh {
+                // SwiftUI already shrank the window frame via Auto Layout, which on macOS 26 can leave
+                // the outer Liquid Glass border cached at the old height. setFrame with an identical rect
+                // is a no-op in AppKit, so bounce by 1 pt and restore atomically in the same transaction.
+                var nudge = targetFrame
+                nudge.size.height += 1
+                nudge.origin.y -= 1
+                window.setFrame(nudge, display: false, animate: false)
+                window.setFrame(targetFrame, display: true, animate: false)
+            }
+            if let frameView = contentView.superview {
+                refreshChrome(in: frameView, excluding: contentView)
+                window.updateConstraintsIfNeeded()
+                frameView.layoutSubtreeIfNeeded()
+            }
+            window.display()
+            CATransaction.commit()
+            window.invalidateShadow()
+        }
+
+        @MainActor
+        private static func refreshChrome(in view: NSView, excluding contentView: NSView) {
+            view.needsUpdateConstraints = true
+            view.needsLayout = true
+            view.needsDisplay = true
+            view.layer?.setNeedsLayout()
+            view.layer?.setNeedsDisplay()
+            for subview in view.subviews where subview !== contentView {
+                refreshChrome(in: subview, excluding: contentView)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> HelperView { HelperView() }
+
+    func updateNSView(_ view: HelperView, context: Context) {
+        guard height > 0 else { return }
+        let previous = view.latestHeight
+        guard abs(height - previous) > 0.5 else { return }
+        view.latestHeight = height
+        view.scheduleSync(forceShrinkRefresh: previous > 0 && height + 0.5 < previous)
     }
 }
