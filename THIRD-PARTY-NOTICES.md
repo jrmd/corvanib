@@ -20,6 +20,7 @@ Models are not part of this repository or of the app download. They are fetched 
 | --- | --- | --- |
 | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (NVIDIA) | Speech recognition (v2 also available) | CC BY 4.0 |
 | [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) (moondream) | Speech recognition, post-trained from v3 | CC BY 4.0 |
+| [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) & [2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Cohere Labs) | Speech recognition (14 languages, clean and verbatim modes) | Apache License 2.0 |
 | [Corvanib Clean 350M v2](https://huggingface.co/bonusobjective/corvanib-clean-350m-v2) (Bonus Objective) | Clean-up, fine-tuned from Liquid AI LFM2.5-350M (v1 also available) | LFM Open License v1.0 |
 | [Corvanib Clean 1.7B](https://huggingface.co/bonusobjective/corvanib-clean-1.7b) (Bonus Objective) | Higher-accuracy clean-up (Q8 and Q4), fine-tuned from Liquid AI LFM3-1.7B-Base | LFM Open License v1.0 |
 

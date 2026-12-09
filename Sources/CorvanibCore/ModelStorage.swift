@@ -1,24 +1,87 @@
 import Foundation
 import FluidAudio
 
-/// Speech-recognition models Corvanib can run, all Parakeet TDT 0.6B variants managed by FluidAudio.
+/// How Cohere Transcribe 2.0 models format speech during transcription.
+public enum SpeechTranscriptMode: String, CaseIterable, Identifiable, Sendable {
+    /// Keeps filler words, false starts and repetitions as spoken.
+    case verbatim
+    /// Drops filler words and repetitions directly during transcription.
+    case clean
+    public var id: String { rawValue }
+    var cohereMode: CohereAsrConfig.TranscriptMode {
+        switch self {
+        case .verbatim: .verbatim
+        case .clean: .clean
+        }
+    }
+}
+
+/// Language selection for speech models that support a language hint; `.auto` lets the model detect it.
+public enum SpeechLanguage: String, CaseIterable, Identifiable, Sendable {
+    case auto
+    case english = "en"
+    case french = "fr"
+    case german = "de"
+    case spanish = "es"
+    case italian = "it"
+    case portuguese = "pt"
+    case dutch = "nl"
+    case polish = "pl"
+    case greek = "el"
+    case arabic = "ar"
+    case japanese = "ja"
+    case chinese = "zh"
+    case korean = "ko"
+    case vietnamese = "vi"
+    public var id: String { rawValue }
+    var cohereLanguage: CohereAsrConfig.Language? {
+        self == .auto ? nil : CohereAsrConfig.Language(rawValue: rawValue)
+    }
+    /// English fallback name; the UI localises non-auto codes through Foundation's `Locale`.
+    public var englishName: String {
+        switch self {
+        case .auto: "Automatic"
+        default: cohereLanguage?.englishName ?? rawValue
+        }
+    }
+}
+
+/// Speech-recognition models Corvanib can run through FluidAudio (Parakeet TDT and Cohere Transcribe 2.0).
 public enum SpeechModel: String, CaseIterable, Identifiable, Sendable {
     case parakeetV3, parakeetV2
     /// moondream's post-training of v3: same architecture and languages, more accurate.
     case parakeetUltra
+    /// Cohere Transcribe 2.0 Nano (450M, INT8 encoder + FP16 decoder): 14 languages, auto-detect, clean/verbatim modes.
+    case cohereTranscribe2Nano
+    /// Cohere Transcribe 2.0 (2B, FP16): 14 languages, auto-detect, clean/verbatim modes.
+    case cohereTranscribe2
     public var id: String { rawValue }
-    var asrVersion: AsrModelVersion {
+    var asrVersion: AsrModelVersion? {
         switch self {
         case .parakeetV3: .v3
         case .parakeetV2: .v2
         case .parakeetUltra: .ultra
+        case .cohereTranscribe2Nano, .cohereTranscribe2: nil
         }
     }
+    var cohereModel: CohereAsrConfig.Model? {
+        switch self {
+        case .cohereTranscribe2Nano: .transcribe2Nano
+        case .cohereTranscribe2: .transcribe2
+        case .parakeetV3, .parakeetV2, .parakeetUltra: nil
+        }
+    }
+    /// True for Cohere Transcribe 2.0 checkpoints, which support clean/verbatim transcript modes and language selection.
+    public var isCohere: Bool { cohereModel != nil }
+    public var supportsTranscriptModes: Bool { cohereModel?.supportsTranscriptModes ?? false }
+    public var supportsLanguageSelection: Bool { cohereModel != nil }
     public var shortName: String {
         switch self {
         case .parakeetV3: "Parakeet v3"
         case .parakeetV2: "Parakeet v2"
         case .parakeetUltra: "Parakeet Ultra"
+        case .cohereTranscribe2Nano: "Cohere 2.0 Nano"
+        case .cohereTranscribe2: "Cohere 2.0"
         }
     }
     public var displayName: String {
@@ -26,6 +89,8 @@ public enum SpeechModel: String, CaseIterable, Identifiable, Sendable {
         case .parakeetV3: "Parakeet TDT 0.6B v3"
         case .parakeetV2: "Parakeet TDT 0.6B v2"
         case .parakeetUltra: "Parakeet Ultra"
+        case .cohereTranscribe2Nano: "Cohere Transcribe 2.0 Nano"
+        case .cohereTranscribe2: "Cohere Transcribe 2.0"
         }
     }
     public var detail: String {
@@ -33,11 +98,31 @@ public enum SpeechModel: String, CaseIterable, Identifiable, Sendable {
         case .parakeetV3: "NVIDIA · 25 European languages"
         case .parakeetV2: "NVIDIA · English only"
         case .parakeetUltra: "moondream · post-trained v3 · 25 languages"
+        case .cohereTranscribe2Nano: "Cohere · 450M · 14 languages · fast · clean or verbatim"
+        case .cohereTranscribe2: "Cohere · 2B · 14 languages · FP16 · clean or verbatim"
         }
     }
-    public var approximateBytes: Int64 { self == .parakeetUltra ? 630_000_000 : 461_000_000 }
-    public var directory: URL { AsrModels.defaultCacheDirectory(for: asrVersion) }
-    public var isInstalled: Bool { AsrModels.modelsExist(at: directory, version: asrVersion) }
+    public var approximateBytes: Int64 {
+        switch self {
+        case .parakeetV3, .parakeetV2: 461_000_000
+        case .parakeetUltra: 630_000_000
+        case .cohereTranscribe2Nano: 505_000_000
+        case .cohereTranscribe2: 3_990_000_000
+        }
+    }
+    public var directory: URL {
+        if let asrVersion { return AsrModels.defaultCacheDirectory(for: asrVersion) }
+        if let cohereModel { return MLModelConfigurationUtils.defaultModelsDirectory(for: cohereModel.repo) }
+        return ModelStorage.speechFolder
+    }
+    public var isInstalled: Bool {
+        if let asrVersion { return AsrModels.modelsExist(at: directory, version: asrVersion) }
+        guard cohereModel != nil else { return false }
+        let fm = FileManager.default
+        return ModelNames.CohereTranscribe.requiredModels.allSatisfy { name in
+            fm.fileExists(atPath: directory.appendingPathComponent(name).path)
+        }
+    }
     public var installedBytes: Int64 { ModelStorage.bytes(at: directory) }
 }
 
@@ -233,8 +318,8 @@ public enum CleanupLevel: String, CaseIterable, Identifiable, Sendable {
 
 public enum ModelStorage {
     public static var tidyFolder: URL { AppStorage.shared.modelsDirectory }
-    /// Parent folder FluidAudio keeps the Parakeet models in.
-    public static var speechFolder: URL { SpeechModel.parakeetV3.directory.deletingLastPathComponent() }
+    /// Parent folder FluidAudio keeps its speech models in.
+    public static var speechFolder: URL { MLModelConfigurationUtils.defaultModelsDirectory() }
 
     public static func bytes(at url: URL) -> Int64 {
         let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey]
@@ -254,7 +339,14 @@ public enum ModelStorage {
     }
 
     public static func remove(_ model: SpeechModel) throws {
-        if FileManager.default.fileExists(atPath: model.directory.path) { try FileManager.default.removeItem(at: model.directory) }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: model.directory.path) { try fm.removeItem(at: model.directory) }
+        // Cohere checkpoints live one level deeper (e.g. `cohere-transcribe-2.0-nano/q8`); prune the parent if now empty.
+        let parent = model.directory.deletingLastPathComponent()
+        if parent.standardizedFileURL != speechFolder.standardizedFileURL,
+           let contents = try? fm.contentsOfDirectory(atPath: parent.path), contents.isEmpty {
+            try? fm.removeItem(at: parent)
+        }
     }
 
     public static func remove(_ model: CleanupModel) throws {

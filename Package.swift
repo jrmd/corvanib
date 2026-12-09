@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "CorvanibCore", targets: ["CorvanibCore"])
     ],
     dependencies: [
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.17.7")
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.6")
     ],
     targets: [
         .binaryTarget(

@@ -1,3 +1,4 @@
+import FluidAudio
 import XCTest
 @testable import CorvanibCore
 final class CoreTests: XCTestCase {
@@ -104,6 +105,43 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(CleanupQuantization.q8.model, .corvanibClean1_7B)
         XCTAssertEqual(CleanupQuantization.q4.model, .corvanibClean1_7BQ4)
         XCTAssertGreaterThan(CleanupModel.corvanibClean1_7B.approximateBytes, CleanupModel.corvanibClean1_7BQ4.approximateBytes)
+    }
+
+    func testSpeechModelsHaveDistinctDirectoriesAndCapabilities() {
+        let speechRoot = ModelStorage.speechFolder.standardizedFileURL.path
+        XCTAssertEqual(Set(SpeechModel.allCases.map(\.directory.standardizedFileURL.path)).count, SpeechModel.allCases.count)
+        for model in SpeechModel.allCases {
+            XCTAssertTrue(model.directory.standardizedFileURL.path.hasPrefix(speechRoot + "/"), model.rawValue)
+            XCTAssertGreaterThan(model.approximateBytes, 0)
+        }
+        for parakeet in [SpeechModel.parakeetV3, .parakeetV2, .parakeetUltra] {
+            XCTAssertNotNil(parakeet.asrVersion)
+            XCTAssertNil(parakeet.cohereModel)
+            XCTAssertFalse(parakeet.isCohere)
+            XCTAssertFalse(parakeet.supportsTranscriptModes)
+            XCTAssertFalse(parakeet.supportsLanguageSelection)
+        }
+        for cohere in [SpeechModel.cohereTranscribe2Nano, .cohereTranscribe2] {
+            XCTAssertNil(cohere.asrVersion)
+            XCTAssertNotNil(cohere.cohereModel)
+            XCTAssertTrue(cohere.isCohere)
+            XCTAssertTrue(cohere.supportsTranscriptModes)
+            XCTAssertTrue(cohere.supportsLanguageSelection)
+        }
+        XCTAssertEqual(SpeechModel.cohereTranscribe2Nano.cohereModel, .transcribe2Nano)
+        XCTAssertEqual(SpeechModel.cohereTranscribe2.cohereModel, .transcribe2)
+        XCTAssertGreaterThan(SpeechModel.cohereTranscribe2.approximateBytes, SpeechModel.cohereTranscribe2Nano.approximateBytes)
+    }
+
+    func testSpeechTranscriptModeAndLanguageMappings() {
+        XCTAssertEqual(SpeechTranscriptMode.allCases, [.verbatim, .clean])
+        XCTAssertEqual(SpeechTranscriptMode.verbatim.cohereMode, .verbatim)
+        XCTAssertEqual(SpeechTranscriptMode.clean.cohereMode, .clean)
+
+        XCTAssertNil(SpeechLanguage.auto.cohereLanguage)
+        let mapped = SpeechLanguage.allCases.compactMap(\.cohereLanguage)
+        XCTAssertEqual(mapped.count, CohereAsrConfig.Language.allCases.count)
+        XCTAssertEqual(Set(mapped), Set(CohereAsrConfig.Language.allCases))
     }
 
     // MARK: Custom clean-up model

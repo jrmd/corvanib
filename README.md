@@ -8,7 +8,7 @@ Speech recognition and clean-up both run on your Mac. There is no account and no
 
 ## How it works
 
-1. **Speech to text.** [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) models run through [FluidAudio](https://github.com/FluidInference/FluidAudio) on the Apple Neural Engine.
+1. **Speech to text.** [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) and [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) (2.0 and Nano, with verbatim or clean transcript modes) models run through [FluidAudio](https://github.com/FluidInference/FluidAudio) on the Apple Neural Engine.
 2. **Clean-up.** A small language model ([Corvanib Clean 350M v2](https://huggingface.co/bonusobjective/corvanib-clean-350m-v2), [Corvanib Clean 1.7B](https://huggingface.co/bonusobjective/corvanib-clean-1.7b) in Q8 or Q4, Corvanib Clean 350M v1, or any GGUF you pick from Hugging Face) runs through [llama.cpp](https://github.com/ggml-org/llama.cpp). It removes filler words, fixes repeats and adds punctuation, without rewriting what you meant.
 3. **Insert.** The text is pasted into the focused app. A personal dictionary corrects names and jargon.
 

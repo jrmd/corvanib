@@ -90,6 +90,10 @@ enum PipelineRules {
     static func isTranscribable(_ sampleCount: Int) -> Bool { sampleCount >= minimumSamples }
     /// Whether the capture may keep appending samples.
     static func accepts(_ sampleCount: Int) -> Bool { sampleCount < maximumSamples }
+    /// Maps `ModelHub.download`'s 0–0.5 download range onto 0–0.95 so the progress bar fills smoothly before Core ML load.
+    static func cohereDownloadFraction(_ raw: Double) -> Double {
+        min(0.95, max(0, raw * 1.9))
+    }
     /// Whether the models may be freed: only when nothing is being recorded, transcribed or loaded.
     static func canUnload(in state: DictationState) -> Bool {
         switch state {
@@ -341,7 +345,11 @@ public actor DictationPipeline {
     private let stateEvents = Broadcast<DictationState>(.idle)
     private let pipelineEvents = Broadcast<PipelineEvent>()
     private var currentState: DictationState = .idle
-    private var manager: AsrManager?
+    private enum SpeechEngine {
+        case parakeet(AsrManager)
+        case cohere(CoherePipeline, CoherePipeline.LoadedModels)
+    }
+    private var speechEngine: SpeechEngine?
     private var speechReady = false
     private var tidierPrepared = false
     private var capture: Capture?
@@ -357,29 +365,31 @@ public actor DictationPipeline {
     private var cleanupLevel = CleanupLevel.balanced
     private var preferredInputDeviceUID: String?
     private var speechModel = SpeechModel.parakeetV3
+    private var transcriptMode = SpeechTranscriptMode.verbatim
+    private var speechLanguage = SpeechLanguage.auto
     /// Bumped whenever the loaded models change, so a prepare() that finishes late can tell it is stale.
     private var modelGeneration = 0
     /// Bumped by every start(), stop() and cancel(), so a start() still waiting for the microphone can tell it was overtaken.
     private var startToken = 0
     private static let emptyResult = DictationResult(raw: "", final: "")
-    public init(cleanupModel: CleanupModel = .corvanibCleanV2, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced) {
-        self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
+    public init(cleanupModel: CleanupModel = .corvanibCleanV2, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
+        self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
         tidier = LlamaTidier(model: cleanupModel); swappableTidier = true; dictionary = nil; loadSpeechOverride = nil
     }
-    public init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced) {
-        self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
+    public init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
+        self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
         swappableTidier = false; dictionary = nil; loadSpeechOverride = nil
     }
-    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibCleanV2, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil) {
-        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID
+    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibCleanV2, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
+        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
         tidier = LlamaTidier(model: cleanupModel); swappableTidier = true; loadSpeechOverride = nil
     }
-    public init(dictionary: DictionaryStore, tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced) {
-        self.dictionary = dictionary; self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
+    public init(dictionary: DictionaryStore, tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
+        self.dictionary = dictionary; self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
         swappableTidier = false; loadSpeechOverride = nil
     }
-    init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, loadSpeech: @escaping @Sendable (SpeechModel) async throws -> Void) {
-        self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel
+    init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, loadSpeech: @escaping @Sendable (SpeechModel) async throws -> Void) {
+        self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
         swappableTidier = false; dictionary = nil; loadSpeechOverride = loadSpeech
     }
     public var isSpeechLoaded: Bool { speechReady }
@@ -393,10 +403,14 @@ public actor DictationPipeline {
         }
     }
     public func setCleanupLevel(_ level: CleanupLevel) { cleanupLevel = level }
+    /// Transcript mode for Cohere Transcribe 2.0 models (verbatim or clean). Takes effect on the next dictation without reloading.
+    public func setTranscriptMode(_ mode: SpeechTranscriptMode) { transcriptMode = mode }
+    /// Language hint for Cohere Transcribe 2.0 models (`.auto` detects the language). Takes effect on the next dictation without reloading.
+    public func setSpeechLanguage(_ language: SpeechLanguage) { speechLanguage = language }
     /// The microphone to pin, or nil for the system default. Takes effect from the next recording.
     public func setInputDeviceUID(_ uid: String?) { preferredInputDeviceUID = uid }
     /// Choosing a different speech model unloads the current one; call `prepare()` to load it.
-    public func setSpeechModel(_ model: SpeechModel) { if model != speechModel { speechModel = model; manager = nil; speechReady = false; modelGeneration &+= 1 } }
+    public func setSpeechModel(_ model: SpeechModel) { if model != speechModel { speechModel = model; speechEngine = nil; speechReady = false; modelGeneration &+= 1 } }
     /// Choosing a different clean-up model unloads the current one; call `prepare()` to download and load the new one.
     /// `reload` rebuilds the tidier even for the same model, for a custom model whose file changed.
     public func setCleanupModel(_ model: CleanupModel, reload: Bool = false) async {
@@ -406,7 +420,7 @@ public actor DictationPipeline {
         await tidier.unload()
         cleanupModel = model; tidier = LlamaTidier(model: model)
     }
-    public func unloadSpeech() { manager = nil; speechReady = false; modelGeneration &+= 1 }
+    public func unloadSpeech() { speechEngine = nil; speechReady = false; modelGeneration &+= 1 }
     public func unloadCleanup() async { modelGeneration &+= 1; tidierPrepared = false; await tidier.unload() }
     /// Frees both models to give the memory back, but only while nothing is recording, transcribing or loading.
     /// The files stay on disk; `prepare()` loads them again. Returns whether anything was unloaded.
@@ -418,13 +432,13 @@ public actor DictationPipeline {
         }
         DiagnosticLog.log(.models, "unloading (\(reason)) · \(DiagnosticLog.memory())")
         // Cleared before the first await so a start() that gets in during the unload sees no models rather than half of them.
-        manager = nil; speechReady = false; tidierPrepared = false; modelGeneration &+= 1
+        speechEngine = nil; speechReady = false; tidierPrepared = false; modelGeneration &+= 1
         await tidier.unload()
         DiagnosticLog.log(.models, "unloaded · \(DiagnosticLog.memory())")
         return true
     }
     /// Whether the speech model is loaded, which is what `start()` needs.
-    public var isLoaded: Bool { manager != nil || speechReady }
+    public var isLoaded: Bool { speechEngine != nil || speechReady }
     public var progress: AsyncStream<PrepareProgress> { progressEvents.stream() }
     public var audioLevel: AsyncStream<Float> { levelEvents.stream() }
     public var state: AsyncStream<DictationState> { stateEvents.stream() }
@@ -457,15 +471,31 @@ public actor DictationPipeline {
                     try await loadSpeechOverride(speech)
                     try ensureCurrent(generation)
                     speechReady = true
-                } else {
-                    let models = try await AsrModels.downloadAndLoad(version: speech.asrVersion, progressHandler: { p in
+                } else if let asrVersion = speech.asrVersion {
+                    let models = try await AsrModels.downloadAndLoad(version: asrVersion, progressHandler: { p in
                         events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: p.fractionCompleted, target: .speech(speech), stage: .preparing))
                     })
                     try ensureCurrent(generation)
                     DiagnosticLog.log(.models, "speech model files ready after \(took()) · \(DiagnosticLog.memory())")
                     let manager = AsrManager(config: .default); try await manager.loadModels(models)
                     try ensureCurrent(generation)
-                    self.manager = manager
+                    self.speechEngine = .parakeet(manager)
+                    speechReady = true
+                    DiagnosticLog.log(.models, "speech model loaded after \(took()) · \(DiagnosticLog.memory())")
+                } else if let cohereModel = speech.cohereModel {
+                    let dir = speech.directory
+                    if !speech.isInstalled {
+                        try await ModelHub.download(cohereModel.repo, to: ModelStorage.speechFolder, progressHandler: { p in
+                            events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: PipelineRules.cohereDownloadFraction(p.fractionCompleted), target: .speech(speech), stage: .preparing))
+                        })
+                        try ensureCurrent(generation)
+                        try Task.checkCancellation()
+                    }
+                    DiagnosticLog.log(.models, "speech model files ready after \(took()) · \(DiagnosticLog.memory())")
+                    events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: nil, target: .speech(speech), stage: .preparing))
+                    let models = try await CoherePipeline.loadModels(encoderDir: dir, decoderDir: dir, vocabDir: dir, model: cohereModel)
+                    try ensureCurrent(generation)
+                    self.speechEngine = .cohere(CoherePipeline(), models)
                     speechReady = true
                     DiagnosticLog.log(.models, "speech model loaded after \(took()) · \(DiagnosticLog.memory())")
                 }
@@ -489,6 +519,10 @@ public actor DictationPipeline {
             DiagnosticLog.log(.models, "prepare cancelled after \(took())")
             setState(.idle); throw error
         } catch {
+            if Task.isCancelled {
+                DiagnosticLog.log(.models, "prepare cancelled after \(took())")
+                setState(.idle); throw CancellationError()
+            }
             // A model swapped out from under us is not a failure the user should see as an error.
             DiagnosticLog.log(.models, "prepare failed after \(took()): \(DiagnosticLog.describe(error))")
             guard generation == modelGeneration else { setState(.idle); throw DictationError(.modelChanged, "The model changed while it was loading.") }
@@ -532,7 +566,7 @@ public actor DictationPipeline {
     }
     private var isError: Bool { if case .error = currentState { return true }; return false }
     public func start() async throws {
-        guard (currentState == .idle || isError), manager != nil else { throw DictationError(.modelsNotReady, "Prepare models before recording, and wait for any current dictation to finish.") }
+        guard (currentState == .idle || isError), speechEngine != nil else { throw DictationError(.modelsNotReady, "Prepare models before recording, and wait for any current dictation to finish.") }
         startToken &+= 1
         let token = startToken
         setState(.listening)
@@ -588,11 +622,29 @@ public actor DictationPipeline {
             try Task.checkCancellation()
             // An accidental tap of the hotkey is not an error, it is just nothing to transcribe.
             guard PipelineRules.isTranscribable(samples.count) else { DiagnosticLog.log(.pipeline, "recording too short to transcribe (\(samples.count) samples)"); setState(.idle); return Self.emptyResult }
-            guard let manager else { throw DictationError(.modelsNotReady, "The speech model was unloaded during recording.") }
-            var decoderState = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
+            guard let speechEngine else { throw DictationError(.modelsNotReady, "The speech model was unloaded during recording.") }
             let transcribeStart = Date()
             DiagnosticLog.log(.pipeline, "transcribing \(samples.count) samples · \(DiagnosticLog.memory())")
-            let raw = try await manager.transcribe(samples, decoderState: &decoderState).text
+            let raw: String
+            switch speechEngine {
+            case .parakeet(let manager):
+                var decoderState = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
+                raw = try await manager.transcribe(samples, decoderState: &decoderState).text
+            case .cohere(let coherePipeline, let models):
+                let mode = transcriptMode
+                let language = speechLanguage
+                DiagnosticLog.log(.pipeline, "cohere transcribe · model \(speechModel.shortName) · mode \(mode.rawValue) · language \(language.rawValue)")
+                let result = try await coherePipeline.transcribeLong(
+                    audio: samples,
+                    models: models,
+                    language: language.cohereLanguage,
+                    transcriptMode: mode.cohereMode
+                )
+                if result.cappedWindows > 0 {
+                    DiagnosticLog.log(.pipeline, "cohere transcribe hit decode cap on \(result.cappedWindows) window(s)")
+                }
+                raw = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
             try Task.checkCancellation()
             DiagnosticLog.log(.pipeline, "transcribed in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(raw.count) characters · \(DiagnosticLog.memory())")
             let selectedStore = dictionary

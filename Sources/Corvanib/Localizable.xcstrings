@@ -5664,6 +5664,155 @@
         }
       }
     },
+    "Automatic": {
+      "comment": "Language picker option that lets the speech model detect the spoken language.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматично"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaticky"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αυτόματα"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automático"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaatne"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaattinen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatique"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatikus"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatica"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiškai"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automātiski"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Awtomatiku"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatycznie"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automático"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaticky"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samodejno"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiskt"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматично"
+          }
+        }
+      }
+    },
     "Back": {
       "comment": "Setup footer: go to the previous step.",
       "localizations": {
@@ -7150,6 +7299,304 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вибрати…"
+          }
+        }
+      }
+    },
+    "Clean": {
+      "comment": "Cohere transcript mode that removes filler words and repetitions during transcription.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изчистен"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vyčištěný"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renset"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereinigt"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Καθαρή"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpio"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puhastatud"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siistitty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyé"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čisti"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tisztított"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulita"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Išvalytas"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tīrs"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nadif"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opgeschoond"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oczyszczony"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpo"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Curat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очищенный"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vyčistený"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Očiščen"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Städat"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очищений"
+          }
+        }
+      }
+    },
+    "Clean drops filler words and repetitions directly during transcription, across all 14 languages.": {
+      "comment": "Explanation under Transcript mode when Clean is selected.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изчистеният режим премахва паразитните думи и повторенията още при транскрибиране на всички 14 езика."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vyčištěný režim odstraňuje výplňková slova a opakování přímo při přepisu ve všech 14 jazycích."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renset fjerner fyldord og gentagelser direkte under transskriberingen på alle 14 sprog."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereinigt entfernt Füllwörter und Wiederholungen direkt bei der Transkription in allen 14 Sprachen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η Καθαρή λειτουργία αφαιρεί λέξεις γεμίσματος και επαναλήψεις απευθείας κατά τη μεταγραφή, σε όλες τις 14 γλώσσες."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpio elimina muletillas y repeticiones directamente durante la transcripción en los 14 idiomas."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puhastatud režiim eemaldab täitesõnad ja kordused otse transkribeerimisel kõigis 14 keeles."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siistitty poistaa täytesanat ja toistot suoraan sanelun tunnistuksen aikana kaikilla 14 kielellä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyé supprime les tics de langage et répétitions directement lors de la transcription, dans les 14 langues."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čisti način uklanja poštapalice i ponavljanja izravno tijekom prijepisa na svih 14 jezika."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Tisztított mód közvetlenül az átírás során eltávolítja a töltelékszavakat és ismétléseket mind a 14 nyelven."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulita rimuove intercalari e ripetizioni direttamente durante la trascrizione, in tutte le 14 lingue."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Išvalytas režimas pašalina pertarų žodžius ir pasikartojimus tiesiogiai transkribuojant visomis 14 kalbų."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tīrais režīms jau transkribēšanas laikā izņem liekvārdus un atkārtojumus visās 14 valodās."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il-mod Nadif ineħħi l-kliem żejjed u r-ripetizzjonijiet direttament waqt it-traskrizzjoni fl-14-il lingwa kollha."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opgeschoond verwijdert stopwoorden en herhalingen direct tijdens het transcriberen, in alle 14 talen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb Oczyszczony usuwa wtrącenia i powtórzenia od razu podczas transkrypcji we wszystkich 14 językach."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpo remove palavras de preenchimento e repetições diretamente durante a transcrição nos 14 idiomas."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul Curat elimină cuvintele de umplutură și repetițiile direct în timpul transcrierii, în toate cele 14 limbi."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очищенный режим убирает слова-паразиты и повторы прямо во время распознавания на всех 14 языках."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vyčistený režim odstraňuje výplňkové slová a opakovania priamo pri prepise vo všetkých 14 jazykoch."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Očiščen način odstrani mašila in ponavljanja neposredno med prepisom v vseh 14 jezikih."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Städat tar bort fyllnadsord och upprepningar direkt under transkriberingen på alla 14 språk."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очищений режим прибирає слова-паразити й повтори безпосередньо під час розпізнавання всіма 14 мовами."
           }
         }
       }
@@ -9537,6 +9984,159 @@
           }
         }
       }
+    },
+    "Cohere Labs speech recognition models (2.0 and Nano) · Apache 2.0": {
+      "comment": "Description of Cohere Transcribe 2.0 in Acknowledgements.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модели за разпознаване на реч на Cohere Labs (2.0 и Nano) · Apache 2.0"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modely pro rozpoznávání řeči od Cohere Labs (2.0 a Nano) · Apache 2.0"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talegenkendelsesmodeller fra Cohere Labs (2.0 og Nano) · Apache 2.0"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spracherkennungsmodelle von Cohere Labs (2.0 und Nano) · Apache 2.0"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Μοντέλα αναγνώρισης ομιλίας της Cohere Labs (2.0 και Nano) · Apache 2.0"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos de reconocimiento de voz de Cohere Labs (2.0 y Nano) · Apache 2.0"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Labsi kõnetuvastusmudelid (2.0 ja Nano) · Apache 2.0"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Labsin puheentunnistusmallit (2.0 ja Nano) · Apache 2.0"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modèles de reconnaissance vocale de Cohere Labs (2.0 et Nano) · Apache 2.0"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modeli za prepoznavanje govora tvrtke Cohere Labs (2.0 i Nano) · Apache 2.0"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Cohere Labs beszédfelismerő modelljei (2.0 és Nano) · Apache 2.0"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelli di riconoscimento vocale di Cohere Labs (2.0 e Nano) · Apache 2.0"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Cohere Labs“ kalbos atpažinimo modeliai (2.0 ir Nano) · Apache 2.0"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Labs runas atpazīšanas modeļi (2.0 un Nano) · Apache 2.0"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudelli ta’ rikonoxximent tad-diskors ta’ Cohere Labs (2.0 u Nano) · Apache 2.0"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spraakherkenningsmodellen van Cohere Labs (2.0 en Nano) · Apache 2.0"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modele rozpoznawania mowy Cohere Labs (2.0 i Nano) · Apache 2.0"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos de reconhecimento de voz da Cohere Labs (2.0 e Nano) · Apache 2.0"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modele de recunoaștere vocală Cohere Labs (2.0 și Nano) · Apache 2.0"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модели распознавания речи Cohere Labs (2.0 и Nano) · Apache 2.0"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modely na rozpoznávanie reči od Cohere Labs (2.0 a Nano) · Apache 2.0"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modeli za prepoznavanje govora Cohere Labs (2.0 in Nano) · Apache 2.0"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taligenkänningsmodeller från Cohere Labs (2.0 och Nano) · Apache 2.0"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Моделі розпізнавання мовлення Cohere Labs (2.0 і Nano) · Apache 2.0"
+          }
+        }
+      }
+    },
+    "Cohere Transcribe 2.0": {
+      "comment": "A model name. Never translate.",
+      "shouldTranslate": false
     },
     "Come back here. This window updates on its own.": {
       "comment": "Setup step: the window refreshes once the permission is granted.",
@@ -13863,6 +14463,155 @@
           "stringUnit": {
             "state": "translated",
             "value": "Докладніше"
+          }
+        }
+      }
+    },
+    "Detects the language automatically, or pick one of the 14 supported languages.": {
+      "comment": "Explanation under Language in Settings for Cohere Transcribe 2.0 models.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разпознава езика автоматично или изберете един от 14-те поддържани езика."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozpozná jazyk automaticky, nebo vyberte jeden ze 14 podporovaných jazyků."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registrerer sproget automatisk, eller vælg et af de 14 understøttede sprog."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erkennt die Sprache automatisch, oder wähle eine der 14 unterstützten Sprachen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εντοπίζει αυτόματα τη γλώσσα ή επιλέξτε μία από τις 14 υποστηριζόμενες γλώσσες."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detecta el idioma automáticamente o elige uno de los 14 idiomas compatibles."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuvastab keele automaatselt või vali üks 14 toetatud keelest."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnistaa kielen automaattisesti, tai valitse yksi 14 tuetusta kielestä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détecte automatiquement la langue, ou choisissez l’une des 14 langues prises en charge."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski prepoznaje jezik ili odaberite jedan od 14 podržanih jezika."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatikusan felismeri a nyelvet, vagy válasszon a 14 támogatott nyelv közül."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rileva automaticamente la lingua, oppure scegli una delle 14 lingue supportate."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiškai atpažįsta kalbą arba pasirinkite vieną iš 14 palaikomų kalbų."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nosaka valodu automātiski vai izvēlieties vienu no 14 atbalstītajām valodām."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jinduna bil-lingwa awtomatikament, jew agħżel waħda mill-14-il lingwa appoġġjati."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herkent de taal automatisch, of kies een van de 14 ondersteunde talen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatycznie wykrywa język lub pozwala wybrać jeden z 14 obsługiwanych języków."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deteta o idioma automaticamente ou escolha um dos 14 idiomas suportados."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detectează automat limba sau alege una dintre cele 14 limbi acceptate."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Определяет язык автоматически или позволяет выбрать один из 14 поддерживаемых языков."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozpozná jazyk automaticky alebo si vyberte jeden zo 14 podporovaných jazykov."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samodejno zazna jezik ali izberite enega od 14 podprtih jezikov."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identifierar språket automatiskt, eller välj ett av de 14 språk som stöds."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Визначає мову автоматично або дозволяє вибрати одну з 14 підтримуваних мов."
           }
         }
       }
@@ -22805,6 +23554,155 @@
           "stringUnit": {
             "state": "translated",
             "value": "Клавіша"
+          }
+        }
+      }
+    },
+    "Language": {
+      "comment": "Label for the Cohere Transcribe 2.0 language picker.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Език"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jazyk"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprog"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprache"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Γλώσσα"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keel"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kieli"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langue"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jezik"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyelv"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lingua"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalba"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valoda"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lingwa"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taal"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Język"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limbă"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Язык"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jazyk"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jezik"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Språk"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мова"
           }
         }
       }
@@ -37115,151 +38013,151 @@
         }
       }
     },
-    "Queued. Starts after Parakeet.": {
+    "Queued. Starts after the speech model.": {
       "comment": "Model row note: this download waits for the speech model.",
       "localizations": {
         "bg": {
           "stringUnit": {
             "state": "translated",
-            "value": "На опашка. Започва след Parakeet."
+            "value": "На опашка. Започва след модела за разпознаване на реч."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ve frontě. Spustí se po Parakeetu."
+            "value": "Ve frontě. Spustí se po modelu pro přepis."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "I kø. Starter efter Parakeet."
+            "value": "I kø. Starter efter talemodellen."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Warteschlange. Startet nach Parakeet."
+            "value": "In Warteschlange. Startet nach dem Sprachmodell."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Σε αναμονή. Ξεκινά μετά το Parakeet."
+            "value": "Σε αναμονή. Ξεκινά μετά το μοντέλο ομιλίας."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En cola. Empieza después de Parakeet."
+            "value": "En cola. Empieza después del modelo de voz."
           }
         },
         "et": {
           "stringUnit": {
             "state": "translated",
-            "value": "Järjekorras. Algab pärast mudelit Parakeet."
+            "value": "Järjekorras. Algab pärast kõnemudelit."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jonossa. Alkaa Parakeetin jälkeen."
+            "value": "Jonossa. Alkaa puhemallin jälkeen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "En file d’attente. Démarre après Parakeet."
+            "value": "En file d’attente. Démarre après le modèle vocal."
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "U redu čekanja. Počinje nakon modela Parakeet."
+            "value": "U redu čekanja. Počinje nakon modela za prepoznavanje govora."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sorban áll. A Parakeet után indul."
+            "value": "Sorban áll. A beszédmodell után indul."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In coda. Inizia dopo Parakeet."
+            "value": "In coda. Inizia dopo il modello vocale."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eilėje. Prasidės po Parakeet."
+            "value": "Eilėje. Prasidės po kalbos modelio."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rindā. Sāksies pēc Parakeet."
+            "value": "Rindā. Sāksies pēc runas modeļa."
           }
         },
         "mt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fil-kju. Jibda wara Parakeet."
+            "value": "Fil-kju. Jibda wara l-mudell tad-diskors."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "In de wachtrij. Start na Parakeet."
+            "value": "In de wachtrij. Start na het spraakmodel."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "W kolejce. Zacznie się po Parakeet."
+            "value": "W kolejce. Zacznie się po modelu mowy."
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Em fila. Começa depois do Parakeet."
+            "value": "Em fila. Começa depois do modelo de voz."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "În așteptare. Începe după Parakeet."
+            "value": "În așteptare. Începe după modelul vocal."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "В очереди. Начнётся после Parakeet."
+            "value": "В очереди. Начнётся после модели распознавания речи."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "V poradí. Spustí sa po Parakeet."
+            "value": "V poradí. Spustí sa po modeli reči."
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "V čakalni vrsti. Začne se po Parakeet."
+            "value": "V čakalni vrsti. Začne se po modelu za govor."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "I kö. Startar efter Parakeet."
+            "value": "I kö. Startar efter talmodellen."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "У черзі. Почнеться після Parakeet."
+            "value": "У черзі. Почнеться після моделі мовлення."
           }
         }
       }
@@ -44563,6 +45461,155 @@
         }
       }
     },
+    "Speech recognition by Cohere Labs (2.0 and Nano) · Apache 2.0": {
+      "comment": "Subtitle under Cohere Transcribe 2.0 in Settings › About.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разпознаване на реч от Cohere Labs (2.0 и Nano) · Apache 2.0"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozpoznávání řeči od Cohere Labs (2.0 a Nano) · Apache 2.0"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talegenkendelse fra Cohere Labs (2.0 og Nano) · Apache 2.0"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spracherkennung von Cohere Labs (2.0 und Nano) · Apache 2.0"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αναγνώριση ομιλίας από την Cohere Labs (2.0 και Nano) · Apache 2.0"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconocimiento de voz de Cohere Labs (2.0 y Nano) · Apache 2.0"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kõnetuvastus ettevõttelt Cohere Labs (2.0 ja Nano) · Apache 2.0"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puheentunnistus: Cohere Labs (2.0 ja Nano) · Apache 2.0"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnaissance vocale par Cohere Labs (2.0 et Nano) · Apache 2.0"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepoznavanje govora: Cohere Labs (2.0 i Nano) · Apache 2.0"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beszédfelismerés: Cohere Labs (2.0 és Nano) · Apache 2.0"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riconoscimento vocale di Cohere Labs (2.0 e Nano) · Apache 2.0"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalbos atpažinimas: „Cohere Labs“ (2.0 ir Nano) · Apache 2.0"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Labs runas atpazīšana (2.0 un Nano) · Apache 2.0"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rikonoxximent tad-diskors minn Cohere Labs (2.0 u Nano) · Apache 2.0"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spraakherkenning door Cohere Labs (2.0 en Nano) · Apache 2.0"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozpoznawanie mowy od Cohere Labs (2.0 i Nano) · Apache 2.0"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconhecimento de voz da Cohere Labs (2.0 e Nano) · Apache 2.0"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recunoaștere vocală de la Cohere Labs (2.0 și Nano) · Apache 2.0"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распознавание речи от Cohere Labs (2.0 и Nano) · Apache 2.0"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozpoznávanie reči od Cohere Labs (2.0 a Nano) · Apache 2.0"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepoznavanje govora Cohere Labs (2.0 in Nano) · Apache 2.0"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taligenkänning från Cohere Labs (2.0 och Nano) · Apache 2.0"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Розпізнавання мовлення від Cohere Labs (2.0 і Nano) · Apache 2.0"
+          }
+        }
+      }
+    },
     "Speech recognition by NVIDIA · CC BY 4.0": {
       "comment": "Subtitle of the Parakeet model row in About.",
       "localizations": {
@@ -49178,6 +50225,155 @@
         }
       }
     },
+    "Transcript mode": {
+      "comment": "Label for choosing between Verbatim and Clean modes on Cohere Transcribe 2.0 models.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим на транскрипция"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Režim přepisu"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transskriptionstilstand"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkriptionsmodus"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Λειτουργία μεταγραφής"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo de transcripción"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkriptsioonirežiim"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puhtaaksikirjoitustila"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode de transcription"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Način prijepisa"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Átírási mód"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modalità di trascrizione"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkribavimo režimas"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkripcijas režīms"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod tat-traskrizzjoni"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcriptiemodus"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb transkrypcji"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo de transcrição"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod de transcriere"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим расшифровки"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Režim prepisu"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Način prepisa"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkriberingsläge"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим розшифрування"
+          }
+        }
+      }
+    },
     "Turn on": {
       "comment": "Label in the illustration of System Settings, next to the app the user must switch on.",
       "localizations": {
@@ -50363,6 +51559,304 @@
           "stringUnit": {
             "state": "translated",
             "value": "Використати"
+          }
+        }
+      }
+    },
+    "Verbatim": {
+      "comment": "Cohere transcript mode that keeps filler words and repetitions as spoken.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дословен"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovný"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordret"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wörtlich"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Κατά λέξη"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sõnasõnaline"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sanatarkka"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbatim"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovni"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szó szerinti"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alla lettera"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pažodinis"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burtisks"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kelma b’kelma"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letterlijk"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosłowny"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дословный"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovný"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dobeseden"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordagrant"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дослівний"
+          }
+        }
+      }
+    },
+    "Verbatim keeps filler words and repetitions as spoken. Works best alongside Corvanib Clean-up.": {
+      "comment": "Explanation under Transcript mode when Verbatim is selected.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дословният режим запазва паразитните думи и повторенията точно както са казани. Работи най-добре с Изчистване в Corvanib."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovný režim zachovává výplňková slova a opakování přesně tak, jak zazněla. Nejlépe funguje s funkcí Úprava v Corvanib."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordret bevarer fyldord og gentagelser præcis som talt. Fungerer bedst sammen med Oprydning i Corvanib."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wörtlich behält Füllwörter und Wiederholungen wie gesprochen bei. Funktioniert am besten zusammen mit der Corvanib-Bereinigung."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η Κατά λέξη λειτουργία διατηρεί λέξεις γεμίσματος και επαναλήψεις όπως ειπώθηκαν. Λειτουργεί καλύτερα μαζί με τον Καθαρισμό του Corvanib."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal conserva las muletillas y repeticiones tal como se dijeron. Funciona mejor junto con la Limpieza de Corvanib."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sõnasõnaline režiim säilitab täitesõnad ja kordused täpselt nii, nagu öeldi. Töötab kõige paremini koos Corvanibi korrastamisega."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sanatarkka säilyttää täytesanat ja toistot sellaisinaan. Toimii parhaiten Corvanibin Siistinnän kanssa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbatim conserve les tics de langage et répétitions tels que prononcés. Fonctionne au mieux avec le Nettoyage de Corvanib."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovni način čuva poštapalice i ponavljanja točno kako su izgovoreni. Najbolje radi uz Čišćenje u Corvanibu."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Szó szerinti mód megtartja a töltelékszavakat és ismétléseket. A Corvanib Tisztítás funkciójával működik a legjobban."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alla lettera mantiene intercalari e ripetizioni così come pronunciati. Funziona al meglio insieme alla Pulizia di Corvanib."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pažodinis režimas išlaiko pertarų žodžius ir pasikartojimus taip, kaip pasakyta. Geriausiai veikia su „Corvanib“ valymu."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burtiskais režīms saglabā liekvārdus un atkārtojumus tieši tā, kā teikts. Vislabāk darbojas kopā ar Corvanib sakārtošanu."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kelma b’kelma jżomm il-kliem żejjed u r-ripetizzjonijiet kif intqalu. Jaħdem l-aħjar mat-Tindif ta’ Corvanib."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letterlijk behoudt stopwoorden en herhalingen zoals uitgesproken. Werkt het best samen met Opschonen van Corvanib."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb Dosłowny zachowuje wtrącenia i powtórzenia dokładnie tak, jak zostały wypowiedziane. Najlepiej działa z Korektą Corvanib."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal mantém as palavras de preenchimento e repetições tal como foram ditas. Funciona melhor com a Limpeza do Corvanib."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul Literal păstrează cuvintele de umplutură și repetițiile așa cum au fost rostite. Funcționează cel mai bine cu Curățarea Corvanib."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дословный режим сохраняет слова-паразиты и повторы как сказано. Лучше всего работает вместе с Очисткой Corvanib."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovný režim zachováva výplňkové slová a opakovania tak, ako odzneli. Najlepšie funguje s Úpravou v Corvanib."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dobeseden način ohrani mašila in ponavljanja tako, kot so bila izgovorjena. Najbolje deluje skupaj s Čiščenjem Corvanib."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordagrant behåller fyllnadsord och upprepningar precis som de sägs. Fungerar bäst tillsammans med Corvanibs Städning."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дослівний режим зберігає слова-паразити й повтори як сказано. Найкраще працює разом із Очищенням Corvanib."
           }
         }
       }

@@ -198,6 +198,28 @@ final class PipelineTests: XCTestCase {
         let prepared = await tidier.prepareCount
         XCTAssertEqual(prepared, 0, "clean-up is disabled so the tidier must not be prepared")
     }
+    func testCohereDownloadProgressMappingScalesAndClamps() {
+        XCTAssertEqual(PipelineRules.cohereDownloadFraction(-0.1), 0, accuracy: 0.0001)
+        XCTAssertEqual(PipelineRules.cohereDownloadFraction(0), 0, accuracy: 0.0001)
+        XCTAssertEqual(PipelineRules.cohereDownloadFraction(0.25), 0.475, accuracy: 0.0001)
+        XCTAssertEqual(PipelineRules.cohereDownloadFraction(0.5), 0.95, accuracy: 0.0001)
+        XCTAssertEqual(PipelineRules.cohereDownloadFraction(1.0), 0.95, accuracy: 0.0001)
+    }
+    func testCohereOptionsChangeWithoutUnloadingSpeechModel() async throws {
+        let tidier = SpyTidier()
+        let speech = SpeechLoaderSpy()
+        let pipeline = DictationPipeline(tidier: tidier, speechModel: .cohereTranscribe2Nano, cleanupEnabled: false, transcriptMode: .verbatim, speechLanguage: .auto) { model in
+            await speech.record(model)
+        }
+        try await pipeline.prepare()
+        await pipeline.setTranscriptMode(.clean)
+        await pipeline.setSpeechLanguage(.japanese)
+        let stillLoaded = await pipeline.isSpeechLoaded
+        XCTAssertTrue(stillLoaded, "changing Cohere transcript mode or language takes effect per call and must not unload the model")
+        try await pipeline.prepare()
+        let loaded = await speech.loadedModels
+        XCTAssertEqual(loaded, [.cohereTranscribe2Nano])
+    }
     func testPrepareSkipsCleanupWhenDisabledAndUnloadsWhenTurnedOff() async throws {
         let tidier = SpyTidier()
         let speech = SpeechLoaderSpy()

@@ -97,6 +97,22 @@ final class AppController: ObservableObject {
     /// The Hugging Face model and prompt behind `CleanupModel.custom`, once the user has set one up.
     @Published private(set) var customCleanup = CustomCleanupModel.stored
     @Published private(set) var speechModel = AppController.storedSpeechModel()
+    @Published var speechTranscriptMode = AppController.storedSpeechTranscriptMode() {
+        didSet {
+            guard speechTranscriptMode != oldValue else { return }
+            UserDefaults.standard.set(speechTranscriptMode.rawValue, forKey: "speechTranscriptMode")
+            DiagnosticLog.log(.settings, "speech transcript mode \(speechTranscriptMode.rawValue)")
+            Task { [pipeline, speechTranscriptMode] in await pipeline.setTranscriptMode(speechTranscriptMode) }
+        }
+    }
+    @Published var speechLanguage = AppController.storedSpeechLanguage() {
+        didSet {
+            guard speechLanguage != oldValue else { return }
+            UserDefaults.standard.set(speechLanguage.rawValue, forKey: "speechLanguage")
+            DiagnosticLog.log(.settings, "speech language \(speechLanguage.rawValue)")
+            Task { [pipeline, speechLanguage] in await pipeline.setSpeechLanguage(speechLanguage) }
+        }
+    }
     /// Bumped whenever model files change on disk so views re-read install state and sizes.
     @Published private(set) var storageRevision = 0
     @Published var cleanupEnabled = AppController.storedCleanupEnabled() {
@@ -218,6 +234,14 @@ final class AppController: ObservableObject {
         SpeechModel(rawValue: UserDefaults.standard.string(forKey: "speechModel") ?? "") ?? .parakeetV3
     }
 
+    private static func storedSpeechTranscriptMode() -> SpeechTranscriptMode {
+        SpeechTranscriptMode(rawValue: UserDefaults.standard.string(forKey: "speechTranscriptMode") ?? "") ?? .verbatim
+    }
+
+    private static func storedSpeechLanguage() -> SpeechLanguage {
+        SpeechLanguage(rawValue: UserDefaults.standard.string(forKey: "speechLanguage") ?? "") ?? .auto
+    }
+
     private static func storedCleanupEnabled() -> Bool {
         UserDefaults.standard.object(forKey: "cleanupEnabled") as? Bool ?? true
     }
@@ -296,7 +320,9 @@ final class AppController: ObservableObject {
             speechModel: AppController.storedSpeechModel(),
             cleanupEnabled: AppController.storedCleanupEnabled(),
             cleanupLevel: AppController.storedCleanupLevel(),
-            preferredInputDeviceUID: UserDefaults.standard.string(forKey: "preferredInputDeviceUID")
+            preferredInputDeviceUID: UserDefaults.standard.string(forKey: "preferredInputDeviceUID"),
+            transcriptMode: AppController.storedSpeechTranscriptMode(),
+            speechLanguage: AppController.storedSpeechLanguage()
         )
         deviceObserver = AudioDevices.observeChanges { [weak self] in Task { @MainActor in self?.devicesChanged() } }
         refreshPermissions()
@@ -364,7 +390,8 @@ final class AppController: ObservableObject {
 
     /// The choices that change which code paths dictation takes; none of them identify the user.
     private func logSettings() {
-        DiagnosticLog.log(.settings, "speech \(speechModel.shortName) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · alternate shortcut \(!alternateHotkey.isEmpty) · sounds \(playSounds)")
+        let speechSummary = speechModel.isCohere ? "\(speechModel.shortName) (\(speechTranscriptMode.rawValue), \(speechLanguage.rawValue))" : speechModel.shortName
+        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · alternate shortcut \(!alternateHotkey.isEmpty) · sounds \(playSounds)")
         DiagnosticLog.log(.settings, "models on disk: speech \(speechModel.isInstalled) · clean-up \(cleanupModel.isInstalled) · flagged ready \(modelsReady) · launch at login \(launchAtLogin)")
         DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
     }
@@ -1039,5 +1066,23 @@ final class AppController: ObservableObject {
                 }
             }
         }
+    }
+}
+
+extension SpeechTranscriptMode {
+    var localizedLabel: String {
+        switch self {
+        case .verbatim: String(localized: "Verbatim", comment: "Cohere transcript mode that keeps filler words and repetitions as spoken.")
+        case .clean: String(localized: "Clean", comment: "Cohere transcript mode that removes filler words and repetitions during transcription.")
+        }
+    }
+}
+
+extension SpeechLanguage {
+    var localizedName: String {
+        if self == .auto {
+            return String(localized: "Automatic", comment: "Language picker option that lets the speech model detect the spoken language.")
+        }
+        return Locale.current.localizedString(forLanguageCode: rawValue)?.localizedCapitalized ?? englishName
     }
 }

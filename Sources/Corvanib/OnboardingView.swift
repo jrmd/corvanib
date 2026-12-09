@@ -476,7 +476,7 @@ struct OnboardingView: View {
     private var modelsStep: some View {
         let pill: PillKind = modelsPhase == .ready ? .ready : modelsPhase == .downloading ? .downloading : .notDownloaded
         let cleanup = controller.cleanupModel
-        let parakeetDone = modelsPhase == .ready || cleanupActive
+        let speechDone = modelsPhase == .ready || cleanupActive
         let debugFraction: Double? = DebugPreview.models == "downloading" ? 0.64 : nil
         let fraction = debugFraction ?? controller.prepareFraction
         let speech = controller.speechModel
@@ -490,9 +490,9 @@ struct OnboardingView: View {
             GlassEffectContainer(spacing: 10) {
                 VStack(spacing: 10) {
                     ModelRow(symbol: "waveform", name: "Speech model", detail: "\(speech.detail) · \(speechSize)", size: speechSize,
-                             state: parakeetDone ? .ready : modelsPhase == .downloading ? .downloading(fraction, started: downloadStart) : .idle,
-                             choices: AnyView(ChoiceControl(options: SpeechModel.allCases, selection: Binding(get: { controller.speechModel }, set: { model in Task { await controller.chooseSpeechModel(model) } }),
-                                                            label: \.shortName, enabled: !locked)))
+                             state: speechDone ? .ready : modelsPhase == .downloading ? .downloading(fraction, started: downloadStart) : .idle,
+                             choices: AnyView(speechModelPicker(locked: locked)),
+                             extra: speech.supportsTranscriptModes ? AnyView(cohereOptionsRow(locked: locked)) : nil)
                     ModelRow(symbol: "sparkles", name: "Clean-up model", detail: "\(cleanup.summary) · \(cleanupSize)", size: cleanupSize,
                              state: modelsPhase == .ready ? .ready : cleanupActive ? .downloading(fraction, started: cleanupStart) : modelsPhase == .downloading ? .queued : .idle,
                              choices: AnyView(ChoiceControl(options: OnboardingCleanupChoice.allCases, selection: cleanupChoiceBinding,
@@ -550,6 +550,92 @@ struct OnboardingView: View {
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.corvanibAccent.opacity(0.25), lineWidth: 1))
             }
         }
+    }
+
+    private func speechModelPicker(locked: Bool) -> some View {
+        Menu {
+            ForEach(SpeechModel.allCases) { option in
+                let size = ByteCountFormatter.string(fromByteCount: option.approximateBytes, countStyle: .file)
+                Button {
+                    Task { await controller.chooseSpeechModel(option) }
+                } label: {
+                    if option == controller.speechModel {
+                        Label { Text(verbatim: "\(option.displayName) (~\(size))") } icon: { Image(systemName: "checkmark") }
+                    } else {
+                        Text(verbatim: "\(option.displayName) (~\(size))")
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(verbatim: controller.speechModel.shortName)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(OB.text)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(OB.secondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(OB.text.opacity(0.07), in: .capsule)
+            .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 1))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(locked)
+        .opacity(locked ? 0.5 : 1)
+    }
+
+    private func cohereOptionsRow(locked: Bool) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Transcript mode").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OB.text)
+                Group {
+                    if controller.speechTranscriptMode == .verbatim {
+                        Text("Verbatim keeps filler words and repetitions as spoken. Works best alongside Corvanib Clean-up.")
+                    } else {
+                        Text("Clean drops filler words and repetitions directly during transcription, across all 14 languages.")
+                    }
+                }
+                .font(.system(size: 12)).foregroundStyle(OB.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Menu {
+                Button { controller.speechLanguage = .auto } label: {
+                    if controller.speechLanguage == .auto {
+                        Label { Text(verbatim: SpeechLanguage.auto.localizedName) } icon: { Image(systemName: "checkmark") }
+                    } else {
+                        Text(verbatim: SpeechLanguage.auto.localizedName)
+                    }
+                }
+                Divider()
+                ForEach(SpeechLanguage.allCases.filter { $0 != .auto }) { language in
+                    Button { controller.speechLanguage = language } label: {
+                        if controller.speechLanguage == language {
+                            Label { Text(verbatim: language.localizedName) } icon: { Image(systemName: "checkmark") }
+                        } else {
+                            Text(verbatim: language.localizedName)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "globe").font(.system(size: 11)).foregroundStyle(OB.secondary)
+                    Text(verbatim: controller.speechLanguage.localizedName)
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(OB.text)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(OB.secondary)
+                }
+                .padding(.horizontal, 10).frame(height: 30)
+                .background(OB.text.opacity(0.07), in: .capsule)
+                .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 1))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel("Language")
+            ChoiceControl(options: SpeechTranscriptMode.allCases, selection: $controller.speechTranscriptMode, label: \.localizedLabel, width: 156, enabled: !locked)
+        }
+        .padding(.leading, 50)
+        .padding(.top, 2)
     }
 
     private func isOffline(_ message: String) -> Bool {
@@ -716,7 +802,7 @@ private struct ModelRow: View {
                 EmptyView()
             case .queued:
                 bar(value: 0, tint: .clear)
-                Text("Queued. Starts after Parakeet.").font(.system(size: 12)).foregroundStyle(OB.tertiary)
+                Text("Queued. Starts after the speech model.").font(.system(size: 12)).foregroundStyle(OB.tertiary)
             case .downloading(let fraction, let started):
                 if let fraction {
                     bar(value: fraction, tint: .corvanibAccent, gradient: true)

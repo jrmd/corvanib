@@ -396,7 +396,7 @@ private struct ModelsSettings: View {
                     let active = model == controller.speechModel
                     let preparing = controller.isPreparing && controller.prepareTarget == .speech(model)
                     ModelLine(
-                        symbol: "waveform", tint: model == .parakeetV3 ? Color(red: 0.22, green: 0.22, blue: 0.27) : .gray,
+                        symbol: "waveform", tint: speechTint(for: model),
                         title: model.displayName,
                         detail: [model.detail, sizeText(installed: model.isInstalled, bytes: model.installedBytes, approximate: model.approximateBytes), active && model.isInstalled ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
                         state: state(installed: model.isInstalled, active: active),
@@ -406,6 +406,54 @@ private struct ModelsSettings: View {
                         cancel: preparing ? { controller.cancelPreparing() } : nil,
                         primary: { Task { await controller.selectSpeechModel(model) } },
                         remove: { confirm = .speech(model) })
+                    if active && model.supportsTranscriptModes {
+                        LabeledContent {
+                            Picker("Transcript mode", selection: $controller.speechTranscriptMode) {
+                                ForEach(SpeechTranscriptMode.allCases) { mode in
+                                    Text(verbatim: mode.localizedLabel).tag(mode)
+                                }
+                            }
+                            .labelsHidden().pickerStyle(.segmented).fixedSize().controlSize(.small)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label("Transcript mode", systemImage: "arrow.turn.down.right")
+                                    .font(.callout).foregroundStyle(.secondary)
+                                Group {
+                                    if controller.speechTranscriptMode == .verbatim {
+                                        Text("Verbatim keeps filler words and repetitions as spoken. Works best alongside Corvanib Clean-up.")
+                                    } else {
+                                        Text("Clean drops filler words and repetitions directly during transcription, across all 14 languages.")
+                                    }
+                                }
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.leading, 20)
+                            }
+                            .padding(.leading, 12)
+                        }
+                    }
+                    if active && model.supportsLanguageSelection {
+                        LabeledContent {
+                            Picker("Language", selection: $controller.speechLanguage) {
+                                Text(verbatim: SpeechLanguage.auto.localizedName).tag(SpeechLanguage.auto)
+                                Divider()
+                                ForEach(SpeechLanguage.allCases.filter { $0 != .auto }) { language in
+                                    Text(verbatim: language.localizedName).tag(language)
+                                }
+                            }
+                            .labelsHidden().pickerStyle(.menu).fixedSize().controlSize(.small)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label("Language", systemImage: "arrow.turn.down.right")
+                                    .font(.callout).foregroundStyle(.secondary)
+                                Text("Detects the language automatically, or pick one of the 14 supported languages.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.leading, 20)
+                            }
+                            .padding(.leading, 12)
+                        }
+                    }
                 }
             }
             Section {
@@ -539,6 +587,14 @@ private struct ModelsSettings: View {
 
     /// The badge on the row of the model dictation currently uses.
     private var inUse: String { String(localized: "In use", comment: "Badge on the model row that dictation is currently using.") }
+
+    private func speechTint(for model: SpeechModel) -> Color {
+        switch model {
+        case .parakeetV3: Color(red: 0.22, green: 0.22, blue: 0.27)
+        case .parakeetV2, .parakeetUltra: .gray
+        case .cohereTranscribe2Nano, .cohereTranscribe2: Color(red: 0.26, green: 0.35, blue: 0.33)
+        }
+    }
 
     private func cleanupTint(for model: CleanupModel) -> Color {
         switch model {
@@ -912,6 +968,9 @@ private struct AboutSettings: View {
                 LabeledContent { LinkButton(title: "Licence", url: "https://huggingface.co/moondream/parakeet-ultra") } label: {
                     SettingLabel(title: "Parakeet Ultra", subtitle: "Post-trained v3 by moondream · CC BY 4.0")
                 }
+                LabeledContent { LinkButton(title: "Licence", url: "https://huggingface.co/CohereLabs/cohere-transcribe-2.0") } label: {
+                    SettingLabel(title: "Cohere Transcribe 2.0", subtitle: "Speech recognition by Cohere Labs (2.0 and Nano) · Apache 2.0")
+                }
                 LabeledContent { LinkButton(title: "Licence", url: CleanupModel.corvanibCleanV2.licenceURL.absoluteString) } label: {
                     SettingLabel(title: "Corvanib Clean 350M", subtitle: "Clean-up model by Bonus Objective, based on LFM2.5")
                 }
@@ -948,6 +1007,7 @@ private struct AcknowledgementsView: View {
     private let items: [(String, LocalizedStringKey, String)] = [
         ("FluidAudio", "Core ML speech recognition runtime for Apple silicon · Apache 2.0", "https://github.com/FluidInference/FluidAudio"),
         ("Parakeet TDT 0.6B", "NVIDIA speech recognition models · CC BY 4.0", "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"),
+        ("Cohere Transcribe 2.0", "Cohere Labs speech recognition models (2.0 and Nano) · Apache 2.0", "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"),
         ("llama.cpp", "On-device inference for the clean-up model · MIT", "https://github.com/ggml-org/llama.cpp"),
         ("Sparkle", "Software updates · MIT", "https://github.com/sparkle-project/Sparkle"),
         ("Corvanib Clean 350M", "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM2.5-350M · LFM Open License v1.0", "https://huggingface.co/bonusobjective/corvanib-clean-350m-v2"),

@@ -267,6 +267,10 @@
       "comment": "Label of the optional second dictation shortcut recorder in Settings."
     },
     {
+      "key": "Automatic",
+      "comment": "Language picker option that lets the speech model detect the spoken language."
+    },
+    {
       "key": "Back",
       "comment": "Setup footer: go to the previous step."
     },
@@ -305,6 +309,14 @@
     {
       "key": "Choose…",
       "comment": "Button that opens the custom clean-up model sheet."
+    },
+    {
+      "key": "Clean",
+      "comment": "Cohere transcript mode that removes filler words and repetitions during transcription."
+    },
+    {
+      "key": "Clean drops filler words and repetitions directly during transcription, across all 14 languages.",
+      "comment": "Explanation under Transcript mode when Clean is selected."
     },
     {
       "key": "Clean up dictation",
@@ -369,6 +381,10 @@
     {
       "key": "Click, then press the key or combination you want.",
       "comment": "Tooltip on the shortcut recorder."
+    },
+    {
+      "key": "Cohere Labs speech recognition models (2.0 and Nano) · Apache 2.0",
+      "comment": "Description of Cohere Transcribe 2.0 in Acknowledgements."
     },
     {
       "key": "Come back here. This window updates on its own.",
@@ -485,6 +501,10 @@
     {
       "key": "Details",
       "comment": "Button in the menu that reveals the technical detail of a failure."
+    },
+    {
+      "key": "Detects the language automatically, or pick one of the 14 supported languages.",
+      "comment": "Explanation under Language in Settings for Cohere Transcribe 2.0 models."
     },
     {
       "key": "Diagnostic log",
@@ -717,6 +737,10 @@
     {
       "key": "Key",
       "comment": ""
+    },
+    {
+      "key": "Language",
+      "comment": "Label for the Cohere Transcribe 2.0 language picker."
     },
     {
       "key": "Last %lld dictations",
@@ -1095,7 +1119,7 @@
       "comment": "Explanation of the Q8 version of Corvanib Clean 1.7B."
     },
     {
-      "key": "Queued. Starts after Parakeet.",
+      "key": "Queued. Starts after the speech model.",
       "comment": "Model row note: this download waits for the speech model."
     },
     {
@@ -1295,6 +1319,10 @@
       "comment": "Setup note. The placeholder is a total file size such as 1.5 GB."
     },
     {
+      "key": "Speech recognition by Cohere Labs (2.0 and Nano) · Apache 2.0",
+      "comment": "Subtitle under Cohere Transcribe 2.0 in Settings › About."
+    },
+    {
       "key": "Speech recognition by NVIDIA · CC BY 4.0",
       "comment": "Subtitle of the Parakeet model row in About."
     },
@@ -1419,6 +1447,10 @@
       "comment": "Overlay label while speech is being turned into text."
     },
     {
+      "key": "Transcript mode",
+      "comment": "Label for choosing between Verbatim and Clean modes on Cohere Transcribe 2.0 models."
+    },
+    {
       "key": "Turn on",
       "comment": "Label in the illustration of System Settings, next to the app the user must switch on."
     },
@@ -1449,6 +1481,14 @@
     {
       "key": "Use",
       "comment": "Button on a model row that switches dictation to that model."
+    },
+    {
+      "key": "Verbatim",
+      "comment": "Cohere transcript mode that keeps filler words and repetitions as spoken."
+    },
+    {
+      "key": "Verbatim keeps filler words and repetitions as spoken. Works best alongside Corvanib Clean-up.",
+      "comment": "Explanation under Transcript mode when Verbatim is selected."
     },
     {
       "key": "Version",
