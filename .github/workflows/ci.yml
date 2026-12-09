@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, experimental]
 
 # Cancel superseded runs on the same branch or pull request.
 concurrency:

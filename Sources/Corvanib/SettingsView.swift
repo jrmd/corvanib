@@ -861,7 +861,16 @@ private struct AboutSettings: View {
             Section {
                 VStack(spacing: 6) {
                     AppIconView().frame(width: 96, height: 96)
-                    Text("Corvanib").font(.system(size: 22, weight: .bold))
+                    HStack(spacing: 6) {
+                        Text("Corvanib").font(.system(size: 22, weight: .bold))
+                        if updates.isRunningExperimentalBuild {
+                            Text("Experimental")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(OB.amberText)
+                                .padding(.horizontal, 8).frame(height: 20)
+                                .background(Color.corvanibAmber.opacity(0.15), in: .capsule)
+                        }
+                    }
                     Text(version).font(.callout).foregroundStyle(.secondary)
                     Text("Private dictation for your Mac. Nothing leaves your machine.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 2)
                 }
@@ -869,6 +878,20 @@ private struct AboutSettings: View {
             }
             Section("Updates") {
                 Toggle("Check for updates automatically", isOn: Binding(get: { updates.automaticallyChecks }, set: { updates.automaticallyChecks = $0 }))
+                LabeledContent {
+                    Picker("Update channel", selection: $updates.channel) {
+                        Text("Stable").tag(UpdateChannel.stable)
+                        Text("Experimental").tag(UpdateChannel.experimental)
+                    }
+                    .labelsHidden().pickerStyle(.menu).fixedSize()
+                } label: {
+                    SettingLabel(
+                        title: "Update channel",
+                        subtitle: updates.channel == .experimental
+                            ? "Gets early test builds that may have bugs. Switch back to Stable to return on the next stable release."
+                            : "Gets tested releases. Switch to Experimental to try early builds."
+                    )
+                }
                 LabeledContent("Last checked", value: updates.lastChecked.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? String(localized: "Never", comment: "Shown as the last update check time when Corvanib has never checked."))
                 Button("Check for Updates…") { updates.check() }.disabled(!updates.canCheck)
             }

@@ -11025,6 +11025,1805 @@
         }
       }
     },
+    "Corvanib": {
+      "comment": "The app name. Never translate.",
+      "shouldTranslate": false
+    },
+    "Corvanib Clean 1.7B": {
+      "shouldTranslate": false
+    },
+    "Corvanib Clean 350M": {
+      "comment": "A model name. Never translate.",
+      "shouldTranslate": false
+    },
+    "Corvanib Clean is English-only. For other languages, try a multilingual custom model.": {
+      "comment": "Hint shown when an English-only Corvanib Clean model is selected on a non-English Mac.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean е само за английски. За други езици опитайте многоезичен персонализиран модел."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean je pouze pro angličtinu. Pro jiné jazyky vyzkoušejte vícejazyčný vlastní model."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean er kun til engelsk. Til andre sprog kan du prøve en flersproget tilpasset model."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean unterstützt nur Englisch. Für andere Sprachen versuchen Sie ein mehrsprachiges eigenes Modell."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το Corvanib Clean υποστηρίζει μόνο Αγγλικά. Για άλλες γλώσσες, δοκιμάστε ένα πολύγλωσσο προσαρμοσμένο μοντέλο."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean es solo para inglés. Para otros idiomas, prueba un modelo personalizado multilingüe."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean toetab ainult inglise keelt. Teiste keelte jaoks proovi mitmekeelset kohandatud mudelit."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean tukee vain englantia. Muille kielille kokeile monikielistä mukautettua mallia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean fonctionne uniquement en anglais. Pour d’autres langues, essayez un modèle personnalisé multilingue."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean podržava samo engleski. Za druge jezike isprobajte višejezični prilagođeni model."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Corvanib Clean csak angol nyelven működik. Más nyelvekhez próbálj egy többnyelvű egyéni modellt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean supporta solo l’inglese. Per altre lingue, prova un modello personalizzato multilingue."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean skirtas tik anglų kalbai. Kitoms kalboms išbandykite daugiakalbį pasirinktinį modelį."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean ir paredzēts tikai angļu valodai. Citām valodām izmēģiniet daudzvalodu pielāgotu modeli."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean huwa bl-Ingliż biss. Għal lingwi oħra, ipprova mudell personalizzat multilingwi."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean is alleen voor Engels. Probeer voor andere talen een meertalig aangepast model."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean obsługuje tylko język angielski. Dla innych języków wypróbuj wielojęzyczny własny model."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Corvanib Clean é apenas para inglês. Para outros idiomas, experimente um modelo personalizado multilingue."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean este doar pentru limba engleză. Pentru alte limbi, încearcă un model personalizat multilingv."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean работает только с английским языком. Для других языков попробуйте многоязычную пользовательскую модель."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean podporuje iba angličtinu. Pre iné jazyky vyskúšajte viacjazyčný vlastný model."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean deluje samo v angleščini. Za druge jezike poskusite večjezični model po meri."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean stöder bara engelska. För andra språk kan du prova en flerspråkig anpassad modell."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib Clean підтримує лише англійську. Для інших мов спробуйте багатомовну власну модель."
+          }
+        }
+      }
+    },
+    "Corvanib app icon": {
+      "comment": "Accessibility label of the app icon.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Икона на приложението Corvanib"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikona aplikace Corvanib"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib-appikon"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib-App-Symbol"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εικονίδιο εφαρμογής Corvanib"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icono de la app Corvanib"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanibi rakenduse ikoon"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib-sovelluskuvake"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icône de l’app Corvanib"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikona aplikacije Corvanib"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib app ikonja"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icona dell’app Corvanib"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib programos piktograma"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib lietotnes ikona"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikona tal-app Corvanib"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-pictogram van Corvanib"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikona aplikacji Corvanib"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ícone da app Corvanib"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pictograma aplicației Corvanib"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Значок Corvanib"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikona aplikácie Corvanib"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikona aplikacije Corvanib"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib-appikon"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Значок програми Corvanib"
+          }
+        }
+      }
+    },
+    "Corvanib can’t use the microphone.": {
+      "comment": "Message in the dictation overlay when microphone permission was refused.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib не може да използва микрофона."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib nemůže použít mikrofon."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib kan ikke bruge mikrofonen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib kann das Mikrofon nicht verwenden."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο Corvanib δεν μπορεί να χρησιμοποιήσει το μικρόφωνο."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib no puede usar el micrófono."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ei saa mikrofoni kasutada."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ei voi käyttää mikrofonia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ne peut pas utiliser le microphone."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ne može upotrebljavati mikrofon."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Corvanib nem tudja használni a mikrofont."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib non può usare il microfono."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib negali naudoti mikrofono."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib nevar izmantot mikrofonu."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ma jistax juża l-mikrofon."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib kan de microfoon niet gebruiken."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib nie może użyć mikrofonu."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Corvanib não consegue usar o microfone."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib nu poate folosi microfonul."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib не может использовать микрофон."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib nemôže použiť mikrofón."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ne more uporabljati mikrofona."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib kan inte använda mikrofonen."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib не може використовувати мікрофон."
+          }
+        }
+      }
+    },
+    "Corvanib can’t use the microphone. Allow it in System Settings › Privacy & Security › Microphone.": {
+      "comment": "Error shown when microphone permission was refused.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib не може да използва микрофона. Разрешете го в Системни настройки › Поверителност и сигурност › Микрофон."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib nemůže použít mikrofon. Povolte ho v Nastavení systému › Soukromí a zabezpečení › Mikrofon."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib kan ikke bruge mikrofonen. Tillad det i Systemindstillinger › Anonymitet og sikkerhed › Mikrofon."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib kann das Mikrofon nicht verwenden. Erlauben Sie es in den Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο Corvanib δεν μπορεί να χρησιμοποιήσει το μικρόφωνο. Επιτρέψτε το στις Ρυθμίσεις συστήματος › Απόρρητο και ασφάλεια › Μικρόφωνο."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib no puede usar el micrófono. Permítelo en Ajustes del Sistema › Privacidad y seguridad › Micrófono."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ei saa mikrofoni kasutada. Luba see jaotises Süsteemi sätted › Privaatsus ja turvalisus › Mikrofon."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ei voi käyttää mikrofonia. Salli se kohdassa Järjestelmäasetukset › Tietosuoja ja turvallisuus › Mikrofoni."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ne peut pas utiliser le microphone. Autorisez-le dans Réglages Système › Confidentialité et sécurité › Microphone."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ne može upotrebljavati mikrofon. Dopustite to u Postavkama sustava › Privatnost i sigurnost › Mikrofon."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Corvanib nem tudja használni a mikrofont. Engedélyezze a Rendszerbeállítások › Adatvédelem és biztonság › Mikrofon alatt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib non può usare il microfono. Consentilo in Impostazioni di Sistema › Privacy e sicurezza › Microfono."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib negali naudoti mikrofono. Suteikite leidimą: Sistemos nuostatos › Privatumas ir saugumas › Mikrofonas."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib nevar izmantot mikrofonu. Atļaujiet to sadaļā Sistēmas iestatījumi › Konfidencialitāte un drošība › Mikrofons."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ma jistax juża l-mikrofon. Ħallih fi System Settings › Privacy u Sigurtà › Mikrofon."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib kan de microfoon niet gebruiken. Sta het toe in Systeeminstellingen › Privacy en beveiliging › Microfoon."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib nie może użyć mikrofonu. Zezwól na to w Ustawienia systemowe › Prywatność i bezpieczeństwo › Mikrofon."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Corvanib não consegue usar o microfone. Permita-o em Definições do Sistema › Privacidade e Segurança › Microfone."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib nu poate folosi microfonul. Permite accesul în Setări sistem › Confidențialitate și securitate › Microfon."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib не может использовать микрофон. Разрешите доступ в Системных настройках › Конфиденциальность и безопасность › Микрофон."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib nemôže použiť mikrofón. Povoľte ho v Nastaveniach systému › Súkromie a bezpečnosť › Mikrofón."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ne more uporabljati mikrofona. Dovolite ga v Nastavitve sistema › Zasebnost in varnost › Mikrofon."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib kan inte använda mikrofonen. Tillåt det i Systeminställningar › Sekretess och säkerhet › Mikrofon."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib не може використовувати мікрофон. Дозвольте це в Системних налаштуваннях › Конфіденційність і безпека › Мікрофон."
+          }
+        }
+      }
+    },
+    "Corvanib is busy with another dictation. Try again in a moment.": {
+      "comment": "Error shown when a dictation is started while one is already running.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib е зает с друга диктовка. Опитайте отново след малко."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib právě diktuje. Zkuste to za chvíli znovu."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib er optaget af en anden diktering. Prøv igen om et øjeblik."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ist mit einem anderen Diktat beschäftigt. Versuchen Sie es gleich noch einmal."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο Corvanib ασχολείται με άλλη υπαγόρευση. Δοκιμάστε ξανά σε λίγο."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib está ocupado con otro dictado. Inténtalo de nuevo en un momento."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib on hõivatud teise dikteeringuga. Proovi hetke pärast uuesti."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib on jo sanelun keskellä. Yritä hetken kuluttua uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib est occupé par une autre dictée. Réessayez dans un instant."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib je zauzet drugim diktiranjem. Pokušajte ponovno za trenutak."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Corvanib éppen másik diktálást végez. Próbálja újra egy pillanat múlva."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib è occupato con un’altra dettatura. Riprova tra un momento."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib užimtas kitu diktavimu. Bandykite dar kartą po akimirkos."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib šobrīd diktē citu tekstu. Mēģiniet vēlreiz pēc brīža."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib qed jagħmel dettatura oħra. Erġa’ pprova fi ftit."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib is bezig met een andere dicteersessie. Probeer het zo meteen opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib jest zajęty innym dyktowaniem. Spróbuj ponownie za chwilę."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Corvanib está ocupado com outro ditado. Tente novamente daqui a pouco."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib este ocupat cu o altă dictare. Încearcă din nou într-o clipă."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib занят другой диктовкой. Повторите попытку через мгновение."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib práve spracúva iné diktovanie. Skúste to o chvíľu znova."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib je zaseden z drugim narekovanjem. Poskusite znova čez trenutek."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib håller på med en annan diktering. Försök igen om en stund."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib зайнятий іншим диктуванням. Спробуйте за мить."
+          }
+        }
+      }
+    },
+    "Corvanib is free and open source under the MIT License.": {
+      "comment": "Subtitle of the source code row.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib е безплатен и с отворен код под лиценза MIT."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib je zdarma a open source pod licencí MIT."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib er gratis og open source under MIT-licensen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ist kostenlos und Open Source unter der MIT-Lizenz."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο Corvanib είναι δωρεάν και ανοιχτού κώδικα με άδεια MIT."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib es gratuito y de código abierto con licencia MIT."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib on tasuta ja avatud lähtekoodiga MIT-litsentsi alusel."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib on ilmainen ja avoimen lähdekoodin ohjelma MIT-lisenssillä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib est libre et open source sous licence MIT."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib je besplatan i otvorenog koda pod licencom MIT."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Corvanib ingyenes és nyílt forráskódú, MIT licenc alatt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib è gratuito e open source con licenza MIT."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib yra nemokama atvirojo kodo programa, platinama pagal MIT licenciją."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ir bezmaksas un atvērtā koda programmatūra ar MIT licenci."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib huwa b’xejn u open source taħt il-Liċenzja MIT."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib is gratis en open source onder de MIT-licentie."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib jest darmowy i otwartoźródłowy na licencji MIT."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Corvanib é gratuito e de código aberto, ao abrigo da licença MIT."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib este gratuit și open source, sub licența MIT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib — бесплатное приложение с открытым кодом под лицензией MIT."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib je bezplatný a open source pod licenciou MIT."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib je brezplačen in odprtokoden pod licenco MIT."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib är gratis och öppen källkod under MIT-licensen."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib безкоштовний, з відкритим кодом, під ліцензією MIT."
+          }
+        }
+      }
+    },
+    "Corvanib is still setting up its local models.": {
+      "comment": "Message in the dictation overlay when the models are still loading.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib все още настройва локалните си модели."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ještě připravuje místní modely."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib er stadig ved at sætte sine lokale modeller op."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib richtet seine lokalen Modelle noch ein."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο Corvanib ρυθμίζει ακόμη τα τοπικά του μοντέλα."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib aún está preparando sus modelos locales."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib seadistab veel oma kohalikke mudeleid."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib valmistelee vielä paikallisia mallejaan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib termine la configuration de ses modèles locaux."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib još postavlja svoje lokalne modele."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Corvanib még a helyi modellek beállításával foglalkozik."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib sta ancora preparando i modelli locali."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib vis dar ruošia vietinius modelius."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib vēl sagatavo lokālos modeļus."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib għadu qed iħejji l-mudelli lokali tiegħu."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib is nog bezig met het instellen van de lokale modellen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib wciąż przygotowuje modele lokalne."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Corvanib ainda está a preparar os modelos locais."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib își pregătește încă modelele locale."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib всё ещё готовит локальные модели."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ešte pripravuje svoje lokálne modely."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib še nastavlja lokalne modele."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib förbereder fortfarande sina lokala modeller."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ще готує локальні моделі."
+          }
+        }
+      }
+    },
+    "Corvanib is still setting up its local models. Try again in a moment.": {
+      "comment": "Error shown when dictation starts before the models finished loading.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib все още настройва локалните си модели. Опитайте отново след малко."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ještě připravuje místní modely. Zkuste to za chvíli znovu."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib er stadig ved at sætte sine lokale modeller op. Prøv igen om et øjeblik."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib richtet seine lokalen Modelle noch ein. Versuchen Sie es gleich noch einmal."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο Corvanib ρυθμίζει ακόμη τα τοπικά του μοντέλα. Δοκιμάστε ξανά σε λίγο."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib aún está preparando sus modelos locales. Inténtalo de nuevo en un momento."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib seadistab veel oma kohalikke mudeleid. Proovi hetke pärast uuesti."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib valmistelee vielä paikallisia mallejaan. Yritä hetken kuluttua uudelleen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib termine la configuration de ses modèles locaux. Réessayez dans un instant."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib još postavlja svoje lokalne modele. Pokušajte ponovno za trenutak."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Corvanib még a helyi modellek beállításával foglalkozik. Próbálja újra egy pillanat múlva."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib sta ancora preparando i modelli locali. Riprova tra un momento."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib vis dar ruošia vietinius modelius. Bandykite dar kartą po akimirkos."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib vēl sagatavo lokālos modeļus. Mēģiniet vēlreiz pēc brīža."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib għadu qed iħejji l-mudelli lokali tiegħu. Erġa’ pprova fi ftit."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib is nog bezig met het instellen van de lokale modellen. Probeer het zo meteen opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib wciąż przygotowuje modele lokalne. Spróbuj ponownie za chwilę."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Corvanib ainda está a preparar os modelos locais. Tente novamente daqui a pouco."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib își pregătește încă modelele locale. Încearcă din nou într-o clipă."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib всё ещё готовит локальные модели. Повторите попытку через мгновение."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ešte pripravuje svoje lokálne modely. Skúste to o chvíľu znova."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib še nastavlja lokalne modele. Poskusite znova čez trenutek."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib förbereder fortfarande sina lokala modeller. Försök igen om en stund."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ще готує локальні моделі. Спробуйте за мить."
+          }
+        }
+      }
+    },
+    "Corvanib listens only while you hold your dictation shortcut.": {
+      "comment": "Subtitle in the illustration of the macOS microphone permission prompt.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib слуша само докато задържате клавишната комбинация за диктовка."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib poslouchá jen tehdy, když držíte zkratku pro diktování."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib lytter kun, mens du holder din dikteringsgenvej nede."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib hört nur zu, solange Sie Ihren Diktat-Kurzbefehl halten."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο Corvanib ακούει μόνο όσο κρατάτε τη συντόμευση υπαγόρευσης."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib solo escucha mientras mantienes tu atajo de dictado."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib kuulab ainult siis, kui hoiad all oma dikteerimise kiirklahvi."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib kuuntelee vain, kun pidät sanelun pikanäppäintä painettuna."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib n’écoute que lorsque vous maintenez votre raccourci de dictée."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib sluša samo dok držite prečac za diktiranje."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Corvanib csak akkor hallgat, amikor nyomva tartja a diktálás gyorsbillentyűjét."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ascolta solo mentre tieni premuta la scorciatoia di dettatura."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib klausosi tik tada, kai laikote nuspaudę diktavimo spartųjį klavišą."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib klausās tikai tad, kamēr turat diktēšanas īsceļu."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib jisma’ biss waqt li żżomm is-shortcut tad-dettatura tiegħek."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib luistert alleen terwijl je de dicteersneltoets ingedrukt houdt."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib słucha tylko wtedy, gdy przytrzymujesz skrót do dyktowania."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Corvanib só ouve enquanto mantém o atalho de ditado premido."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ascultă doar cât timp ții apăsată scurtătura de dictare."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib слушает, только пока вы удерживаете сочетание клавиш для диктовки."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib počúva len vtedy, keď držíte skratku na diktovanie."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib posluša le, ko držite bližnjico za narekovanje."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib lyssnar bara medan du håller dikteringskortkommandot."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib слухає, лише поки ви утримуєте сполучення клавіш для диктування."
+          }
+        }
+      }
+    },
+    "Corvanib lives in your menu bar": {
+      "comment": "Setup tip title.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib живее в лентата с менюта"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib sídlí v řádku nabídek"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib bor i menulinjen"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib lebt in Ihrer Menüleiste"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο Corvanib ζει στη γραμμή μενού σας"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib vive en la barra de menús"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib elab sinu menüüribal"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib on valikkorivillä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib vit dans votre barre des menus"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib živi u vašoj traci izbornika"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Corvanib a menüsorban található"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib vive nella barra dei menu"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib gyvena meniu juostoje"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib darbojas jūsu izvēļņu joslā"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib jgħix fil-menu bar tiegħek"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib staat in je menubalk"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib mieszka w pasku menu"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Corvanib vive na barra de menus"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib stă în bara de meniu"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib живёт в строке меню"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib sídli v paneli ponuky"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib živi v vaši menijski vrstici"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib bor i menyraden"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib живе в рядку меню"
+          }
+        }
+      }
+    },
+    "Corvanib needs your microphone to hear you while you dictate. It only listens while you hold your dictation shortcut.": {
+      "comment": "Lead paragraph on the microphone step.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib се нуждае от микрофона ви, за да ви чува, докато диктувате. Слуша само докато задържате клавишната комбинация за диктовка."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib potřebuje mikrofon, aby vás při diktování slyšel. Poslouchá jen tehdy, když držíte zkratku pro diktování."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib skal bruge din mikrofon for at høre dig, mens du dikterer. Den lytter kun, mens du holder din dikteringsgenvej nede."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib braucht Ihr Mikrofon, um Sie beim Diktieren zu hören. Es hört nur zu, solange Sie Ihren Diktat-Kurzbefehl halten."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο Corvanib χρειάζεται το μικρόφωνό σας για να σας ακούει όσο υπαγορεύετε. Ακούει μόνο όσο κρατάτε τη συντόμευση υπαγόρευσης."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib necesita tu micrófono para oírte mientras dictas. Solo escucha mientras mantienes tu atajo de dictado."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib vajab sinu mikrofoni, et sind dikteerimise ajal kuulda. Ta kuulab ainult siis, kui hoiad all oma dikteerimise kiirklahvi."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib tarvitsee mikrofonisi kuullakseen sinua sanellessasi. Se kuuntelee vain, kun pidät sanelun pikanäppäintä painettuna."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib a besoin de votre microphone pour vous entendre pendant la dictée. Il n’écoute que lorsque vous maintenez votre raccourci de dictée."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib treba vaš mikrofon da bi vas čuo dok diktirate. Sluša samo dok držite prečac za diktiranje."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Corvanibnak szüksége van a mikrofonra, hogy hallja Önt diktálás közben. Csak akkor hallgat, amikor nyomva tartja a diktálás gyorsbillentyűjét."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ha bisogno del microfono per sentirti mentre detti. Ascolta solo mentre tieni premuta la scorciatoia di dettatura."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib reikia mikrofono, kad išgirstų jus diktavimo metu. Jis klausosi tik tada, kai laikote nuspaudę diktavimo spartųjį klavišą."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib ir nepieciešams mikrofons, lai dzirdētu jūs diktēšanas laikā. Tas klausās tikai tad, kamēr turat diktēšanas īsceļu."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib jeħtieġ il-mikrofon tiegħek biex jismagħek waqt li tiddetta. Jisma’ biss waqt li żżomm is-shortcut tad-dettatura tiegħek."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib heeft je microfoon nodig om je te horen tijdens het dicteren. Het luistert alleen terwijl je de dicteersneltoets ingedrukt houdt."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib potrzebuje mikrofonu, aby Cię słyszeć podczas dyktowania. Słucha tylko wtedy, gdy przytrzymujesz skrót do dyktowania."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Corvanib precisa do microfone para o ouvir enquanto dita. Só ouve enquanto mantém o atalho de ditado premido."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib are nevoie de microfon pentru a te auzi cât timp dictezi. Ascultă doar cât timp ții apăsată scurtătura de dictare."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib нужен микрофон, чтобы слышать вас во время диктовки. Он слушает, только пока вы удерживаете сочетание клавиш для диктовки."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib potrebuje mikrofón, aby vás pri diktovaní počul. Počúva len vtedy, keď držíte skratku na diktovanie."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib potrebuje vaš mikrofon, da vas sliši med narekovanjem. Posluša le, ko držite bližnjico za narekovanje."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib behöver mikrofonen för att höra dig när du dikterar. Den lyssnar bara medan du håller dikteringskortkommandot."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib потрібен мікрофон, щоб чути вас під час диктування. Він слухає, лише поки ви утримуєте сполучення клавіш для диктування."
+          }
+        }
+      }
+    },
+    "Corvanib · %@": {
+      "comment": "Accessibility label of the menu-bar item: the app name, a middle dot, then the current state such as Listening.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corvanib · %@"
+          }
+        }
+      }
+    },
     "Couldn't paste — text copied to clipboard": {
       "comment": "Error shown when Corvanib could not paste the text and left it on the clipboard instead.",
       "localizations": {
@@ -12962,6 +14761,155 @@
         }
       }
     },
+    "Discard the current dictation": {
+      "comment": "Subtitle under the Stop Dictation menu item.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отхвърлете текущата диктовка"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zahoďte aktuální diktování"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kassér den aktuelle diktering"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das aktuelle Diktat verwerfen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Απορρίψτε την τρέχουσα υπαγόρευση"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descarta el dictado actual"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loobu praegusest dikteeringust"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hylkää nykyinen sanelu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler la dictée en cours"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odbacite trenutačno diktiranje"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az aktuális diktálás elvetése"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarta la dettatura corrente"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atmeskite dabartinį diktavimą"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atmetiet pašreizējo diktējumu"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Armi d-dettatura kurrenti"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwerp de huidige dicteertekst"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odrzuć bieżące dyktowanie"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descarte o ditado atual"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renunță la dictarea curentă"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить текущую диктовку"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zahoďte aktuálne diktovanie"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zavrzite trenutno narekovanje"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kassera den aktuella dikteringen"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скасуйте поточне диктування"
+          }
+        }
+      }
+    },
     "Done": {
       "comment": "Button that closes the acknowledgements sheet.",
       "localizations": {
@@ -14749,6 +16697,155 @@
         }
       }
     },
+    "Experimental": {
+      "comment": "Update channel option and badge for early test builds.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Експериментален"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentální"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentel"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentell"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Πειραματικό"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimental"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentaalne"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kokeellinen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expérimental"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentalni"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kísérleti"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sperimentale"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentinis"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentāls"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sperimentali"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimenteel"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperymentalny"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimental"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimental"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспериментальный"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentálny"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentalni"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentell"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Експериментальний"
+          }
+        }
+      }
+    },
     "Export local app events and crash summaries to help diagnose a problem. You choose whether to share the file.": {
       "comment": "Subtitle under the diagnostic log setting in About. Reassures the user the log holds no audio, text or personal details and is only shared if they send it.",
       "localizations": {
@@ -16382,6 +18479,304 @@
           "stringUnit": {
             "state": "translated",
             "value": "Почати"
+          }
+        }
+      }
+    },
+    "Gets early test builds that may have bugs. Switch back to Stable to return on the next stable release.": {
+      "comment": "Subtitle under Update channel when Experimental is selected.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получавате ранни тестови компилации, които може да съдържат грешки. Върнете се към Стабилен, за да преминете отново на него при следващата стабилна версия."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Přijímá rané testovací verze, které mohou obsahovat chyby. Přepnutím zpět na Stabilní se vrátíte při příštím stabilním vydání."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modtager tidlige testversioner, som kan indeholde fejl. Skift tilbage til Stabil for at vende tilbage ved næste stabile udgivelse."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erhält frühe Test-Builds, die Fehler enthalten können. Wechsel zurück zu Stabil, um beim nächsten stabilen Release zurückzukehren."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Λαμβάνει πρώιμες δοκιμαστικές εκδόσεις που ενδέχεται να έχουν σφάλματα. Επιστρέψτε στο Σταθερό για να επανέλθετε στην επόμενη σταθερή έκδοση."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recibe compilaciones de prueba anticipadas que pueden tener errores. Vuelve a Estable para regresar con la próxima versión estable."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saab varajasi testjärke, milles võib esineda vigu. Järgmise stabiilse versiooniga naasmiseks lülitu tagasi Stabiilsele."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saa varhaisia testiversioita, joissa voi olla virheitä. Vaihda takaisin Vakaa-kanavaan palataksesi seuraavassa vakaassa julkaisussa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reçoit des versions de test préliminaires pouvant contenir des bogues. Revenez sur Stable pour y retourner à la prochaine version stable."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima rane testne verzije koje mogu sadržavati greške. Vratite se na Stabilni za povratak pri sljedećem stabilnom izdanju."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korai tesztbuildeket kap, amelyek hibákat tartalmazhatnak. Váltson vissza Stabilra, hogy a következő stabil kiadásnál visszatérjen."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riceve build di test preliminari che potrebbero contenere bug. Torna a Stabile per rientrare con la prossima versione stabile."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gauna ankstyvas bandomąsias versijas, kuriose gali būti klaidų. Grįžkite prie Stabilus, kad sugrįžtumėte su kitu stabiliu leidimu."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saņem agrīnas testa versijas, kurās var būt kļūdas. Pārslēdzieties atpakaļ uz Stabils, lai atgrieztos ar nākamo stabilo laidienu."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jirċievi verżjonijiet tat-test bikrija li jista’ jkollhom żbalji. Aqleb lura għal Stabbli biex terġa’ lura mal-verżjoni stabbli li jmiss."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ontvangt vroege testbuilds die fouten kunnen bevatten. Schakel terug naar Stabiel om bij de volgende stabiele versie terug te keren."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otrzymuje wczesne kompilacje testowe, które mogą zawierać błędy. Wróć do Stabilny, aby przejść na niego przy kolejnym stabilnym wydaniu."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recebe compilações de teste antecipadas que podem conter erros. Volte a Estável para regressar na próxima versão estável."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primește versiuni timpurii de test care pot conține erori. Reveniți la Stabil pentru a vă întoarce la următoarea versiune stabilă."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получает ранние тестовые сборки, в которых могут быть ошибки. Вернитесь на Стабильный, чтобы перейти обратно со следующим стабильным релизом."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijíma skoré testovacie verzie, ktoré môžu obsahovať chyby. Prepnutím späť na Stabilný sa vrátite pri najbližšom stabilnom vydaní."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prejema zgodnje preizkusne različice, ki lahko vsebujejo napake. Preklopite nazaj na Stabilni za vrnitev ob naslednji stabilni izdaji."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tar emot tidiga testbyggen som kan innehålla fel. Byt tillbaka till Stabil för att återgå vid nästa stabila version."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отримує ранні тестові збірки, які можуть містити помилки. Поверніться на Стабільний, щоб перейти назад із наступним стабільним випуском."
+          }
+        }
+      }
+    },
+    "Gets tested releases. Switch to Experimental to try early builds.": {
+      "comment": "Subtitle under Update channel when Stable is selected.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получавате тествани версии. Превключете на Експериментален, за да изпробвате ранни компилации."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Přijímá otestovaná vydání. Přepnutím na Experimentální vyzkoušíte rané verze."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modtager gennemtestede udgivelser. Skift til Eksperimentel for at prøve tidlige versioner."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erhält getestete Versionen. Wechsel zu Experimentell, um frühe Builds auszuprobieren."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Λαμβάνει δοκιμασμένες εκδόσεις. Επιλέξτε Πειραματικό για να δοκιμάσετε πρώιμες εκδόσεις."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recibe versiones probadas. Cambia a Experimental para probar compilaciones anticipadas."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saab testitud versioonid. Varajaste järkude proovimiseks lülitu Eksperimentaalsele."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saa testatut julkaisut. Vaihda Kokeellinen-kanavaan kokeillaksesi varhaisia versioita."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reçoit les versions testées. Passez sur Expérimental pour essayer les versions préliminaires."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima testirana izdanja. Prebacite na Eksperimentalni kako biste isprobali rane verzije."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tesztelt kiadásokat kap. Váltson Kísérleti csatornára a korai buildek kipróbálásához."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riceve versioni testate. Passa a Sperimentale per provare le build preliminari."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gauna patikrintus leidimus. Perjunkite į Eksperimentinis, kad išbandytumėte ankstyvas versijas."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saņem pārbaudītus laidienus. Pārslēdzieties uz Eksperimentāls, lai izmēģinātu agrīnas versijas."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jirċievi verżjonijiet ittestjati. Aqleb għal Sperimentali biex tipprova verżjonijiet bikrija."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ontvangt geteste versies. Schakel over naar Experimenteel om vroege builds te proberen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otrzymuje przetestowane wydania. Przełącz na Eksperymentalny, aby wypróbować wczesne kompilacje."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recebe versões testadas. Mude para Experimental para experimentar compilações antecipadas."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primește versiuni testate. Comutați la Experimental pentru a încerca versiuni timpurii."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получает проверенные релизы. Переключитесь на Экспериментальный, чтобы пробовать ранние сборки."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijíma otestované vydania. Prepnutím na Experimentálny vyskúšate skoré verzie."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prejema preizkušene izdaje. Preklopite na Eksperimentalni, če želite preizkusiti zgodnje različice."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tar emot testade versioner. Byt till Experimentell för att prova tidiga byggen."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отримує перевірені випуски. Перемкніться на Експериментальний, щоб спробувати ранні збірки."
           }
         }
       }
@@ -25627,1805 +28022,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Кнопка миші %lld"
-          }
-        }
-      }
-    },
-    "Corvanib": {
-      "comment": "The app name. Never translate.",
-      "shouldTranslate": false
-    },
-    "Corvanib Clean 1.7B": {
-      "shouldTranslate": false
-    },
-    "Corvanib Clean 350M": {
-      "comment": "A model name. Never translate.",
-      "shouldTranslate": false
-    },
-    "Corvanib Clean is English-only. For other languages, try a multilingual custom model.": {
-      "comment": "Hint shown when an English-only Corvanib Clean model is selected on a non-English Mac.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean е само за английски. За други езици опитайте многоезичен персонализиран модел."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean je pouze pro angličtinu. Pro jiné jazyky vyzkoušejte vícejazyčný vlastní model."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean er kun til engelsk. Til andre sprog kan du prøve en flersproget tilpasset model."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean unterstützt nur Englisch. Für andere Sprachen versuchen Sie ein mehrsprachiges eigenes Modell."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Το Corvanib Clean υποστηρίζει μόνο Αγγλικά. Για άλλες γλώσσες, δοκιμάστε ένα πολύγλωσσο προσαρμοσμένο μοντέλο."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean es solo para inglés. Para otros idiomas, prueba un modelo personalizado multilingüe."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean toetab ainult inglise keelt. Teiste keelte jaoks proovi mitmekeelset kohandatud mudelit."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean tukee vain englantia. Muille kielille kokeile monikielistä mukautettua mallia."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean fonctionne uniquement en anglais. Pour d’autres langues, essayez un modèle personnalisé multilingue."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean podržava samo engleski. Za druge jezike isprobajte višejezični prilagođeni model."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Corvanib Clean csak angol nyelven működik. Más nyelvekhez próbálj egy többnyelvű egyéni modellt."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean supporta solo l’inglese. Per altre lingue, prova un modello personalizzato multilingue."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean skirtas tik anglų kalbai. Kitoms kalboms išbandykite daugiakalbį pasirinktinį modelį."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean ir paredzēts tikai angļu valodai. Citām valodām izmēģiniet daudzvalodu pielāgotu modeli."
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean huwa bl-Ingliż biss. Għal lingwi oħra, ipprova mudell personalizzat multilingwi."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean is alleen voor Engels. Probeer voor andere talen een meertalig aangepast model."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean obsługuje tylko język angielski. Dla innych języków wypróbuj wielojęzyczny własny model."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Corvanib Clean é apenas para inglês. Para outros idiomas, experimente um modelo personalizado multilingue."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean este doar pentru limba engleză. Pentru alte limbi, încearcă un model personalizat multilingv."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean работает только с английским языком. Для других языков попробуйте многоязычную пользовательскую модель."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean podporuje iba angličtinu. Pre iné jazyky vyskúšajte viacjazyčný vlastný model."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean deluje samo v angleščini. Za druge jezike poskusite večjezični model po meri."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean stöder bara engelska. För andra språk kan du prova en flerspråkig anpassad modell."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib Clean підтримує лише англійську. Для інших мов спробуйте багатомовну власну модель."
-          }
-        }
-      }
-    },
-    "Corvanib app icon": {
-      "comment": "Accessibility label of the app icon.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Икона на приложението Corvanib"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ikona aplikace Corvanib"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib-appikon"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib-App-Symbol"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Εικονίδιο εφαρμογής Corvanib"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Icono de la app Corvanib"
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanibi rakenduse ikoon"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib-sovelluskuvake"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Icône de l’app Corvanib"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ikona aplikacije Corvanib"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib app ikonja"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Icona dell’app Corvanib"
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib programos piktograma"
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib lietotnes ikona"
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ikona tal-app Corvanib"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App-pictogram van Corvanib"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ikona aplikacji Corvanib"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ícone da app Corvanib"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pictograma aplicației Corvanib"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Значок Corvanib"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ikona aplikácie Corvanib"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ikona aplikacije Corvanib"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib-appikon"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Значок програми Corvanib"
-          }
-        }
-      }
-    },
-    "Corvanib can’t use the microphone.": {
-      "comment": "Message in the dictation overlay when microphone permission was refused.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib не може да използва микрофона."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib nemůže použít mikrofon."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib kan ikke bruge mikrofonen."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib kann das Mikrofon nicht verwenden."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ο Corvanib δεν μπορεί να χρησιμοποιήσει το μικρόφωνο."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib no puede usar el micrófono."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ei saa mikrofoni kasutada."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ei voi käyttää mikrofonia."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ne peut pas utiliser le microphone."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ne može upotrebljavati mikrofon."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Corvanib nem tudja használni a mikrofont."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib non può usare il microfono."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib negali naudoti mikrofono."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib nevar izmantot mikrofonu."
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ma jistax juża l-mikrofon."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib kan de microfoon niet gebruiken."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib nie może użyć mikrofonu."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Corvanib não consegue usar o microfone."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib nu poate folosi microfonul."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib не может использовать микрофон."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib nemôže použiť mikrofón."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ne more uporabljati mikrofona."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib kan inte använda mikrofonen."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib не може використовувати мікрофон."
-          }
-        }
-      }
-    },
-    "Corvanib can’t use the microphone. Allow it in System Settings › Privacy & Security › Microphone.": {
-      "comment": "Error shown when microphone permission was refused.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib не може да използва микрофона. Разрешете го в Системни настройки › Поверителност и сигурност › Микрофон."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib nemůže použít mikrofon. Povolte ho v Nastavení systému › Soukromí a zabezpečení › Mikrofon."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib kan ikke bruge mikrofonen. Tillad det i Systemindstillinger › Anonymitet og sikkerhed › Mikrofon."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib kann das Mikrofon nicht verwenden. Erlauben Sie es in den Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ο Corvanib δεν μπορεί να χρησιμοποιήσει το μικρόφωνο. Επιτρέψτε το στις Ρυθμίσεις συστήματος › Απόρρητο και ασφάλεια › Μικρόφωνο."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib no puede usar el micrófono. Permítelo en Ajustes del Sistema › Privacidad y seguridad › Micrófono."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ei saa mikrofoni kasutada. Luba see jaotises Süsteemi sätted › Privaatsus ja turvalisus › Mikrofon."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ei voi käyttää mikrofonia. Salli se kohdassa Järjestelmäasetukset › Tietosuoja ja turvallisuus › Mikrofoni."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ne peut pas utiliser le microphone. Autorisez-le dans Réglages Système › Confidentialité et sécurité › Microphone."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ne može upotrebljavati mikrofon. Dopustite to u Postavkama sustava › Privatnost i sigurnost › Mikrofon."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Corvanib nem tudja használni a mikrofont. Engedélyezze a Rendszerbeállítások › Adatvédelem és biztonság › Mikrofon alatt."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib non può usare il microfono. Consentilo in Impostazioni di Sistema › Privacy e sicurezza › Microfono."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib negali naudoti mikrofono. Suteikite leidimą: Sistemos nuostatos › Privatumas ir saugumas › Mikrofonas."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib nevar izmantot mikrofonu. Atļaujiet to sadaļā Sistēmas iestatījumi › Konfidencialitāte un drošība › Mikrofons."
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ma jistax juża l-mikrofon. Ħallih fi System Settings › Privacy u Sigurtà › Mikrofon."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib kan de microfoon niet gebruiken. Sta het toe in Systeeminstellingen › Privacy en beveiliging › Microfoon."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib nie może użyć mikrofonu. Zezwól na to w Ustawienia systemowe › Prywatność i bezpieczeństwo › Mikrofon."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Corvanib não consegue usar o microfone. Permita-o em Definições do Sistema › Privacidade e Segurança › Microfone."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib nu poate folosi microfonul. Permite accesul în Setări sistem › Confidențialitate și securitate › Microfon."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib не может использовать микрофон. Разрешите доступ в Системных настройках › Конфиденциальность и безопасность › Микрофон."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib nemôže použiť mikrofón. Povoľte ho v Nastaveniach systému › Súkromie a bezpečnosť › Mikrofón."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ne more uporabljati mikrofona. Dovolite ga v Nastavitve sistema › Zasebnost in varnost › Mikrofon."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib kan inte använda mikrofonen. Tillåt det i Systeminställningar › Sekretess och säkerhet › Mikrofon."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib не може використовувати мікрофон. Дозвольте це в Системних налаштуваннях › Конфіденційність і безпека › Мікрофон."
-          }
-        }
-      }
-    },
-    "Corvanib is busy with another dictation. Try again in a moment.": {
-      "comment": "Error shown when a dictation is started while one is already running.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib е зает с друга диктовка. Опитайте отново след малко."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib právě diktuje. Zkuste to za chvíli znovu."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib er optaget af en anden diktering. Prøv igen om et øjeblik."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ist mit einem anderen Diktat beschäftigt. Versuchen Sie es gleich noch einmal."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ο Corvanib ασχολείται με άλλη υπαγόρευση. Δοκιμάστε ξανά σε λίγο."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib está ocupado con otro dictado. Inténtalo de nuevo en un momento."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib on hõivatud teise dikteeringuga. Proovi hetke pärast uuesti."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib on jo sanelun keskellä. Yritä hetken kuluttua uudelleen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib est occupé par une autre dictée. Réessayez dans un instant."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib je zauzet drugim diktiranjem. Pokušajte ponovno za trenutak."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Corvanib éppen másik diktálást végez. Próbálja újra egy pillanat múlva."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib è occupato con un’altra dettatura. Riprova tra un momento."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib užimtas kitu diktavimu. Bandykite dar kartą po akimirkos."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib šobrīd diktē citu tekstu. Mēģiniet vēlreiz pēc brīža."
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib qed jagħmel dettatura oħra. Erġa’ pprova fi ftit."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib is bezig met een andere dicteersessie. Probeer het zo meteen opnieuw."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib jest zajęty innym dyktowaniem. Spróbuj ponownie za chwilę."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Corvanib está ocupado com outro ditado. Tente novamente daqui a pouco."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib este ocupat cu o altă dictare. Încearcă din nou într-o clipă."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib занят другой диктовкой. Повторите попытку через мгновение."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib práve spracúva iné diktovanie. Skúste to o chvíľu znova."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib je zaseden z drugim narekovanjem. Poskusite znova čez trenutek."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib håller på med en annan diktering. Försök igen om en stund."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib зайнятий іншим диктуванням. Спробуйте за мить."
-          }
-        }
-      }
-    },
-    "Corvanib is free and open source under the MIT License.": {
-      "comment": "Subtitle of the source code row.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib е безплатен и с отворен код под лиценза MIT."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib je zdarma a open source pod licencí MIT."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib er gratis og open source under MIT-licensen."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ist kostenlos und Open Source unter der MIT-Lizenz."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ο Corvanib είναι δωρεάν και ανοιχτού κώδικα με άδεια MIT."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib es gratuito y de código abierto con licencia MIT."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib on tasuta ja avatud lähtekoodiga MIT-litsentsi alusel."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib on ilmainen ja avoimen lähdekoodin ohjelma MIT-lisenssillä."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib est libre et open source sous licence MIT."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib je besplatan i otvorenog koda pod licencom MIT."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Corvanib ingyenes és nyílt forráskódú, MIT licenc alatt."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib è gratuito e open source con licenza MIT."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib yra nemokama atvirojo kodo programa, platinama pagal MIT licenciją."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ir bezmaksas un atvērtā koda programmatūra ar MIT licenci."
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib huwa b’xejn u open source taħt il-Liċenzja MIT."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib is gratis en open source onder de MIT-licentie."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib jest darmowy i otwartoźródłowy na licencji MIT."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Corvanib é gratuito e de código aberto, ao abrigo da licença MIT."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib este gratuit și open source, sub licența MIT."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib — бесплатное приложение с открытым кодом под лицензией MIT."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib je bezplatný a open source pod licenciou MIT."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib je brezplačen in odprtokoden pod licenco MIT."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib är gratis och öppen källkod under MIT-licensen."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib безкоштовний, з відкритим кодом, під ліцензією MIT."
-          }
-        }
-      }
-    },
-    "Corvanib is still setting up its local models.": {
-      "comment": "Message in the dictation overlay when the models are still loading.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib все още настройва локалните си модели."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ještě připravuje místní modely."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib er stadig ved at sætte sine lokale modeller op."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib richtet seine lokalen Modelle noch ein."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ο Corvanib ρυθμίζει ακόμη τα τοπικά του μοντέλα."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib aún está preparando sus modelos locales."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib seadistab veel oma kohalikke mudeleid."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib valmistelee vielä paikallisia mallejaan."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib termine la configuration de ses modèles locaux."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib još postavlja svoje lokalne modele."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Corvanib még a helyi modellek beállításával foglalkozik."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib sta ancora preparando i modelli locali."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib vis dar ruošia vietinius modelius."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib vēl sagatavo lokālos modeļus."
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib għadu qed iħejji l-mudelli lokali tiegħu."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib is nog bezig met het instellen van de lokale modellen."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib wciąż przygotowuje modele lokalne."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Corvanib ainda está a preparar os modelos locais."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib își pregătește încă modelele locale."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib всё ещё готовит локальные модели."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ešte pripravuje svoje lokálne modely."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib še nastavlja lokalne modele."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib förbereder fortfarande sina lokala modeller."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ще готує локальні моделі."
-          }
-        }
-      }
-    },
-    "Corvanib is still setting up its local models. Try again in a moment.": {
-      "comment": "Error shown when dictation starts before the models finished loading.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib все още настройва локалните си модели. Опитайте отново след малко."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ještě připravuje místní modely. Zkuste to za chvíli znovu."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib er stadig ved at sætte sine lokale modeller op. Prøv igen om et øjeblik."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib richtet seine lokalen Modelle noch ein. Versuchen Sie es gleich noch einmal."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ο Corvanib ρυθμίζει ακόμη τα τοπικά του μοντέλα. Δοκιμάστε ξανά σε λίγο."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib aún está preparando sus modelos locales. Inténtalo de nuevo en un momento."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib seadistab veel oma kohalikke mudeleid. Proovi hetke pärast uuesti."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib valmistelee vielä paikallisia mallejaan. Yritä hetken kuluttua uudelleen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib termine la configuration de ses modèles locaux. Réessayez dans un instant."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib još postavlja svoje lokalne modele. Pokušajte ponovno za trenutak."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Corvanib még a helyi modellek beállításával foglalkozik. Próbálja újra egy pillanat múlva."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib sta ancora preparando i modelli locali. Riprova tra un momento."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib vis dar ruošia vietinius modelius. Bandykite dar kartą po akimirkos."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib vēl sagatavo lokālos modeļus. Mēģiniet vēlreiz pēc brīža."
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib għadu qed iħejji l-mudelli lokali tiegħu. Erġa’ pprova fi ftit."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib is nog bezig met het instellen van de lokale modellen. Probeer het zo meteen opnieuw."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib wciąż przygotowuje modele lokalne. Spróbuj ponownie za chwilę."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Corvanib ainda está a preparar os modelos locais. Tente novamente daqui a pouco."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib își pregătește încă modelele locale. Încearcă din nou într-o clipă."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib всё ещё готовит локальные модели. Повторите попытку через мгновение."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ešte pripravuje svoje lokálne modely. Skúste to o chvíľu znova."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib še nastavlja lokalne modele. Poskusite znova čez trenutek."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib förbereder fortfarande sina lokala modeller. Försök igen om en stund."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ще готує локальні моделі. Спробуйте за мить."
-          }
-        }
-      }
-    },
-    "Corvanib listens only while you hold your dictation shortcut.": {
-      "comment": "Subtitle in the illustration of the macOS microphone permission prompt.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib слуша само докато задържате клавишната комбинация за диктовка."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib poslouchá jen tehdy, když držíte zkratku pro diktování."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib lytter kun, mens du holder din dikteringsgenvej nede."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib hört nur zu, solange Sie Ihren Diktat-Kurzbefehl halten."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ο Corvanib ακούει μόνο όσο κρατάτε τη συντόμευση υπαγόρευσης."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib solo escucha mientras mantienes tu atajo de dictado."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib kuulab ainult siis, kui hoiad all oma dikteerimise kiirklahvi."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib kuuntelee vain, kun pidät sanelun pikanäppäintä painettuna."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib n’écoute que lorsque vous maintenez votre raccourci de dictée."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib sluša samo dok držite prečac za diktiranje."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Corvanib csak akkor hallgat, amikor nyomva tartja a diktálás gyorsbillentyűjét."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ascolta solo mentre tieni premuta la scorciatoia di dettatura."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib klausosi tik tada, kai laikote nuspaudę diktavimo spartųjį klavišą."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib klausās tikai tad, kamēr turat diktēšanas īsceļu."
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib jisma’ biss waqt li żżomm is-shortcut tad-dettatura tiegħek."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib luistert alleen terwijl je de dicteersneltoets ingedrukt houdt."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib słucha tylko wtedy, gdy przytrzymujesz skrót do dyktowania."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Corvanib só ouve enquanto mantém o atalho de ditado premido."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ascultă doar cât timp ții apăsată scurtătura de dictare."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib слушает, только пока вы удерживаете сочетание клавиш для диктовки."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib počúva len vtedy, keď držíte skratku na diktovanie."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib posluša le, ko držite bližnjico za narekovanje."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib lyssnar bara medan du håller dikteringskortkommandot."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib слухає, лише поки ви утримуєте сполучення клавіш для диктування."
-          }
-        }
-      }
-    },
-    "Corvanib lives in your menu bar": {
-      "comment": "Setup tip title.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib живее в лентата с менюта"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib sídlí v řádku nabídek"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib bor i menulinjen"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib lebt in Ihrer Menüleiste"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ο Corvanib ζει στη γραμμή μενού σας"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib vive en la barra de menús"
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib elab sinu menüüribal"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib on valikkorivillä"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib vit dans votre barre des menus"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib živi u vašoj traci izbornika"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Corvanib a menüsorban található"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib vive nella barra dei menu"
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib gyvena meniu juostoje"
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib darbojas jūsu izvēļņu joslā"
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib jgħix fil-menu bar tiegħek"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib staat in je menubalk"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib mieszka w pasku menu"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Corvanib vive na barra de menus"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib stă în bara de meniu"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib живёт в строке меню"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib sídli v paneli ponuky"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib živi v vaši menijski vrstici"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib bor i menyraden"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib живе в рядку меню"
-          }
-        }
-      }
-    },
-    "Corvanib needs your microphone to hear you while you dictate. It only listens while you hold your dictation shortcut.": {
-      "comment": "Lead paragraph on the microphone step.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib се нуждае от микрофона ви, за да ви чува, докато диктувате. Слуша само докато задържате клавишната комбинация за диктовка."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib potřebuje mikrofon, aby vás při diktování slyšel. Poslouchá jen tehdy, když držíte zkratku pro diktování."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib skal bruge din mikrofon for at høre dig, mens du dikterer. Den lytter kun, mens du holder din dikteringsgenvej nede."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib braucht Ihr Mikrofon, um Sie beim Diktieren zu hören. Es hört nur zu, solange Sie Ihren Diktat-Kurzbefehl halten."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ο Corvanib χρειάζεται το μικρόφωνό σας για να σας ακούει όσο υπαγορεύετε. Ακούει μόνο όσο κρατάτε τη συντόμευση υπαγόρευσης."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib necesita tu micrófono para oírte mientras dictas. Solo escucha mientras mantienes tu atajo de dictado."
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib vajab sinu mikrofoni, et sind dikteerimise ajal kuulda. Ta kuulab ainult siis, kui hoiad all oma dikteerimise kiirklahvi."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib tarvitsee mikrofonisi kuullakseen sinua sanellessasi. Se kuuntelee vain, kun pidät sanelun pikanäppäintä painettuna."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib a besoin de votre microphone pour vous entendre pendant la dictée. Il n’écoute que lorsque vous maintenez votre raccourci de dictée."
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib treba vaš mikrofon da bi vas čuo dok diktirate. Sluša samo dok držite prečac za diktiranje."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Corvanibnak szüksége van a mikrofonra, hogy hallja Önt diktálás közben. Csak akkor hallgat, amikor nyomva tartja a diktálás gyorsbillentyűjét."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ha bisogno del microfono per sentirti mentre detti. Ascolta solo mentre tieni premuta la scorciatoia di dettatura."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib reikia mikrofono, kad išgirstų jus diktavimo metu. Jis klausosi tik tada, kai laikote nuspaudę diktavimo spartųjį klavišą."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib ir nepieciešams mikrofons, lai dzirdētu jūs diktēšanas laikā. Tas klausās tikai tad, kamēr turat diktēšanas īsceļu."
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib jeħtieġ il-mikrofon tiegħek biex jismagħek waqt li tiddetta. Jisma’ biss waqt li żżomm is-shortcut tad-dettatura tiegħek."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib heeft je microfoon nodig om je te horen tijdens het dicteren. Het luistert alleen terwijl je de dicteersneltoets ingedrukt houdt."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib potrzebuje mikrofonu, aby Cię słyszeć podczas dyktowania. Słucha tylko wtedy, gdy przytrzymujesz skrót do dyktowania."
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Corvanib precisa do microfone para o ouvir enquanto dita. Só ouve enquanto mantém o atalho de ditado premido."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib are nevoie de microfon pentru a te auzi cât timp dictezi. Ascultă doar cât timp ții apăsată scurtătura de dictare."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib нужен микрофон, чтобы слышать вас во время диктовки. Он слушает, только пока вы удерживаете сочетание клавиш для диктовки."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib potrebuje mikrofón, aby vás pri diktovaní počul. Počúva len vtedy, keď držíte skratku na diktovanie."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib potrebuje vaš mikrofon, da vas sliši med narekovanjem. Posluša le, ko držite bližnjico za narekovanje."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib behöver mikrofonen för att höra dig när du dikterar. Den lyssnar bara medan du håller dikteringskortkommandot."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib потрібен мікрофон, щоб чути вас під час диктування. Він слухає, лише поки ви утримуєте сполучення клавіш для диктування."
-          }
-        }
-      }
-    },
-    "Corvanib · %@": {
-      "comment": "Accessibility label of the menu-bar item: the app name, a middle dot, then the current state such as Listening.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corvanib · %@"
           }
         }
       }
@@ -44116,6 +44712,155 @@
         }
       }
     },
+    "Stable": {
+      "comment": "Update channel option for tested releases.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стабилен"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabilní"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabil"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabil"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Σταθερό"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estable"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabiilne"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vakaa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabilni"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabile"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabilus"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabils"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabbli"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabiel"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabilny"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estável"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabil"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стабильный"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabilný"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabilni"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabil"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стабільний"
+          }
+        }
+      }
+    },
     "Starting…": {
       "comment": "Shown in the menu while a model download is starting.",
       "localizations": {
@@ -45750,6 +46495,155 @@
           "stringUnit": {
             "state": "translated",
             "value": "Крок 7 з 7 · Спробуйте"
+          }
+        }
+      }
+    },
+    "Stop Dictation": {
+      "comment": "Menu bar action that manually stops an active dictation.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спри диктовката"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zastavit diktování"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop diktering"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktat stoppen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Διακοπή υπαγόρευσης"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener dictado"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peata dikteerimine"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pysäytä sanelu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter la dictée"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaustavi diktiranje"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktálás leállítása"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompi dettatura"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sustabdyti diktavimą"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apturēt diktēšanu"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waqqaf id-Dettatura"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dicteren stoppen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zatrzymaj dyktowanie"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar ditado"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oprește dictarea"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить диктовку"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zastaviť diktovanie"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ustavi narekovanje"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stoppa diktering"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зупинити диктування"
           }
         }
       }
@@ -48874,6 +49768,155 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вирізати з пам’яті в режимі очікування"
+          }
+        }
+      }
+    },
+    "Update channel": {
+      "comment": "Label for the setting that chooses between stable and experimental updates.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Канал за обновления"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanál aktualizací"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opdateringskanal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update-Kanal"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Κανάλι ενημερώσεων"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canal de actualizaciones"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uuenduskanal"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Päivityskanava"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canal de mise à jour"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanal ažuriranja"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frissítési csatorna"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canale di aggiornamento"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atnaujinimų kanalas"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atjauninājumu kanāls"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanal tal-aġġornamenti"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updatekanaal"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanał aktualizacji"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canal de atualizações"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canal de actualizări"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Канал обновлений"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanál aktualizácií"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanal posodobitev"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uppdateringskanal"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Канал оновлень"
           }
         }
       }
@@ -54091,304 +55134,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "⌥-клацання для вставлення"
-          }
-        }
-      }
-    },
-    "Discard the current dictation": {
-      "comment": "Subtitle under the Stop Dictation menu item.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отхвърлете текущата диктовка"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zahoďte aktuální diktování"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kassér den aktuelle diktering"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das aktuelle Diktat verwerfen"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Απορρίψτε την τρέχουσα υπαγόρευση"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Descarta el dictado actual"
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loobu praegusest dikteeringust"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hylkää nykyinen sanelu"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Annuler la dictée en cours"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Odbacite trenutačno diktiranje"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Az aktuális diktálás elvetése"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scarta la dettatura corrente"
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Atmeskite dabartinį diktavimą"
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Atmetiet pašreizējo diktējumu"
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Armi d-dettatura kurrenti"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verwerp de huidige dicteertekst"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Odrzuć bieżące dyktowanie"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Descarte o ditado atual"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renunță la dictarea curentă"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отменить текущую диктовку"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zahoďte aktuálne diktovanie"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zavrzite trenutno narekovanje"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kassera den aktuella dikteringen"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Скасуйте поточне диктування"
-          }
-        }
-      }
-    },
-    "Stop Dictation": {
-      "comment": "Menu bar action that manually stops an active dictation.",
-      "localizations": {
-        "bg": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Спри диктовката"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zastavit diktování"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stop diktering"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diktat stoppen"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Διακοπή υπαγόρευσης"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Detener dictado"
-          }
-        },
-        "et": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Peata dikteerimine"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pysäytä sanelu"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arrêter la dictée"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zaustavi diktiranje"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diktálás leállítása"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Interrompi dettatura"
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sustabdyti diktavimą"
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apturēt diktēšanu"
-          }
-        },
-        "mt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Waqqaf id-Dettatura"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dicteren stoppen"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zatrzymaj dyktowanie"
-          }
-        },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parar ditado"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Oprește dictarea"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Остановить диктовку"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zastaviť diktovanie"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ustavi narekovanje"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stoppa diktering"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Зупинити диктування"
           }
         }
       }

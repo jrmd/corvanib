@@ -411,6 +411,54 @@
       "comment": "Acknowledgements description for FluidAudio."
     },
     {
+      "key": "Corvanib Clean is English-only. For other languages, try a multilingual custom model.",
+      "comment": "Hint shown when an English-only Corvanib Clean model is selected on a non-English Mac."
+    },
+    {
+      "key": "Corvanib app icon",
+      "comment": "Accessibility label of the app icon."
+    },
+    {
+      "key": "Corvanib can’t use the microphone.",
+      "comment": "Message in the dictation overlay when microphone permission was refused."
+    },
+    {
+      "key": "Corvanib can’t use the microphone. Allow it in System Settings › Privacy & Security › Microphone.",
+      "comment": "Error shown when microphone permission was refused."
+    },
+    {
+      "key": "Corvanib is busy with another dictation. Try again in a moment.",
+      "comment": "Error shown when a dictation is started while one is already running."
+    },
+    {
+      "key": "Corvanib is free and open source under the MIT License.",
+      "comment": "Subtitle of the source code row."
+    },
+    {
+      "key": "Corvanib is still setting up its local models.",
+      "comment": "Message in the dictation overlay when the models are still loading."
+    },
+    {
+      "key": "Corvanib is still setting up its local models. Try again in a moment.",
+      "comment": "Error shown when dictation starts before the models finished loading."
+    },
+    {
+      "key": "Corvanib listens only while you hold your dictation shortcut.",
+      "comment": "Subtitle in the illustration of the macOS microphone permission prompt."
+    },
+    {
+      "key": "Corvanib lives in your menu bar",
+      "comment": "Setup tip title."
+    },
+    {
+      "key": "Corvanib needs your microphone to hear you while you dictate. It only listens while you hold your dictation shortcut.",
+      "comment": "Lead paragraph on the microphone step."
+    },
+    {
+      "key": "Corvanib · %@",
+      "comment": "Accessibility label of the menu-bar item: the app name, a middle dot, then the current state such as Listening."
+    },
+    {
       "key": "Couldn't paste — text copied to clipboard",
       "comment": "Error shown when Corvanib could not paste the text and left it on the clipboard instead."
     },
@@ -463,6 +511,10 @@
       "comment": "Settings tab title."
     },
     {
+      "key": "Discard the current dictation",
+      "comment": "Subtitle under the Stop Dictation menu item."
+    },
+    {
       "key": "Done",
       "comment": "Button that closes the acknowledgements sheet."
     },
@@ -511,6 +563,10 @@
       "comment": "Dictation state: the last dictation failed."
     },
     {
+      "key": "Experimental",
+      "comment": "Update channel option and badge for early test builds."
+    },
+    {
       "key": "Export local app events and crash summaries to help diagnose a problem. You choose whether to share the file.",
       "comment": "Subtitle under the diagnostic log setting in About. Reassures the user the log holds no audio, text or personal details and is only shared if they send it."
     },
@@ -553,6 +609,14 @@
     {
       "key": "Get started",
       "comment": "Setup footer: start the setup steps."
+    },
+    {
+      "key": "Gets early test builds that may have bugs. Switch back to Stable to return on the next stable release.",
+      "comment": "Subtitle under Update channel when Experimental is selected."
+    },
+    {
+      "key": "Gets tested releases. Switch to Experimental to try early builds.",
+      "comment": "Subtitle under Update channel when Stable is selected."
     },
     {
       "key": "Give it a go. Hold %@, say something, then let go.",
@@ -785,54 +849,6 @@
     {
       "key": "Mouse Button %lld",
       "comment": "Name of an extra mouse button shown on a shortcut keycap; the number is the button's position, 4 for the first side button."
-    },
-    {
-      "key": "Corvanib Clean is English-only. For other languages, try a multilingual custom model.",
-      "comment": "Hint shown when an English-only Corvanib Clean model is selected on a non-English Mac."
-    },
-    {
-      "key": "Corvanib app icon",
-      "comment": "Accessibility label of the app icon."
-    },
-    {
-      "key": "Corvanib can’t use the microphone.",
-      "comment": "Message in the dictation overlay when microphone permission was refused."
-    },
-    {
-      "key": "Corvanib can’t use the microphone. Allow it in System Settings › Privacy & Security › Microphone.",
-      "comment": "Error shown when microphone permission was refused."
-    },
-    {
-      "key": "Corvanib is busy with another dictation. Try again in a moment.",
-      "comment": "Error shown when a dictation is started while one is already running."
-    },
-    {
-      "key": "Corvanib is free and open source under the MIT License.",
-      "comment": "Subtitle of the source code row."
-    },
-    {
-      "key": "Corvanib is still setting up its local models.",
-      "comment": "Message in the dictation overlay when the models are still loading."
-    },
-    {
-      "key": "Corvanib is still setting up its local models. Try again in a moment.",
-      "comment": "Error shown when dictation starts before the models finished loading."
-    },
-    {
-      "key": "Corvanib listens only while you hold your dictation shortcut.",
-      "comment": "Subtitle in the illustration of the macOS microphone permission prompt."
-    },
-    {
-      "key": "Corvanib lives in your menu bar",
-      "comment": "Setup tip title."
-    },
-    {
-      "key": "Corvanib needs your microphone to hear you while you dictate. It only listens while you hold your dictation shortcut.",
-      "comment": "Lead paragraph on the microphone step."
-    },
-    {
-      "key": "Corvanib · %@",
-      "comment": "Accessibility label of the menu-bar item: the app name, a middle dot, then the current state such as Listening."
     },
     {
       "key": "Mute audio while listening",
@@ -1283,6 +1299,10 @@
       "comment": "Subtitle of the Parakeet model row in About."
     },
     {
+      "key": "Stable",
+      "comment": "Update channel option for tested releases."
+    },
+    {
       "key": "Starting…",
       "comment": "Shown in the menu while a model download is starting."
     },
@@ -1325,6 +1345,10 @@
     {
       "key": "Step 7 of 7 · Try it",
       "comment": "Eyebrow above the step title: which setup step this is."
+    },
+    {
+      "key": "Stop Dictation",
+      "comment": "Menu bar action that manually stops an active dictation."
     },
     {
       "key": "Stop the download. It resumes from where it stopped next time.",
@@ -1409,6 +1433,10 @@
     {
       "key": "Unload from memory when idle",
       "comment": ""
+    },
+    {
+      "key": "Update channel",
+      "comment": "Label for the setting that chooses between stable and experimental updates."
     },
     {
       "key": "Updates",
@@ -1541,14 +1569,6 @@
     {
       "key": "⌥-click to paste",
       "comment": ""
-    },
-    {
-      "key": "Discard the current dictation",
-      "comment": "Subtitle under the Stop Dictation menu item."
-    },
-    {
-      "key": "Stop Dictation",
-      "comment": "Menu bar action that manually stops an active dictation."
     }
   ]
 }

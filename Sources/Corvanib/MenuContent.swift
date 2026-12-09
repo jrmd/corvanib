@@ -70,8 +70,15 @@ struct MenuContent: View {
         HStack(alignment: .top, spacing: 12) {
             AppIconView().frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 3) {
-                HStack {
+                HStack(spacing: 6) {
                     Text("Corvanib").font(.system(size: 15, weight: .semibold))
+                    if updates.isRunningExperimentalBuild {
+                        Text("Experimental")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(OB.amberText)
+                            .padding(.horizontal, 6).frame(height: 18)
+                            .background(Color.corvanibAmber.opacity(0.15), in: .capsule)
+                    }
                     Spacer()
                     StatusBadge(status: badge)
                 }
