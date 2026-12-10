@@ -131,7 +131,7 @@ struct DitheredAudioWave: View {
     private static func debugLevel(at time: TimeInterval) -> Float? {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
-        guard args.contains("-obIsland") || args.contains("-obFloater") else { return nil }
+        guard args.contains("-obIsland") || args.contains("-obCompactNotch") || args.contains("-obFloater") else { return nil }
         // Synthetic speech cadence with clear silent pauses and expressive syllable peaks.
         let gate = sin(time * 1.4) > -0.25 ? 1.0 : 0.0
         let syllable = max(0, sin(time * 6.5) * 0.5 + sin(time * 3.1) * 0.4 + 0.35)

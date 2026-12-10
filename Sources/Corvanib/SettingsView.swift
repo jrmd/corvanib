@@ -215,9 +215,13 @@ private struct GeneralSettings: View {
                 } label: {
                     SettingLabel(
                         title: "Style",
-                        subtitle: controller.overlayStyle == .floater
-                            ? "A compact floating Corvanib logo that expands on hover so you can click to start and stop. Drag it to any edge or corner."
-                            : "Expands from the top notch of the screen while you dictate."
+                        subtitle: {
+                            switch controller.overlayStyle {
+                            case .notch: "Expands from the top notch of the screen while you dictate."
+                            case .compactNotch: "A slim audio visualization that drops straight down underneath the notch."
+                            case .floater: "A compact floating Corvanib logo that expands on hover so you can click to start and stop. Drag it to any edge or corner."
+                            }
+                        }()
                     )
                 }
                 if controller.overlayStyle == .floater {
@@ -974,13 +978,43 @@ private struct AboutSettings: View {
                 } label: {
                     SettingLabel(
                         title: "Update channel",
-                        subtitle: updates.channel == .experimental
-                            ? "Gets early test builds that may have bugs. Switch back to Stable to return on the next stable release."
-                            : "Gets tested releases. Switch to Experimental to try early builds."
+                        subtitle: {
+                            if updates.channel == .experimental {
+                                return "Gets early test builds that may have bugs. Switch back to Stable at any time to revert."
+                            }
+                            if updates.isRunningExperimentalBuild {
+                                return "Gets tested releases. You’re running an experimental build; revert below or check for updates to return to Stable."
+                            }
+                            return "Gets tested releases. Switch to Experimental to try early builds."
+                        }()
                     )
                 }
+                if updates.isRunningExperimentalBuild && updates.channel == .stable {
+                    if updates.isReverting {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(updates.revertStatus ?? String(localized: "Reverting to Stable…", comment: "Fallback progress label while reverting from an experimental build to stable."))
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    } else if let release = updates.availableStableRevert {
+                        LabeledContent {
+                            Button("Revert to \(release.shortVersion)…") { updates.promptStableRevert(release) }
+                                .controlSize(.small)
+                        } label: {
+                            SettingLabel(
+                                title: "Return to Stable",
+                                subtitle: "Downloads and verifies Corvanib \(release.shortVersion), then relaunches."
+                            )
+                        }
+                    }
+                    if let error = updates.revertError {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(OB.amberText)
+                            .font(.callout)
+                    }
+                }
                 LabeledContent("Last checked", value: updates.lastChecked.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? String(localized: "Never", comment: "Shown as the last update check time when Corvanib has never checked."))
-                Button("Check for Updates…") { updates.check() }.disabled(!updates.canCheck)
+                Button("Check for Updates…") { updates.check() }.disabled(!updates.canCheck || updates.isCheckingRevert || updates.isReverting)
             }
             Section("Diagnostics") {
                 LabeledContent {
@@ -1016,6 +1050,11 @@ private struct AboutSettings: View {
         }
         .formStyle(.grouped)
         .frame(height: 700)
+        .onAppear {
+            if updates.isRunningExperimentalBuild && updates.channel == .stable {
+                Task { await updates.refreshStableRevert() }
+            }
+        }
         .sheet(isPresented: $showAcknowledgements) { AcknowledgementsView() }
     }
 }

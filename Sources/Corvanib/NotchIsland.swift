@@ -41,9 +41,23 @@ struct NotchMetrics: Equatable {
 final class IslandModel: ObservableObject {
     @Published var phase: IslandPhase = .hidden
     @Published var metrics = NotchMetrics()
+    @Published var compact = false
+
+    static let panelWidth: CGFloat = 640
+    static let maxExtraHeight: CGFloat = 64
 
     var size: CGSize {
         let notch = metrics.notchWidth, h = metrics.height
+        if compact {
+            let baseWidth = max(notch, 184)
+            switch phase {
+            case .hidden: return CGSize(width: notch, height: h)
+            case .listening: return CGSize(width: baseWidth, height: h + 36)
+            case .working(let label): return CGSize(width: max(baseWidth, min(Self.compactWorkingWidth(for: label), 256)), height: h + 34)
+            case .pasted: return CGSize(width: max(notch + 68, 272), height: h + 40)
+            case .error: return CGSize(width: max(notch + 84, 300), height: h + 58)
+            }
+        }
         switch phase {
         case .hidden: return CGSize(width: notch, height: h)
         case .listening: return CGSize(width: notch + 2 * 144, height: h)
@@ -52,7 +66,6 @@ final class IslandModel: ObservableObject {
         case .error: return CGSize(width: min(notch + 2 * 140, Self.panelWidth), height: h + 46)
         }
     }
-    static let panelWidth: CGFloat = 640
 
     private static let workingFont = NSFont.systemFont(ofSize: 13, weight: .medium)
 
@@ -60,6 +73,11 @@ final class IslandModel: ObservableObject {
     static func workingWingWidth(for label: String) -> CGFloat {
         let textWidth = ceil((label as NSString).size(withAttributes: [.font: workingFont]).width)
         return max(92, textWidth + 44)
+    }
+
+    static func compactWorkingWidth(for label: String) -> CGFloat {
+        let textWidth = ceil((label as NSString).size(withAttributes: [.font: workingFont]).width)
+        return textWidth + 72
     }
 }
 
@@ -105,8 +123,9 @@ final class OverlayPresenter {
             return
         }
         switch activeStyle {
-        case .notch:
+        case .notch, .compactNotch:
             floater.deactivate()
+            model.compact = (activeStyle == .compactNotch)
             ensurePanel(controller)
         case .floater:
             hideNotch(immediate: true)
@@ -142,8 +161,9 @@ final class OverlayPresenter {
         dismissPaused = false
         activeStyle = controller.overlayStyle
         switch activeStyle {
-        case .notch:
+        case .notch, .compactNotch:
             floater.deactivate()
+            model.compact = (activeStyle == .compactNotch)
             ensurePanel(controller)
         case .floater:
             hideNotch(immediate: true)
@@ -175,9 +195,10 @@ final class OverlayPresenter {
 
     #if DEBUG
     private var debugHold = false
-    func debugShow(_ name: String, controller: AppController) {
+    func debugShow(_ name: String, controller: AppController, compact: Bool = false) {
         self.controller = controller
-        activeStyle = .notch
+        activeStyle = compact ? .compactNotch : .notch
+        model.compact = compact
         floater.deactivate()
         ensurePanel(controller)
         debugHold = true
@@ -282,7 +303,8 @@ final class OverlayPresenter {
         guard let panel, let screen = targetScreen() else { return }
         let metrics = NotchMetrics.measure(screen)
         model.metrics = metrics
-        let height = metrics.height + 56
+        model.compact = (activeStyle == .compactNotch)
+        let height = metrics.height + IslandModel.maxExtraHeight
         panel.setFrame(NSRect(x: screen.frame.midX - IslandModel.panelWidth / 2, y: screen.frame.maxY - height, width: IslandModel.panelWidth, height: height), display: false)
         if case .error = phase { panel.ignoresMouseEvents = false } else { panel.ignoresMouseEvents = true }
         if !panel.isVisible { model.phase = .hidden; panel.orderFrontRegardless() }
@@ -422,13 +444,84 @@ struct DictationIsland: View {
                 .fill(Color.black)
                 .frame(width: size.width, height: size.height)
                 .opacity(model.phase == .hidden && !model.metrics.hasNotch ? 0 : 1)
-            content
+            (model.compact ? AnyView(compactContent) : AnyView(content))
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16, style: .continuous))
         }
-        .frame(width: IslandModel.panelWidth, height: model.metrics.height + 56, alignment: .top)
+        .frame(width: IslandModel.panelWidth, height: model.metrics.height + IslandModel.maxExtraHeight, alignment: .top)
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.35, dampingFraction: 0.78), value: model.phase)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.32, dampingFraction: 0.80), value: model.compact)
         .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder private var compactContent: some View {
+        let h = model.metrics.height
+        VStack(spacing: 0) {
+            Color.clear.frame(height: h)
+            Group {
+                switch model.phase {
+                case .hidden:
+                    Color.clear
+                case .listening:
+                    HStack(spacing: 6) {
+                        DitheredAudioWave(controller: controller, dotPitch: 2.0)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 26)
+                        CompactWarningTimer(start: controller.listeningStartedAt)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                case .working(let label):
+                    HStack(spacing: 7) {
+                        IslandSpinner(leadingPadding: 0)
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.corvanibBone)
+                        ShimmerText(text: label)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 34)
+                case .pasted(let preview, _, let seconds, _):
+                    HStack(spacing: 8) {
+                        ZStack {
+                            Circle().fill(LinearGradient(colors: [Color.corvanibBone, Color.corvanibAsh], startPoint: .top, endPoint: .bottom))
+                            Image(systemName: "checkmark").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Color.black)
+                        }.frame(width: 16, height: 16)
+                        Text(preview).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 4)
+                        if let seconds {
+                            Text(String(format: "%.1f s", seconds)).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.45))
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
+                case .error(let title, let message, let action):
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "mic.slash").font(.system(size: 11, weight: .semibold)).foregroundStyle(islandRed)
+                            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(islandRed).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        HStack(spacing: 8) {
+                            Text(message).font(.system(size: 12)).foregroundStyle(.white.opacity(0.92)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            if let action {
+                                Button { OverlayPresenter.shared.perform(action) } label: {
+                                    Text(action.label).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
+                                        .padding(.horizontal, 10).frame(height: 24).background(.white.opacity(0.14), in: .capsule)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 58)
+                }
+            }
+            .id("compact-\(model.phase.contentKey)")
+            .transition(reduceMotion
+                ? .asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.1)), removal: .opacity.animation(.easeOut(duration: 0.08)))
+                : .asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.15).delay(0.14)), removal: .opacity.animation(.easeOut(duration: 0.08))))
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -549,6 +642,32 @@ struct ListeningTimer: View {
                     guard warning else { return }
                     OverlayPresenter.shared.announce(String(localized: "30 seconds left", comment: "VoiceOver: the dictation will stop recording in 30 seconds."))
                 }
+        }
+    }
+}
+
+/// Only appears during the final 30-second warning so the compact under-notch strip stays purely the wave at all other times.
+private struct CompactWarningTimer: View {
+    let start: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let countdown = ListeningCountdown(elapsed: context.date.timeIntervalSince(start ?? context.date))
+            let dim = countdown.isWarning && !reduceMotion && Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 1
+            Group {
+                if countdown.isWarning {
+                    Text(countdown.formatted)
+                        .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Color.corvanibAmber)
+                        .opacity(dim ? 0.65 : 1)
+                        .animation(.easeInOut(duration: 0.5), value: dim)
+                        .fixedSize()
+                }
+            }
+            .onChange(of: countdown.isWarning, initial: true) { _, warning in
+                guard warning else { return }
+                OverlayPresenter.shared.announce(String(localized: "30 seconds left", comment: "VoiceOver: the dictation will stop recording in 30 seconds."))
+            }
         }
     }
 }

@@ -20,6 +20,7 @@ enum OutputMode: String {
 /// Visual style of the dictation overlay.
 enum OverlayStyle: String, CaseIterable, Identifiable {
     case notch
+    case compactNotch
     case floater
 
     var id: String { rawValue }
@@ -27,6 +28,7 @@ enum OverlayStyle: String, CaseIterable, Identifiable {
     var localizedName: String {
         switch self {
         case .notch: String(localized: "Notch", comment: "Overlay style option that expands from the top notch of the screen.")
+        case .compactNotch: String(localized: "Compact Notch", comment: "Overlay style option that drops a small visualization directly underneath the notch.")
         case .floater: String(localized: "Floating Pill", comment: "Overlay style option that floats as an interactive draggable pill.")
         }
     }
@@ -34,6 +36,7 @@ enum OverlayStyle: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .notch: "menubar.dock.rectangle"
+        case .compactNotch: "waveform"
         case .floater: "capsule.inset.filled"
         }
     }
@@ -415,6 +418,13 @@ final class AppController: ObservableObject {
             listeningStartedAt = Date().addingTimeInterval(name == "warning" ? -(DictationPipeline.maximumDuration - 25) : -4)
             audioLevel = 0.6
             Task { try? await Task.sleep(for: .seconds(2)); OverlayPresenter.shared.debugShow(name, controller: self) }
+        }
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-obCompactNotch"), ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
+            let name = ProcessInfo.processInfo.arguments[i + 1]
+            overlayStyle = .compactNotch
+            listeningStartedAt = Date().addingTimeInterval(name == "warning" ? -(DictationPipeline.maximumDuration - 25) : -4)
+            audioLevel = 0.6
+            Task { try? await Task.sleep(for: .seconds(1.5)); OverlayPresenter.shared.debugShow(name, controller: self, compact: true) }
         }
         if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-obFloater"), ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
             let name = ProcessInfo.processInfo.arguments[i + 1]
