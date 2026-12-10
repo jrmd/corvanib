@@ -17,6 +17,28 @@ enum OutputMode: String {
     case paste, copy
 }
 
+/// Visual style of the dictation overlay.
+enum OverlayStyle: String, CaseIterable, Identifiable {
+    case notch
+    case floater
+
+    var id: String { rawValue }
+
+    var localizedName: String {
+        switch self {
+        case .notch: String(localized: "Notch", comment: "Overlay style option that expands from the top notch of the screen.")
+        case .floater: String(localized: "Floating Pill", comment: "Overlay style option that floats as an interactive draggable pill.")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .notch: "menubar.dock.rectangle"
+        case .floater: "capsule.inset.filled"
+        }
+    }
+}
+
 /// The dictation lifecycle the UI switches on; the pipeline's own state carries the error payload.
 enum DictationStatus: Equatable {
     case idle, preparing, listening, transcribing, tidying, error
@@ -139,7 +161,25 @@ final class AppController: ObservableObject {
             scheduleIdleUnload()
         }
     }
-    @Published var isPracticing = false
+    @Published var overlayStyle = OverlayStyle(rawValue: UserDefaults.standard.string(forKey: "overlayStyle") ?? "") ?? .notch {
+        didSet {
+            guard overlayStyle != oldValue else { return }
+            UserDefaults.standard.set(overlayStyle.rawValue, forKey: "overlayStyle")
+            DiagnosticLog.log(.settings, "overlay style \(overlayStyle.rawValue)")
+            OverlayPresenter.shared.updateStyle(controller: self)
+        }
+    }
+    @Published var hasCustomFloaterPosition = FloaterPosition.hasSaved
+    var openSettingsHandler: (() -> Void)?
+    weak var menuBarWindow: NSWindow?
+    private var lastTargetApplication: NSRunningApplication?
+    private var workspaceActivationObserver: NSObjectProtocol?
+    @Published var isPracticing = false {
+        didSet {
+            guard isPracticing != oldValue else { return }
+            OverlayPresenter.shared.update(controller: self)
+        }
+    }
     @Published var showOnboarding = false {
         didSet {
             if showOnboarding { OnboardingWindowPresenter.shared.show(controller: self) }
@@ -345,6 +385,19 @@ final class AppController: ObservableObject {
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { _, _ in Task { @MainActor in BrandAssets.applyDockIcon() } }
         OverlayPresenter.shared.update(controller: self)
         startPermissionPolling()
+        if let currentFrontmost = NSWorkspace.shared.frontmostApplication,
+           currentFrontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            lastTargetApplication = currentFrontmost
+        }
+        workspaceActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+            Task { @MainActor in self?.lastTargetApplication = app }
+        }
         activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.refreshPermissions() }
         }
@@ -362,6 +415,13 @@ final class AppController: ObservableObject {
             listeningStartedAt = Date().addingTimeInterval(name == "warning" ? -(DictationPipeline.maximumDuration - 25) : -4)
             audioLevel = 0.6
             Task { try? await Task.sleep(for: .seconds(2)); OverlayPresenter.shared.debugShow(name, controller: self) }
+        }
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-obFloater"), ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
+            let name = ProcessInfo.processInfo.arguments[i + 1]
+            overlayStyle = .floater
+            listeningStartedAt = Date().addingTimeInterval(name == "warning" ? -(DictationPipeline.maximumDuration - 25) : -4)
+            audioLevel = 0.6
+            Task { try? await Task.sleep(for: .seconds(1.5)); OverlayPresenter.shared.debugShowFloater(name, controller: self) }
         }
         #endif
         DispatchQueue.main.async { [weak self] in
@@ -391,7 +451,7 @@ final class AppController: ObservableObject {
     /// The choices that change which code paths dictation takes; none of them identify the user.
     private func logSettings() {
         let speechSummary = speechModel.isCohere ? "\(speechModel.shortName) (\(speechTranscriptMode.rawValue), \(speechLanguage.rawValue))" : speechModel.shortName
-        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · alternate shortcut \(!alternateHotkey.isEmpty) · sounds \(playSounds)")
+        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · overlay \(overlayStyle.rawValue) · alternate shortcut \(!alternateHotkey.isEmpty) · sounds \(playSounds)")
         DiagnosticLog.log(.settings, "models on disk: speech \(speechModel.isInstalled) · clean-up \(cleanupModel.isInstalled) · flagged ready \(modelsReady) · launch at login \(launchAtLogin)")
         DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
     }
@@ -605,7 +665,7 @@ final class AppController: ObservableObject {
         }
     }
 
-    func beginRecording() async {
+    func beginRecording(interactive: Bool = false) async {
         guard permissionsReady else { DiagnosticLog.log(.app, "begin ignored: permissions missing (mic \(microphoneGranted), input monitoring \(inputMonitoringGranted), accessibility \(accessibilityGranted))"); showOnboarding = true; return }
         errorMessage = nil
         lastError = nil
@@ -625,14 +685,14 @@ final class AppController: ObservableObject {
                 isReloadingForDictation = false
                 OverlayPresenter.shared.update(controller: self)
             }
-            // The shortcut may have been released while the models were loading.
-            guard pipelineLoaded, mode == .toggle || heldHotkey else { isPracticing = false; return }
+            // The shortcut may have been released while the models were loading; interactive starts from the floater stay armed.
+            guard pipelineLoaded, interactive || mode == .toggle || heldHotkey else { isPracticing = false; return }
         }
         do {
             try await pipeline.start()
             guard !Task.isCancelled else { isPracticing = false; return }
-            // The key may have been released while the microphone was opening; never leave it recording.
-            if mode == .hold && !heldHotkey { DiagnosticLog.log(.app, "shortcut released while the microphone was opening"); await finishRecording() }
+            // The key may have been released while the microphone was opening; never leave a hold-mode shortcut recording.
+            if !interactive && mode == .hold && !heldHotkey { DiagnosticLog.log(.app, "shortcut released while the microphone was opening"); await finishRecording() }
         } catch is CancellationError {
             isPracticing = false
             DiagnosticLog.log(.app, "begin cancelled")
@@ -695,6 +755,102 @@ final class AppController: ObservableObject {
         enqueueFlow { await self.cancelListening() }
     }
 
+    private var isSelfFrontmost: Bool {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+    }
+
+    private var hasFocusedOwnTextInput: Bool {
+        NSApp.keyWindow?.firstResponder is NSText
+    }
+
+    func closeMenuBarWindowIfOpen() {
+        if let key = NSApp.keyWindow {
+            let root = key.parent ?? key
+            if root === menuBarWindow { root.close() }
+        }
+        if let menuBarWindow, menuBarWindow.isVisible {
+            menuBarWindow.close()
+        }
+    }
+
+    /// Yields activation back to the app the user was last working in when Corvanib is active without a focused text field.
+    func restoreTargetApplicationNow() {
+        closeMenuBarWindowIfOpen()
+        guard (isSelfFrontmost || NSApp.isActive), !hasFocusedOwnTextInput else { return }
+        if let target = lastTargetApplication, !target.isTerminated {
+            NSApp.yieldActivation(to: target)
+            target.activate()
+        } else {
+            NSApp.deactivate()
+        }
+    }
+
+    /// Hands activation back to the last external app and waits until it is actually frontmost so ⌘V lands in its text field.
+    private func restoreTargetApplicationIfNeeded() async {
+        closeMenuBarWindowIfOpen()
+        guard isSelfFrontmost || NSApp.isActive else { return }
+        guard let target = lastTargetApplication, !target.isTerminated else {
+            NSApp.deactivate()
+            try? await Task.sleep(for: .milliseconds(150))
+            return
+        }
+        NSApp.yieldActivation(to: target)
+        target.activate()
+        let deadline = ContinuousClock.now + .milliseconds(350)
+        while ContinuousClock.now < deadline {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier {
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(15))
+        }
+        // Brief settle so the target app's responder chain finishes restoring first-responder focus.
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+
+    /// Starts or finishes a dictation when triggered directly from an interactive overlay control.
+    func toggleDictationFromOverlay() {
+        DiagnosticLog.log(.app, "overlay toggle requested · status \(status) · selfFrontmost \(isSelfFrontmost)")
+        switch status {
+        case .idle, .error:
+            restoreTargetApplicationNow()
+            enqueueFlow { await self.beginRecording(interactive: true) }
+        case .listening:
+            enqueueFlow { await self.finishRecording() }
+        case .preparing, .transcribing, .tidying:
+            break
+        }
+    }
+
+    /// Discards an active dictation or cancels an in-flight cold reload from an interactive overlay control.
+    func cancelDictationFromOverlay() {
+        switch status {
+        case .listening:
+            cancelDictation()
+        case .transcribing, .tidying:
+            stopDictation()
+        case .preparing where isReloadingForDictation:
+            cancelPreparing()
+            OverlayPresenter.shared.dismiss()
+        default:
+            break
+        }
+    }
+
+    func resetFloaterPosition() {
+        OverlayPresenter.shared.resetFloaterPosition()
+        hasCustomFloaterPosition = false
+    }
+
+    func openSettingsWindow() {
+        DockPresence.retain(.settings)
+        NSApp.activate(ignoringOtherApps: true)
+        if let openSettingsHandler {
+            openSettingsHandler()
+        } else {
+            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        }
+    }
+
     private func cancelListening() async {
         DiagnosticLog.log(.app, "Esc pressed while listening")
         isPracticing = false
@@ -716,13 +872,18 @@ final class AppController: ObservableObject {
     /// Pastes an earlier dictation into the app that was frontmost before the menu opened, without adding a second history entry.
     func paste(_ entry: DictationHistoryEntry) { pasteFromMenu(entry.text) }
 
-    /// Closes the menu bar window and hands activation back so ⌘V reaches the app the user was typing in.
+    /// Closes any open menu and hands activation back to the last external app before pasting.
     private func pasteFromMenu(_ text: String) {
-        (NSApp.keyWindow.map { $0.parent ?? $0 })?.close()
-        NSApp.deactivate()
+        closeMenuBarWindowIfOpen()
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
-            deliver(text, seconds: nil)
+            let neededRestore = isSelfFrontmost || NSApp.isActive
+            if neededRestore {
+                await restoreTargetApplicationIfNeeded()
+            } else {
+                // Allow a non-activating context menu to finish tearing down before posting ⌘V.
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            deliverNow(text, seconds: nil)
         }
     }
 
@@ -743,7 +904,28 @@ final class AppController: ObservableObject {
                                               verb: String(localized: "Copied to clipboard", comment: "Overlay label after a dictation was copied instead of pasted."))
             return
         }
-        let app = NSWorkspace.shared.frontmostApplication?.localizedName
+        if (isSelfFrontmost || NSApp.isActive) && !hasFocusedOwnTextInput {
+            DiagnosticLog.log(.insert, "self was frontmost before paste; restoring target app")
+            Task { @MainActor in
+                await restoreTargetApplicationIfNeeded()
+                deliverNow(text, seconds: seconds)
+            }
+            return
+        }
+        deliverNow(text, seconds: seconds)
+    }
+
+    private func deliverNow(_ text: String, seconds: Double?) {
+        lastInserted = text
+        guard outputMode == .paste else {
+            TextInserter.copyOnly(text)
+            OverlayPresenter.shared.showPasted(text: text, appName: nil, seconds: seconds,
+                                              verb: String(localized: "Copied to clipboard", comment: "Overlay label after a dictation was copied instead of pasted."))
+            return
+        }
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        let app = frontmost?.localizedName
+        DiagnosticLog.log(.insert, "delivering · selfFrontmost \(frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier)")
         guard TextInserter.insert(text) else {
             DiagnosticLog.log(.insert, "no insertion route worked; text left on the clipboard")
             // Nothing could be posted: leave the text on the clipboard so the user can paste it themselves.

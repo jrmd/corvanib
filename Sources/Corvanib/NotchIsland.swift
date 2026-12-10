@@ -46,7 +46,7 @@ final class IslandModel: ObservableObject {
         let notch = metrics.notchWidth, h = metrics.height
         switch phase {
         case .hidden: return CGSize(width: notch, height: h)
-        case .listening: return CGSize(width: notch + 2 * 124, height: h)
+        case .listening: return CGSize(width: notch + 2 * 144, height: h)
         case .working(let label): return CGSize(width: min(notch + 2 * Self.workingWingWidth(for: label), Self.panelWidth), height: h)
         case .pasted: return CGSize(width: min(notch + 2 * 140, Self.panelWidth), height: h + 38)
         case .error: return CGSize(width: min(notch + 2 * 140, Self.panelWidth), height: h + 46)
@@ -70,21 +70,48 @@ final class OverlayPresenter {
     static let shared = OverlayPresenter()
     private let model = IslandModel()
     private var panel: NSPanel?
+    private let floater = FloatingPillController()
+    private var activeStyle: OverlayStyle = .notch
     private weak var controller: AppController?
     private var dismissTask: Task<Void, Never>?
     private var collapseTask: Task<Void, Never>?
+    /// Remembered so hovering the floating pill pauses a pending toast dismissal and resumes it when the pointer leaves.
+    private var pendingDismissDelay: Double?
+    private var dismissPaused = false
     /// Bumped on every `show` and `hide` so a queued async expansion can never overwrite a later dismissal.
     private var showGeneration = 0
     /// The phase VoiceOver last heard, so a repeated update does not repeat the announcement.
     private var announcedKey: String?
 
+    private init() {
+        floater.onDismissTimerPauseChange = { [weak self] paused in
+            self?.setDismissPaused(paused)
+        }
+    }
+
+    private var currentPhase: IslandPhase {
+        activeStyle == .floater ? floater.model.phase : model.phase
+    }
+
     func update(controller: AppController) {
         self.controller = controller
-        ensurePanel(controller)
+        activeStyle = controller.overlayStyle
         #if DEBUG
         if debugHold { return }
         #endif
-        if controller.isPracticing { hide(); return }
+        if controller.isPracticing {
+            hideNotch(immediate: false)
+            floater.deactivate()
+            return
+        }
+        switch activeStyle {
+        case .notch:
+            floater.deactivate()
+            ensurePanel(controller)
+        case .floater:
+            hideNotch(immediate: true)
+            floater.activate(controller: controller, screen: targetScreen())
+        }
         switch controller.status {
         case .listening: show(.listening)
         case .transcribing: show(.working(String(localized: "Transcribing…", comment: "Overlay label while speech is being turned into text.")))
@@ -94,7 +121,7 @@ final class OverlayPresenter {
             scheduleDismiss(after: 6)
         case .idle:
             // Pasted and error states keep their own timers; a bare Idle only ends listening/working.
-            switch model.phase {
+            switch currentPhase {
             case .listening, .working: scheduleDismiss(after: 0.45)
             default: break
             }
@@ -106,21 +133,77 @@ final class OverlayPresenter {
         }
     }
 
-    /// Hides the island at once, for a dictation the user abandoned.
+    /// Switches cleanly between overlay styles at runtime, carrying over any visible dictation phase.
+    func updateStyle(controller: AppController) {
+        let carriedPhase = currentPhase
+        let carriedDelay = pendingDismissDelay
+        dismissTask?.cancel()
+        collapseTask?.cancel()
+        dismissPaused = false
+        activeStyle = controller.overlayStyle
+        switch activeStyle {
+        case .notch:
+            floater.deactivate()
+            ensurePanel(controller)
+        case .floater:
+            hideNotch(immediate: true)
+            if !controller.isPracticing {
+                floater.activate(controller: controller, screen: targetScreen())
+            }
+        }
+        if !controller.isPracticing, carriedPhase != .hidden {
+            show(carriedPhase)
+            if let carriedDelay { scheduleDismiss(after: carriedDelay) }
+        } else {
+            update(controller: controller)
+        }
+    }
+
+    func resetFloaterPosition() {
+        floater.resetPosition(screen: targetScreen())
+    }
+
+    /// Hides the active state at once, for a dictation the user abandoned (the floater returns to its resting sliver).
     func dismiss() { hide() }
 
     func showPasted(text: String, appName: String?, seconds: Double?,
                     verb: String = String(localized: "Pasted", comment: "Overlay label after a dictation was pasted into the frontmost app.")) {
         let flat = text.replacingOccurrences(of: "\n", with: " ")
         show(.pasted(preview: String(flat.prefix(120)), app: appName, seconds: seconds, verb: verb))
-        scheduleDismiss(after: 1.6)
+        scheduleDismiss(after: activeStyle == .floater ? 1.8 : 1.6)
     }
 
     #if DEBUG
     private var debugHold = false
     func debugShow(_ name: String, controller: AppController) {
+        self.controller = controller
+        activeStyle = .notch
+        floater.deactivate()
         ensurePanel(controller)
         debugHold = true
+        showDebugPhase(name)
+    }
+
+    func debugShowFloater(_ name: String, controller: AppController) {
+        self.controller = controller
+        activeStyle = .floater
+        hideNotch(immediate: true)
+        floater.activate(controller: controller, screen: targetScreen())
+        debugHold = true
+        if name == "idle" {
+            floater.returnToRest()
+            floater.debugForceHover(false)
+            return
+        }
+        if name == "hover" {
+            floater.returnToRest()
+            floater.debugForceHover(true)
+            return
+        }
+        showDebugPhase(name)
+    }
+
+    private func showDebugPhase(_ name: String) {
         switch name {
         case "listening", "warning": show(.listening)
         case "working": show(.working("Tidying…"))
@@ -183,10 +266,20 @@ final class OverlayPresenter {
     }
 
     private func show(_ phase: IslandPhase) {
-        guard let panel, let screen = targetScreen() else { return }
-        dismissTask?.cancel(); collapseTask?.cancel()
+        dismissTask?.cancel()
+        pendingDismissDelay = nil
+        collapseTask?.cancel()
         showGeneration &+= 1
         let generation = showGeneration
+
+        if activeStyle == .floater {
+            guard let controller else { return }
+            floater.show(phase, controller: controller, screen: targetScreen())
+            announce(phase)
+            return
+        }
+
+        guard let panel, let screen = targetScreen() else { return }
         let metrics = NotchMetrics.measure(screen)
         model.metrics = metrics
         let height = metrics.height + 56
@@ -225,7 +318,25 @@ final class OverlayPresenter {
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
+    private func setDismissPaused(_ paused: Bool) {
+        guard activeStyle == .floater, dismissPaused != paused else { return }
+        dismissPaused = paused
+        if paused {
+            dismissTask?.cancel()
+            dismissTask = nil
+        } else if let remaining = pendingDismissDelay {
+            startDismissTimer(after: min(remaining, 1.2))
+        }
+    }
+
     private func scheduleDismiss(after seconds: Double) {
+        dismissTask?.cancel()
+        pendingDismissDelay = seconds
+        if activeStyle == .floater && dismissPaused { return }
+        startDismissTimer(after: seconds)
+    }
+
+    private func startDismissTimer(after seconds: Double) {
         dismissTask?.cancel()
         dismissTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
@@ -236,11 +347,27 @@ final class OverlayPresenter {
 
     private func hide() {
         dismissTask?.cancel()
+        pendingDismissDelay = nil
         showGeneration &+= 1
         announcedKey = nil
-        guard panel?.isVisible == true else { return }
-        model.phase = .hidden
+        if activeStyle == .floater {
+            floater.returnToRest()
+            return
+        }
+        hideNotch(immediate: false)
+    }
+
+    private func hideNotch(immediate: Bool) {
         collapseTask?.cancel()
+        guard panel?.isVisible == true else {
+            model.phase = .hidden
+            return
+        }
+        model.phase = .hidden
+        if immediate {
+            panel?.orderOut(nil)
+            return
+        }
         collapseTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(0.4))
             guard !Task.isCancelled, let self, self.model.phase == .hidden else { return }
@@ -281,7 +408,7 @@ final class OverlayPresenter {
 
 // MARK: - Views
 
-private let islandRed = Color(red: 0.88, green: 0.34, blue: 0.36)
+let islandRed = Color(red: 0.88, green: 0.34, blue: 0.36)
 
 struct DictationIsland: View {
     @ObservedObject var model: IslandModel
@@ -315,7 +442,8 @@ struct DictationIsland: View {
                     IslandMark()
                     Text("Listening").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                 } right: {
-                    LiveBars(controller: controller)
+                    DitheredAudioWave(controller: controller, dotPitch: 2.0)
+                        .frame(width: 92, height: 24)
                     ListeningTimer(start: controller.listeningStartedAt)
                 }
             case .working(let label):
@@ -395,52 +523,16 @@ private extension IslandPhase {
     }
 }
 
-private struct IslandMark: View {
+struct IslandMark: View {
+    var size: CGFloat = 22
     var body: some View {
         Image("CorvanibBrandMark").resizable().interpolation(.high)
-            .frame(width: 22, height: 22)
+            .frame(width: size, height: size)
             .shadow(color: Color.corvanibBone.opacity(0.35), radius: 4)
     }
 }
 
-private final class Smoother { var value: Float = 0 }
-
-/// 13 bone-white bars, centre tallest and edges tapering, driven by the mic RMS at 30 fps and smoothed over ~80 ms.
-private struct LiveBars: View {
-    @ObservedObject var controller: AppController
-    @State private var smoother = Smoother()
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-            let level = smooth(Self.debugLevel ?? controller.audioLevel)
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 2.5) {
-                ForEach(0..<13, id: \.self) { index in
-                    let envelope = 1 - 0.65 * abs(Double(index) - 6) / 6
-                    let jitter = 0.78 + 0.22 * sin(t * 9 + Double(index) * 1.3)
-                    Capsule().fill(Color.corvanibBone)
-                        .frame(width: 3, height: max(3, 3 + 17 * CGFloat(min(1, level * 1.6)) * envelope * jitter))
-                }
-            }
-            .frame(height: 20)
-        }
-    }
-
-    private static var debugLevel: Float? {
-        #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("-obIsland") ? 0.6 : nil
-        #else
-        nil
-        #endif
-    }
-
-    private func smooth(_ raw: Float) -> Float {
-        smoother.value += (raw - smoother.value) * 0.4
-        return smoother.value
-    }
-}
-
-private struct ListeningTimer: View {
+struct ListeningTimer: View {
     let start: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
@@ -461,7 +553,8 @@ private struct ListeningTimer: View {
     }
 }
 
-private struct IslandSpinner: View {
+struct IslandSpinner: View {
+    var leadingPadding: CGFloat = 6
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Group {
@@ -473,7 +566,7 @@ private struct IslandSpinner: View {
                 }
             }
         }
-        .padding(.leading, 6)
+        .padding(.leading, leadingPadding)
     }
 
     private func ring(angle: Double) -> some View {
@@ -484,7 +577,7 @@ private struct IslandSpinner: View {
     }
 }
 
-private struct ShimmerText: View {
+struct ShimmerText: View {
     let text: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {

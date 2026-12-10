@@ -205,6 +205,37 @@ private struct GeneralSettings: View {
                 }
             } header: { Text("Input") }
 
+            Section("Overlay") {
+                LabeledContent {
+                    Picker("Overlay style", selection: $controller.overlayStyle) {
+                        ForEach(OverlayStyle.allCases) { style in
+                            Text(verbatim: style.localizedName).tag(style)
+                        }
+                    }.labelsHidden().pickerStyle(.menu).fixedSize()
+                } label: {
+                    SettingLabel(
+                        title: "Style",
+                        subtitle: controller.overlayStyle == .floater
+                            ? "A compact floating Corvanib logo that expands on hover so you can click to start and stop. Drag it to any edge or corner."
+                            : "Expands from the top notch of the screen while you dictate."
+                    )
+                }
+                if controller.overlayStyle == .floater {
+                    LabeledContent {
+                        Button("Reset to Bottom Center") { controller.resetFloaterPosition() }
+                            .controlSize(.small)
+                            .disabled(!controller.hasCustomFloaterPosition)
+                    } label: {
+                        SettingLabel(
+                            title: "Position",
+                            subtitle: controller.hasCustomFloaterPosition
+                                ? "Pinned where you dragged it. Snaps to edges and center when moved."
+                                : "Anchored at bottom center above the Dock."
+                        )
+                    }
+                }
+            }
+
             Section("Output") {
                 Toggle(isOn: $controller.cleanupEnabled) { SettingLabel(title: "Clean up dictation", subtitle: "Removes filler words and fixes punctuation, on your Mac.") }
                 LabeledContent("After dictating") {

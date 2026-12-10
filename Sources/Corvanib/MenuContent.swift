@@ -51,7 +51,9 @@ struct MenuContent: View {
                 openSettings()
             }
                 .keyboardShortcut(",")
-            MenuRow(symbol: "checkmark.shield", title: "Setup & Permissions…") { controller.showOnboarding = true }
+            if !controller.setupComplete {
+                MenuRow(symbol: "checkmark.shield", title: "Setup & Permissions…") { controller.showOnboarding = true }
+            }
             MenuRow(symbol: "arrow.triangle.2.circlepath", title: "Check for Updates…", enabled: updates.canCheck) { updates.check() }
             Rule()
             MenuRow(symbol: "power", title: "Quit Corvanib", shortcut: "⌘Q") { NSApplication.shared.terminate(nil) }
@@ -61,7 +63,8 @@ struct MenuContent: View {
         .frame(width: 340)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-        .background(MenuBarWindowResizer(height: contentHeight))
+        .onAppear { controller.openSettingsHandler = { openSettings() } }
+        .background(MenuBarWindowResizer(height: contentHeight) { controller.menuBarWindow = $0 })
     }
 
     // MARK: Header
@@ -72,13 +75,6 @@ struct MenuContent: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text("Corvanib").font(.system(size: 15, weight: .semibold))
-                    if updates.isRunningExperimentalBuild {
-                        Text("Experimental")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(OB.amberText)
-                            .padding(.horizontal, 6).frame(height: 18)
-                            .background(Color.corvanibAmber.opacity(0.15), in: .capsule)
-                    }
                     Spacer()
                     StatusBadge(status: badge)
                 }
@@ -426,12 +422,14 @@ private struct MenuToggleRow: View {
 /// border and shadow at the previous taller height unless the window frame and chrome refresh.
 private struct MenuBarWindowResizer: NSViewRepresentable {
     let height: CGFloat
+    var onWindow: (NSWindow?) -> Void = { _ in }
 
     final class HelperView: NSView {
         var latestHeight: CGFloat = 0
         var lastSyncedHeight: CGFloat = 0
         var pendingSync: DispatchWorkItem?
         var windowObserver: NSObjectProtocol?
+        var onWindow: (NSWindow?) -> Void = { _ in }
 
         deinit {
             pendingSync?.cancel()
@@ -441,6 +439,7 @@ private struct MenuBarWindowResizer: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let windowObserver { NotificationCenter.default.removeObserver(windowObserver); self.windowObserver = nil }
+            onWindow(window)
             guard let window else { return }
             windowObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.scheduleSync(forceShrinkRefresh: false) }
@@ -525,9 +524,14 @@ private struct MenuBarWindowResizer: NSViewRepresentable {
         }
     }
 
-    func makeNSView(context: Context) -> HelperView { HelperView() }
+    func makeNSView(context: Context) -> HelperView {
+        let view = HelperView()
+        view.onWindow = onWindow
+        return view
+    }
 
     func updateNSView(_ view: HelperView, context: Context) {
+        view.onWindow = onWindow
         guard height > 0 else { return }
         let previous = view.latestHeight
         guard abs(height - previous) > 0.5 else { return }
