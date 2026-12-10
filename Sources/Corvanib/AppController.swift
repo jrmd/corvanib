@@ -54,7 +54,7 @@ final class AppController: ObservableObject {
     /// ⌥⇧V, with the key code of whichever key types V on the current layout.
     static func defaultPasteLast(keyCode: Int = 9) -> Shortcut { Shortcut(keys: [keyCode], modifiers: [.option, .shift]) }
 
-    @Published private(set) var status: DictationStatus = .idle {
+    @Published var status: DictationStatus = .idle {
         didSet {
             // Every way out of listening passes here, before the stop sound, so the speakers are back for it.
             if oldValue == .listening && status != .listening { restoreOutput() }
@@ -78,18 +78,22 @@ final class AppController: ObservableObject {
     @Published private(set) var audioLevel: Float = 0
     @Published private(set) var microphoneLevel: Float = 0
     @Published private(set) var inputDeviceName = String(localized: "Default microphone", comment: "Name shown for the microphone when macOS does not report a device name.")
-    @Published private(set) var lastResult: DictationResult?
-    @Published private(set) var cleanupDuration: TimeInterval?
-    @Published private(set) var lastInserted: String?
+    @Published var lastResult: DictationResult?
+    @Published var cleanupDuration: TimeInterval?
+    @Published var lastInserted: String?
     /// Recent dictations for the menu; in memory only, so quitting forgets them.
-    @Published private(set) var history = DictationHistory(limit: AppController.storedHistoryLimit())
+    @Published var history = DictationHistory(limit: AppController.storedHistoryLimit())
     @Published var historyLimit = AppController.storedHistoryLimit() {
         didSet {
             UserDefaults.standard.set(historyLimit, forKey: "historyLimit")
             history.limit = historyLimit
         }
     }
-    @Published private(set) var cleanupNotice: String?
+    @Published var cleanupNotice: String?
+    /// Clean, non-error note explaining how automatic language routing handled the last dictation.
+    @Published var languageRoutingNotice: String?
+    /// True while an on-demand re-clean pass is running.
+    @Published var isRecleaning = false
     /// A short, non-error message for the menu, such as the recording hitting its length limit.
     @Published private(set) var notice: String?
     @Published private(set) var listeningStartedAt: Date?
@@ -156,6 +160,24 @@ final class AppController: ObservableObject {
             }
         }
     }
+    /// Skips English-only clean-up models for non-English transcripts (or routes to a custom multilingual fallback).
+    @Published var autoRouteCleanupByLanguage = AppController.storedAutoRouteCleanupByLanguage() {
+        didSet {
+            guard autoRouteCleanupByLanguage != oldValue else { return }
+            UserDefaults.standard.set(autoRouteCleanupByLanguage, forKey: "autoRouteCleanupByLanguage")
+            DiagnosticLog.log(.settings, "auto-route clean-up by language \(autoRouteCleanupByLanguage)")
+            Task { [pipeline, autoRouteCleanupByLanguage] in await pipeline.setAutoRouteCleanupByLanguage(autoRouteCleanupByLanguage) }
+        }
+    }
+    /// When enabled alongside `autoRouteCleanupByLanguage`, routes non-English dictations to the installed custom GGUF.
+    @Published var useCustomCleanupFallback = AppController.storedUseCustomCleanupFallback() {
+        didSet {
+            guard useCustomCleanupFallback != oldValue else { return }
+            UserDefaults.standard.set(useCustomCleanupFallback, forKey: "useCustomCleanupFallback")
+            DiagnosticLog.log(.settings, "use custom clean-up fallback \(useCustomCleanupFallback)")
+            Task { [pipeline, useCustomCleanupFallback] in await pipeline.setUseCustomCleanupFallback(useCustomCleanupFallback) }
+        }
+    }
     /// How long Corvanib may sit idle before it frees the models. Off by default, so reloading never surprises anyone.
     @Published var idleUnload = IdleUnloadTimeout(rawValue: UserDefaults.standard.integer(forKey: "idleUnloadMinutes")) ?? .default {
         didSet {
@@ -210,14 +232,19 @@ final class AppController: ObservableObject {
     @Published var pasteLast = AppController.storedShortcut("pasteLastShortcut", legacyKeyCode: "pasteLastKeyCode", legacyModifiers: "pasteLastModifiers", fallback: AppController.defaultPasteLast(keyCode: Int(PasteKeyCode.current()))) {
         didSet { pasteTrigger.reset(); save(pasteLast, forKey: "pasteLastShortcut") }
     }
+    /// Optional shortcut that re-pastes the raw transcript of the last dictation. Empty until recorded.
+    @Published var pasteRawLast = AppController.storedShortcut("pasteRawLastShortcut", legacyKeyCode: "", legacyModifiers: "", fallback: Shortcut()) {
+        didSet { pasteRawTrigger.reset(); save(pasteRawLast, forKey: "pasteRawLastShortcut") }
+    }
 
     let dictionary: DictionaryStore
-    private let pipeline: DictationPipeline
+    let pipeline: DictationPipeline
     private var appearanceObservation: NSKeyValueObservation?
     private var hotkeyMonitor: HotkeyMonitor?
     private var hotkeyTrigger = ShortcutTrigger()
     private var alternateTrigger = ShortcutTrigger()
     private var pasteTrigger = ShortcutTrigger()
+    private var pasteRawTrigger = ShortcutTrigger()
     /// True while either dictation shortcut is down.
     private var heldHotkey: Bool { hotkeyTrigger.isActive || alternateTrigger.isActive }
     private var stateTask: Task<Void, Never>?
@@ -255,7 +282,7 @@ final class AppController: ObservableObject {
 
     private func save(_ shortcut: Shortcut, forKey key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: key)
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast]
     }
 
     private static func storedHistoryLimit() -> Int {
@@ -367,7 +394,9 @@ final class AppController: ObservableObject {
             cleanupLevel: AppController.storedCleanupLevel(),
             preferredInputDeviceUID: UserDefaults.standard.string(forKey: "preferredInputDeviceUID"),
             transcriptMode: AppController.storedSpeechTranscriptMode(),
-            speechLanguage: AppController.storedSpeechLanguage()
+            speechLanguage: AppController.storedSpeechLanguage(),
+            autoRouteCleanupByLanguage: AppController.storedAutoRouteCleanupByLanguage(),
+            useCustomCleanupFallback: AppController.storedUseCustomCleanupFallback()
         )
         deviceObserver = AudioDevices.observeChanges { [weak self] in Task { @MainActor in self?.devicesChanged() } }
         refreshPermissions()
@@ -380,7 +409,7 @@ final class AppController: ObservableObject {
             UserDefaults.standard.set(3, forKey: "onboardingStep")
         }
         hotkeyMonitor = HotkeyMonitor { [weak self] tracker in self?.handleShortcuts(tracker) }
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast]
         hotkeyMonitor?.onEscape = { [weak self] in
             Task { @MainActor in self?.cancelDictation() }
         }
@@ -638,6 +667,9 @@ final class AppController: ObservableObject {
             // Pasting posts keystrokes; keep that out of the event tap's callback, which the system times out when slow.
             Task { @MainActor in self.pasteLastDictation() }
         }
+        if !pasteRawLast.isEmpty, pasteRawTrigger.update(pasteRawLast, with: tracker) == .pressed {
+            Task { @MainActor in self.pasteRawLastDictation() }
+        }
         // Both shortcuts drive one dictation: it starts on the first press and, in hold mode, ends once both are up.
         let wasHeld = heldHotkey
         let primary = hotkeyTrigger.update(hotkey, with: tracker)
@@ -722,12 +754,19 @@ final class AppController: ObservableObject {
             let result = try await pipeline.stop()
             errorMessage = nil
             cleanupNotice = result.cleanupFailure
+            languageRoutingNotice = AppController.localizedRoutingNotice(for: result)
             // A tap or a no-op produces an empty result: nothing to paste, nothing to report, and the practice stays open.
             guard !result.final.isEmpty else { DiagnosticLog.log(.app, "finish: nothing to insert"); return }
             lastResult = result
             cleanupDuration = result.cleanupDuration
             if isPracticing { isPracticing = false } else {
-                history.record(result.final, raw: result.raw)
+                history.record(
+                    result.final,
+                    raw: result.raw,
+                    cleanupModel: result.cleanupModelUsed,
+                    isRaw: result.cleanupModelUsed == nil && result.routingOutcome?.isCohereHandled != true,
+                    cleanupSkippedReason: result.cleanupSkippedReason
+                )
                 deliver(result.final, seconds: result.cleanupDuration)
             }
         } catch is CancellationError {
@@ -885,7 +924,7 @@ final class AppController: ObservableObject {
     func paste(_ entry: DictationHistoryEntry) { pasteFromMenu(entry.text) }
 
     /// Closes any open menu and hands activation back to the last external app before pasting.
-    private func pasteFromMenu(_ text: String) {
+    func pasteFromMenu(_ text: String, seconds: Double? = nil) {
         closeMenuBarWindowIfOpen()
         Task { @MainActor in
             let neededRestore = isSelfFrontmost || NSApp.isActive
@@ -895,7 +934,7 @@ final class AppController: ObservableObject {
                 // Allow a non-activating context menu to finish tearing down before posting ⌘V.
                 try? await Task.sleep(for: .milliseconds(50))
             }
-            deliverNow(text, seconds: nil)
+            deliverNow(text, seconds: seconds)
         }
     }
 
@@ -906,9 +945,10 @@ final class AppController: ObservableObject {
         lastResult = nil
         cleanupDuration = nil
         cleanupNotice = nil
+        languageRoutingNotice = nil
     }
 
-    private func deliver(_ text: String, seconds: Double?) {
+    func deliver(_ text: String, seconds: Double?) {
         lastInserted = text
         guard outputMode == .paste else {
             TextInserter.copyOnly(text)
@@ -1059,7 +1099,10 @@ final class AppController: ObservableObject {
         guard !isPreparing, model.isValid else { return }
         let previous = CustomCleanupModel.stored
         let fileChanged = previous?.localURL != model.localURL
-        if fileChanged && cleanupModel == .custom { await pipeline.unloadCleanup() }
+        if fileChanged {
+            await pipeline.unloadAuxiliaryCleanup(.custom)
+            if cleanupModel == .custom { await pipeline.unloadCleanup() }
+        }
         CustomCleanupModel.store(model)
         customCleanup = model
         if fileChanged, let previous {
@@ -1091,6 +1134,7 @@ final class AppController: ObservableObject {
 
     func removeCleanupModel(_ model: CleanupModel) async {
         guard !isPreparing else { return }
+        await pipeline.unloadAuxiliaryCleanup(model)
         if model == cleanupModel {
             await pipeline.unloadCleanup()
             if cleanupEnabled {

@@ -38,6 +38,7 @@ struct MenuContent: View {
                 .disabled(!controller.modelsReady).opacity(controller.modelsReady ? 1 : 0.45)
             MenuRow(symbol: "doc.on.clipboard", title: "Paste Last Dictation", subtitle: controller.lastInserted.map { "“\($0.replacingOccurrences(of: "\n", with: " "))”" },
                     shortcut: pasteLastShortcut, enabled: controller.lastInserted != nil) { controller.pasteLastDictation(fromMenu: true) }
+            LastDictationQuickActions(controller: controller)
             if controller.historyLimit > 0 {
                 HistorySubmenu(controller: controller)
             }
@@ -124,25 +125,39 @@ struct MenuContent: View {
 
     // MARK: Banners
 
-    private struct Banner { let title: LocalizedStringKey; let message: Text; let detail: String?; let severe: Bool }
+    private struct Banner {
+        enum Kind { case severe, warning, info }
+        let title: LocalizedStringKey
+        let message: Text
+        let detail: String?
+        let kind: Kind
+    }
     private var banner: Banner? {
         if let failure = controller.cleanupNotice {
-            return Banner(title: "Clean-up skipped", message: Text("Clean-up failed, so Corvanib pasted the raw transcript."), detail: failure, severe: false)
+            return Banner(title: "Clean-up skipped", message: Text("Clean-up failed, so Corvanib pasted the raw transcript."), detail: failure, kind: .warning)
         }
         if controller.status == .error, let message = controller.errorMessage {
-            return Banner(title: "Dictation failed", message: Text(verbatim: message), detail: nil, severe: true)
+            return Banner(title: "Dictation failed", message: Text(verbatim: message), detail: nil, kind: .severe)
         }
         if let notice = controller.notice {
-            return Banner(title: "Recording stopped", message: Text(verbatim: notice), detail: nil, severe: false)
+            return Banner(title: "Recording stopped", message: Text(verbatim: notice), detail: nil, kind: .warning)
+        }
+        if let routing = controller.languageRoutingNotice {
+            return Banner(title: "Language routing", message: Text(verbatim: routing), detail: nil, kind: .info)
         }
         return nil
     }
 
     private func bannerView(_ banner: Banner) -> some View {
-        let tint: Color = banner.severe ? .red : .corvanibAmber
+        let tint: Color = switch banner.kind {
+        case .severe: .red
+        case .warning: .corvanibAmber
+        case .info: .corvanibAccent
+        }
+        let symbol = banner.kind == .info ? "globe" : "exclamationmark.triangle.fill"
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(tint)
+                Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(tint)
                 Text(banner.title).font(.system(size: 13, weight: .semibold))
                 Spacer()
                 if banner.detail != nil {
@@ -314,9 +329,22 @@ private struct HistoryFlyout: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(controller.history.entries) { entry in
                         HistoryRow(entry: entry, flash: flash?.id == entry.id ? flash?.label : nil,
+                                   recleanAlternatives: controller.recleanAlternatives(for: entry),
+                                   recleanDisabled: controller.isRecleaning || controller.isDictating || controller.isPreparing,
                                    copy: { NSEvent.modifierFlags.contains(.option) ? controller.paste(entry) : show("Copied", for: entry) { controller.copy(entry) } },
                                    paste: { controller.paste(entry) },
-                                   copyRaw: { show("Raw copied", for: entry) { controller.copyRaw(entry) } },
+                                   useRaw: {
+                                       let paste = NSEvent.modifierFlags.contains(.option)
+                                       if paste { controller.useRaw(entry, paste: true) }
+                                       else { show("Raw copied", for: entry) { controller.useRaw(entry, paste: false) } }
+                                   },
+                                   reclean: { model in
+                                       let paste = NSEvent.modifierFlags.contains(.option)
+                                       Task {
+                                           let ok = await controller.reclean(entry, using: model, paste: paste)
+                                           if ok && !paste { showFlash("Re-cleaned", for: entry.id) }
+                                       }
+                                   },
                                    addToDictionary: { QuickDictionaryPresenter.shared.show(dictionary: controller.dictionary, raw: entry.raw, final: entry.text) })
                     }
                 }
@@ -339,8 +367,12 @@ private struct HistoryFlyout: View {
 
     private func show(_ label: LocalizedStringKey, for entry: DictationHistoryEntry, _ action: () -> Void) {
         action()
-        flash = (entry.id, label)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if flash?.id == entry.id { flash = nil } }
+        showFlash(label, for: entry.id)
+    }
+
+    private func showFlash(_ label: LocalizedStringKey, for id: UUID) {
+        flash = (id, label)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if flash?.id == id { flash = nil } }
     }
 }
 
@@ -348,9 +380,12 @@ private struct HistoryRow: View {
     let entry: DictationHistoryEntry
     /// Confirmation shown in place of the hover actions right after one ran.
     let flash: LocalizedStringKey?
+    let recleanAlternatives: [CleanupModel]
+    let recleanDisabled: Bool
     let copy: () -> Void
     let paste: () -> Void
-    let copyRaw: () -> Void
+    let useRaw: () -> Void
+    let reclean: (CleanupModel) -> Void
     let addToDictionary: () -> Void
     @State private var hovering = false
 
@@ -360,8 +395,11 @@ private struct HistoryRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: entry.text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 12.5)).lineLimit(2).truncationMode(.tail)
                         .multilineTextAlignment(.leading)
-                    TimelineView(.everyMinute) { _ in
-                        Text(entry.date, format: .relative(presentation: .named, unitsStyle: .abbreviated)).font(.system(size: 11)).foregroundStyle(.tertiary)
+                    HStack(spacing: 4) {
+                        TimelineView(.everyMinute) { _ in
+                            Text(entry.date, format: .relative(presentation: .named, unitsStyle: .abbreviated)).font(.system(size: 11)).foregroundStyle(.tertiary)
+                        }
+                        HistoryEntryMetadataLabel(entry: entry)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -377,10 +415,11 @@ private struct HistoryRow: View {
                     .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Color.corvanibGreen).padding(.top, 1)
             } else if hovering {
                 HStack(spacing: 2) {
-                    iconButton("text.book.closed", help: "Add to Dictionary…", hint: "Adds a word from this dictation to your dictionary", action: addToDictionary)
+                    HistoryRowRecleanButton(alternatives: recleanAlternatives, disabled: recleanDisabled, onReclean: reclean)
                     if entry.hasDistinctRaw {
-                        iconButton("waveform", help: "Copy raw transcript", hint: "Copies what was said, before clean-up", action: copyRaw)
+                        iconButton("waveform", help: "Use raw transcript (⌥-click to paste)", hint: "Reverts to what was said before clean-up", action: useRaw)
                     }
+                    iconButton("text.book.closed", help: "Add to Dictionary…", hint: "Adds a word from this dictation to your dictionary", action: addToDictionary)
                     iconButton("arrow.down.doc", help: "Paste into the app you were using", hint: "Pastes this dictation into the previous app", action: paste)
                 }
             }
@@ -390,7 +429,7 @@ private struct HistoryRow: View {
         .background(hovering ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: Text("Copy raw transcript")) { if entry.hasDistinctRaw { copyRaw() } }
+        .accessibilityAction(named: Text("Use raw transcript")) { if entry.hasDistinctRaw { useRaw() } }
         .accessibilityAction(named: Text("Add to Dictionary…")) { addToDictionary() }
     }
 

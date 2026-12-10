@@ -199,7 +199,7 @@ final class FloaterModel: ObservableObject {
             let extra: CGFloat = isHovered ? 104 : 80
             return CGSize(width: min(max(176, textWidth + extra), 340), height: 38)
         case .pasted:
-            return CGSize(width: 314, height: 52)
+            return CGSize(width: 340, height: 52)
         case .error:
             return CGSize(width: 326, height: 64)
         }
@@ -744,6 +744,13 @@ final class FloatingPillController: NSObject {
                 action: #selector(menuPasteLast)
             )
             menu.addItem(pasteLastItem)
+            FloatingPillRecleanMenu.appendItems(
+                to: menu,
+                controller: controller,
+                target: self,
+                useRawAction: #selector(menuUseRawLast),
+                recleanAction: #selector(menuRecleanLast(_:))
+            )
         }
 
         menu.addItem(.separator())
@@ -809,6 +816,19 @@ final class FloatingPillController: NSObject {
         // Dispatch past NSMenu teardown and use the menu-paste path so the previous app regains focus before ⌘V.
         DispatchQueue.main.async { [weak self] in
             self?.controller?.pasteLastDictation(fromMenu: true)
+        }
+    }
+
+    @objc private func menuUseRawLast() {
+        DispatchQueue.main.async { [weak self] in
+            self?.controller?.useRawLastDictation(fromMenu: true)
+        }
+    }
+
+    @objc private func menuRecleanLast(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let model = CleanupModel(rawValue: raw) else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.controller?.recleanLastDictation(using: model, fromMenu: true)
         }
     }
 
@@ -1134,7 +1154,8 @@ struct FloatingPillView: View {
                     }
                 }
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
+            FloatingPillPastedActions(controller: controller) { model.suppressNextClick }
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
