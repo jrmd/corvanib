@@ -117,11 +117,12 @@ private func openPane(_ pane: String) {
 // MARK: - General
 
 private struct GeneralSettings: View {
-    private enum CaptureTarget { case primary, alternate, paste }
+    private enum CaptureTarget { case primary, alternate, paste, pasteRaw }
 
     @ObservedObject var controller: AppController
     @State private var capturing: CaptureTarget?
     @State private var pasteHint: LocalizedStringKey?
+    @State private var pasteRawHint: LocalizedStringKey?
     @State private var launchAtLogin = false
 
     private func captureBinding(_ target: CaptureTarget) -> Binding<Bool> {
@@ -186,6 +187,20 @@ private struct GeneralSettings: View {
                     }
                 } label: {
                     SettingLabel(title: "Paste last dictation", subtitle: pasteHint ?? "Pastes your last dictation again, without recording.")
+                }
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        ShortcutField(controller: controller, capturing: captureBinding(.pasteRaw), shortcut: $controller.pasteRawLast,
+                                      validate: ShortcutLabel.isValidPasteShortcut,
+                                      onRejected: { pasteRawHint = "Hold ⌘, ⌥ or ⌃ with another key." })
+                        ResetShortcutButton(title: "Clear paste raw shortcut", symbol: "xmark") {
+                            if capturing == .pasteRaw { capturing = nil }
+                            controller.pasteRawLast = Shortcut()
+                        }
+                        .disabled(controller.pasteRawLast.isEmpty)
+                    }
+                } label: {
+                    SettingLabel(title: "Paste raw last dictation", subtitle: pasteRawHint ?? "Optional. Pastes the uncleaned raw transcript of your last dictation.")
                 }
             } header: { Text("Shortcut") } footer: {
                 Text("Changes save automatically. Corvanib listens for the shortcut even when it’s in the background.")
@@ -302,8 +317,12 @@ private struct GeneralSettings: View {
             controller.setPermissionPolling(active: true)
         }
         .onDisappear { controller.setPermissionPolling(active: false) }
-        .onChange(of: capturing) { _, target in if target == .paste { pasteHint = nil } }
+        .onChange(of: capturing) { _, target in
+            if target == .paste { pasteHint = nil }
+            if target == .pasteRaw { pasteRawHint = nil }
+        }
         .onChange(of: controller.pasteLast) { _, _ in pasteHint = nil }
+        .onChange(of: controller.pasteRawLast) { _, _ in pasteRawHint = nil }
     }
 
     private var shortcutName: String { ShortcutLabel.name(of: controller.hotkey) }
@@ -582,10 +601,7 @@ private struct ModelsSettings: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if controller.cleanupModel.isEnglishOnly, isNonEnglishLocale {
-                    Label("Corvanib Clean is English-only. For other languages, try a multilingual custom model.", systemImage: "globe")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                LanguageRoutingSettingsRows(controller: controller)
             }
             Section("Storage") {
                 LabeledContent {
@@ -670,10 +686,6 @@ private struct ModelsSettings: View {
                 SettingLabel(title: "Custom model", subtitle: "Run any GGUF model from Hugging Face with your own prompt, for example one that covers more languages.")
             }
         }
-    }
-
-    private var isNonEnglishLocale: Bool {
-        Locale.preferredLanguages.first.map { !$0.lowercased().hasPrefix("en") } ?? false
     }
 
     private var confirmTitle: Text {
