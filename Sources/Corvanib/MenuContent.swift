@@ -58,6 +58,7 @@ struct MenuContent: View {
             Rule()
             MenuRow(symbol: "power", title: "Quit Corvanib", shortcut: "⌘Q") { NSApplication.shared.terminate(nil) }
                 .keyboardShortcut("q")
+            MenuStatsFooter(stats: controller.stats)
         }
         .padding(10)
         .frame(width: 340)

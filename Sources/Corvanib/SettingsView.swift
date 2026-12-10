@@ -266,6 +266,8 @@ private struct GeneralSettings: View {
                 Button("Clear History") { controller.clearHistory() }.disabled(controller.history.entries.isEmpty)
             } header: { Text("History") }
 
+            StatsSettingsSection(stats: controller.stats)
+
             Section("Permissions") {
                 PermissionRow(symbol: "mic.fill", colors: [Color(red: 0.24, green: 0.24, blue: 0.29), Color(red: 0.10, green: 0.10, blue: 0.13)], title: "Microphone", subtitle: "Hear what you say.", granted: controller.microphoneGranted) {
                     if controller.microphoneAuthorization == .denied { openPane("Privacy_Microphone") } else { Task { await controller.requestMicrophone() } }

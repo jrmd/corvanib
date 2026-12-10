@@ -95,6 +95,11 @@ public final class AppStorage: @unchecked Sendable {
         return migrateLocked(isDev: false).sharedDirectory
     }
 
+    /// Folder holding `stats.json` (separate for Debug builds, matching `dictionary.json`).
+    public func statsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        dictionaryDirectory(isDev: isDev)
+    }
+
     private func migrateLocked(isDev: Bool) -> MigrationReport {
         let base = baseDirectoryProvider()
         let (sharedDir, sharedOutcome): (URL, FolderOutcome)
