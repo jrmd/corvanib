@@ -5,13 +5,23 @@ import Carbon.HIToolbox
 enum PasteKeyCode {
     /// QWERTY's "v"; used when the layout cannot be read.
     static let fallback: CGKeyCode = 9
+    /// QWERTY's "c"; used when the layout cannot be read.
+    static let copyFallback: CGKeyCode = 8
     /// "v" as a UTF-16 unit.
     private static let v: UniChar = 0x76
+    /// "c" as a UTF-16 unit.
+    private static let c: UniChar = 0x63
 
     /// Looks the key up on every call: layouts change while Corvanib runs and the lookup is cheap.
     static func current() -> CGKeyCode {
         guard let layout = currentLayout() else { return fallback }
         return keyCode(for: v, in: layout.data, keyboardType: layout.keyboardType) ?? fallback
+    }
+
+    /// Resolves the virtual key code that types "c" on the current layout for synthetic ⌘C.
+    static func copy() -> CGKeyCode {
+        guard let layout = currentLayout() else { return copyFallback }
+        return keyCode(for: c, in: layout.data, keyboardType: layout.keyboardType) ?? copyFallback
     }
 
     /// Scans key codes 0..<128 for the one that types `character` with no modifiers applied.

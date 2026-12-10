@@ -14,6 +14,9 @@ import CorvanibCore
 /// are read and written there without locking.
 final class HotkeyMonitor {
     private static let escapeKeyCode = 53
+    /// Marker placed on Corvanib's own synthetic key events (such as ⌘C for reading selections) so the tap
+    /// passes them through without altering held-modifier tracking.
+    static let syntheticEventTag: Int64 = 0x4352564E
 
     private let handler: (_ tracker: ShortcutTracker) -> Void
     private var tap: CFMachPort?
@@ -128,6 +131,7 @@ final class HotkeyMonitor {
 
     fileprivate func handleTap(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         let pass = Unmanaged.passUnretained(event)
+        if event.getIntegerValueField(.eventSourceUserData) == Self.syntheticEventTag { return pass }
         let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
         let button = Int(event.getIntegerValueField(.mouseEventButtonNumber))
         let flags = Self.modifiers(UInt(event.flags.rawValue))
