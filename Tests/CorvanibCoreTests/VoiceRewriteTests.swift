@@ -285,6 +285,25 @@ final class VoiceRewriteTests: XCTestCase {
         unloads = await spy.unloadCount
         XCTAssertEqual(unloads, 1)
     }
+
+    func testSwitchingFromTaggerToDifferentGGUFUnloadsFallbackRewriter() async throws {
+        let spy = SpyRewriter()
+        let pipeline = DictationPipeline(
+            cleanupModel: .corvanibTagger68M,
+            tidier: TaggerOnlyStub(),
+            rewriteModelInstalled: { $0 == .corvanibClean1_7B || $0 == .corvanibClean1_7BQ4 },
+            makeRewriter: { _ in spy }
+        )
+
+        _ = try await pipeline.rewrite("Hello", instruction: "Shorten", dictionary: [])
+        var unloads = await spy.unloadCount
+        XCTAssertEqual(unloads, 0)
+
+        // Switching to a different GGUF model frees the previously cached fallback GGUF from GPU memory.
+        await pipeline.setCleanupModel(.corvanibClean1_7BQ4)
+        unloads = await spy.unloadCount
+        XCTAssertEqual(unloads, 1)
+    }
 }
 
 private final class LockedBox<T>: @unchecked Sendable {

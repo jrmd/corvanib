@@ -439,7 +439,7 @@ public actor DictationPipeline {
         modelGeneration &+= 1
         tidierPrepared = false
         await tidier.unload()
-        if fallbackRewriter?.model == model || reload {
+        if !model.isTagger || fallbackRewriter?.model == model || reload {
             await unloadFallbackRewriter()
         }
         cleanupModel = model; tidier = model.makeTidier()

@@ -61,6 +61,10 @@ extension AppController {
             presentRewriteError(DictationError(.noSelectedText, "Select some text first, then use the Voice Rewrite shortcut."))
             return
         }
+        guard !Task.isCancelled, mode == .toggle || rewriteTrigger.isActive else {
+            DiagnosticLog.log(.app, "rewrite shortcut released while reading selection")
+            return
+        }
         pendingRewriteSelection = selectedText
         if !pipelineLoaded {
             DiagnosticLog.log(.app, "rewrite begin: models not loaded in this process yet, preparing first")

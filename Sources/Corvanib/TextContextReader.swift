@@ -14,9 +14,10 @@ enum TextContextReader {
     /// Reads characters immediately before and after the caret in the focused element, or nil when unavailable
     /// (missing permission, secure text field, Electron/web element that omits AX range/value).
     static func readContext(beforeLimit: Int = defaultBeforeLimit, afterLimit: Int = defaultAfterLimit) -> TextContext? {
+        guard beforeLimit >= 0, afterLimit >= 0 else { return nil }
         guard AXIsProcessTrusted(), let element = focusedElement() else { return nil }
         guard !isSecureElement(element) else { return nil }
-        guard let range = selectedRange(of: element), range.location >= 0, range.length >= 0 else { return nil }
+        guard let range = selectedRange(of: element) else { return nil }
 
         // Prefer parameterized range lookup so large documents do not copy their entire buffer over IPC.
         if let context = readContextParameterized(element: element, range: range, beforeLimit: beforeLimit, afterLimit: afterLimit) {
@@ -111,6 +112,10 @@ enum TextContextReader {
         guard AXValueGetType(axValue) == .cfRange else { return nil }
         var range = CFRange(location: 0, length: 0)
         guard AXValueGetValue(axValue, .cfRange, &range) else { return nil }
+        // Guard against buggy AX implementations returning kCFNotFound / NSNotFound or overflowing ranges.
+        guard range.location >= 0, range.length >= 0,
+              range.location != kCFNotFound, range.length != kCFNotFound,
+              !range.location.addingReportingOverflow(range.length).overflow else { return nil }
         return range
     }
 
@@ -132,13 +137,14 @@ enum TextContextReader {
         beforeLimit: Int,
         afterLimit: Int
     ) -> TextContext? {
+        let (afterStart, overflow) = range.location.addingReportingOverflow(range.length)
+        guard !overflow else { return nil }
         let beforeStart = max(0, range.location - beforeLimit)
         let beforeLength = range.location - beforeStart
         guard let before = stringForRange(element, location: beforeStart, length: beforeLength) else { return nil }
 
-        let afterStart = range.location + range.length
         let after: String
-        if let totalChars = copyIntAttribute(element, kAXNumberOfCharactersAttribute as CFString) {
+        if let totalChars = copyIntAttribute(element, kAXNumberOfCharactersAttribute as CFString), totalChars >= 0 {
             let clamped = min(afterLimit, max(0, totalChars - afterStart))
             after = stringForRange(element, location: afterStart, length: clamped) ?? ""
         } else {
@@ -153,6 +159,8 @@ enum TextContextReader {
         beforeLimit: Int,
         afterLimit: Int
     ) -> TextContext? {
+        let (afterStart, overflow) = range.location.addingReportingOverflow(range.length)
+        guard !overflow else { return nil }
         guard let value = copyStringAttribute(element, kAXValueAttribute as CFString) else { return nil }
         let ns = value as NSString
         let total = ns.length
@@ -169,8 +177,8 @@ enum TextContextReader {
         }
         let before = ns.substring(with: NSRange(location: beforeStart, length: range.location - beforeStart))
 
-        let afterStart = range.location + range.length
-        var afterEnd = min(total, afterStart + afterLimit)
+        let maxAfter = afterStart.addingReportingOverflow(afterLimit).overflow ? total : min(total, afterStart + afterLimit)
+        var afterEnd = maxAfter
         if afterEnd > afterStart, afterEnd < total {
             let composed = ns.rangeOfComposedCharacterSequence(at: afterEnd - 1)
             if composed.location + composed.length > afterEnd {
@@ -184,6 +192,8 @@ enum TextContextReader {
     // MARK: Non-destructive clipboard fallback
 
     private static func readSelectedTextViaClipboardFallback() async -> String? {
+        // Restore any pending post-paste dictation snapshot first so we snapshot the user's real clipboard.
+        TextInserter.restorePendingNow()
         let pasteboard = NSPasteboard.general
         let snapshot = PasteboardSnapshot(pasteboard)
         guard snapshot.canRestore else {
@@ -194,8 +204,14 @@ enum TextContextReader {
         guard postCopy() else { return nil }
 
         var copied: String?
+        var cancelled = false
         for _ in 0..<8 {
-            try? await Task.sleep(for: .milliseconds(15))
+            do {
+                try await Task.sleep(for: .milliseconds(15))
+            } catch {
+                cancelled = true
+                break
+            }
             if pasteboard.changeCount != beforeCount {
                 copied = pasteboard.string(forType: .string)
                 break
@@ -204,6 +220,16 @@ enum TextContextReader {
 
         if pasteboard.changeCount != beforeCount {
             snapshot.restore(to: pasteboard)
+        } else if cancelled {
+            // If cancelled before the target app processed ⌘C, restore once if that copy lands shortly after.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                MainActor.assumeIsolated {
+                    if pasteboard.changeCount == beforeCount + 1 {
+                        snapshot.restore(to: pasteboard)
+                    }
+                }
+            }
+            return nil
         }
 
         guard let copied, !copied.isEmpty else { return nil }
