@@ -203,6 +203,12 @@ private struct GeneralSettings: View {
                 } label: {
                     SettingLabel(title: "Microphone", subtitle: unavailableMicrophone ? "The chosen microphone isn’t connected, so Corvanib uses the system default." : "Pick one to stop a Bluetooth headset switching to phone quality while you dictate.")
                 }
+                Toggle(isOn: $controller.voiceIsolationEnabled) {
+                    SettingLabel(
+                        title: "Voice isolation (Whisper mode)",
+                        subtitle: "Reduces background noise and boosts quiet speech on supported microphones. Falls back safely on Bluetooth and multi-channel inputs."
+                    )
+                }
             } header: { Text("Input") }
 
             Section("Overlay") {
@@ -237,6 +243,12 @@ private struct GeneralSettings: View {
                                 : "Anchored at bottom center above the Dock."
                         )
                     }
+                }
+                Toggle(isOn: $controller.showLivePreview) {
+                    SettingLabel(
+                        title: "Live transcript preview",
+                        subtitle: "Shows a subtle live preview line in the overlay as phrases finish transcribing."
+                    )
                 }
             }
 

@@ -42,9 +42,12 @@ final class IslandModel: ObservableObject {
     @Published var phase: IslandPhase = .hidden
     @Published var metrics = NotchMetrics()
     @Published var compact = false
+    @Published var livePreview = ""
 
     static let panelWidth: CGFloat = 640
     static let maxExtraHeight: CGFloat = 64
+
+    var hasLivePreview: Bool { phase == .listening && !livePreview.isEmpty }
 
     var size: CGSize {
         let notch = metrics.notchWidth, h = metrics.height
@@ -52,7 +55,7 @@ final class IslandModel: ObservableObject {
             let baseWidth = max(notch, 184)
             switch phase {
             case .hidden: return CGSize(width: notch, height: h)
-            case .listening: return CGSize(width: baseWidth, height: h + 36)
+            case .listening: return hasLivePreview ? CGSize(width: max(baseWidth, 256), height: h + 58) : CGSize(width: baseWidth, height: h + 36)
             case .working(let label): return CGSize(width: max(baseWidth, min(Self.compactWorkingWidth(for: label), 256)), height: h + 34)
             case .pasted: return CGSize(width: max(notch + 68, 272), height: h + 40)
             case .error: return CGSize(width: max(notch + 84, 300), height: h + 58)
@@ -60,7 +63,7 @@ final class IslandModel: ObservableObject {
         }
         switch phase {
         case .hidden: return CGSize(width: notch, height: h)
-        case .listening: return CGSize(width: notch + 2 * 144, height: h)
+        case .listening: return CGSize(width: notch + 2 * 144, height: hasLivePreview ? h + 28 : h)
         case .working(let label): return CGSize(width: min(notch + 2 * Self.workingWingWidth(for: label), Self.panelWidth), height: h)
         case .pasted: return CGSize(width: min(notch + 2 * 140, Self.panelWidth), height: h + 38)
         case .error: return CGSize(width: min(notch + 2 * 140, Self.panelWidth), height: h + 46)
@@ -150,6 +153,7 @@ final class OverlayPresenter {
                 show(.working(String(localized: "Loading models…", comment: "Overlay label while local models reload after being unloaded.")))
             }
         }
+        updateLiveTranscript(controller: controller)
     }
 
     /// Switches cleanly between overlay styles at runtime, carrying over any visible dictation phase.
@@ -173,10 +177,22 @@ final class OverlayPresenter {
         }
         if !controller.isPracticing, carriedPhase != .hidden {
             show(carriedPhase)
+            updateLiveTranscript(controller: controller)
             if let carriedDelay { scheduleDismiss(after: carriedDelay) }
         } else {
             update(controller: controller)
         }
+    }
+
+    /// Updates the live partial transcript shown inside the listening overlay.
+    func updateLiveTranscript(controller: AppController) {
+        let preview = (controller.status == .listening && controller.showLivePreview)
+            ? LivePreviewFormatter.displayText(controller.liveTranscript)
+            : ""
+        if model.livePreview != preview {
+            model.livePreview = preview
+        }
+        floater.updateLivePreview(preview)
     }
 
     func resetFloaterPosition() {
@@ -295,12 +311,14 @@ final class OverlayPresenter {
 
         if activeStyle == .floater {
             guard let controller else { return }
+            if phase != .listening { floater.updateLivePreview("") }
             floater.show(phase, controller: controller, screen: targetScreen())
             announce(phase)
             return
         }
 
         guard let panel, let screen = targetScreen() else { return }
+        if phase != .listening { model.livePreview = "" }
         let metrics = NotchMetrics.measure(screen)
         model.metrics = metrics
         model.compact = (activeStyle == .compactNotch)
@@ -451,6 +469,7 @@ struct DictationIsland: View {
         .frame(width: IslandModel.panelWidth, height: model.metrics.height + IslandModel.maxExtraHeight, alignment: .top)
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.35, dampingFraction: 0.78), value: model.phase)
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.32, dampingFraction: 0.80), value: model.compact)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.30, dampingFraction: 0.82), value: model.hasLivePreview)
         .environment(\.colorScheme, .dark)
     }
 
@@ -463,14 +482,21 @@ struct DictationIsland: View {
                 case .hidden:
                     Color.clear
                 case .listening:
-                    HStack(spacing: 6) {
-                        DitheredAudioWave(controller: controller, dotPitch: 2.0)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 26)
-                        CompactWarningTimer(start: controller.listeningStartedAt)
+                    VStack(spacing: 0) {
+                        HStack(spacing: 6) {
+                            DitheredAudioWave(controller: controller, dotPitch: 2.0)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 26)
+                            CompactWarningTimer(start: controller.listeningStartedAt, limit: controller.activeMaximumDuration)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        if model.hasLivePreview {
+                            LivePreviewLine(text: model.livePreview, fontSize: 11.5)
+                                .padding(.horizontal, 14)
+                                .frame(height: 22)
+                        }
                     }
-                    .padding(.horizontal, 14)
-                    .frame(height: 36)
                 case .working(let label):
                     HStack(spacing: 7) {
                         IslandSpinner(leadingPadding: 0)
@@ -531,13 +557,20 @@ struct DictationIsland: View {
             case .hidden:
                 Color.clear
             case .listening:
-                row(height: h, notch: notch) {
-                    IslandMark()
-                    Text("Listening").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                } right: {
-                    DitheredAudioWave(controller: controller, dotPitch: 2.0)
-                        .frame(width: 92, height: 24)
-                    ListeningTimer(start: controller.listeningStartedAt)
+                VStack(spacing: 0) {
+                    row(height: h, notch: notch) {
+                        IslandMark()
+                        Text("Listening").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    } right: {
+                        DitheredAudioWave(controller: controller, dotPitch: 2.0)
+                            .frame(width: 92, height: 24)
+                        ListeningTimer(start: controller.listeningStartedAt, limit: controller.activeMaximumDuration)
+                    }
+                    if model.hasLivePreview {
+                        LivePreviewLine(text: model.livePreview, fontSize: 12.5)
+                            .padding(.horizontal, 18)
+                            .frame(height: 28)
+                    }
                 }
             case .working(let label):
                 row(height: h, notch: notch) {
@@ -627,10 +660,11 @@ struct IslandMark: View {
 
 struct ListeningTimer: View {
     let start: Date?
+    var limit: TimeInterval = DictationPipeline.maximumDuration
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
-            let countdown = ListeningCountdown(elapsed: context.date.timeIntervalSince(start ?? context.date))
+            let countdown = ListeningCountdown(elapsed: context.date.timeIntervalSince(start ?? context.date), limit: limit)
             let dim = countdown.isWarning && !reduceMotion && Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 1
             Text(countdown.formatted)
                 .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
@@ -649,10 +683,11 @@ struct ListeningTimer: View {
 /// Only appears during the final 30-second warning so the compact under-notch strip stays purely the wave at all other times.
 private struct CompactWarningTimer: View {
     let start: Date?
+    var limit: TimeInterval = DictationPipeline.maximumDuration
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
-            let countdown = ListeningCountdown(elapsed: context.date.timeIntervalSince(start ?? context.date))
+            let countdown = ListeningCountdown(elapsed: context.date.timeIntervalSince(start ?? context.date), limit: limit)
             let dim = countdown.isWarning && !reduceMotion && Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 1
             Group {
                 if countdown.isWarning {

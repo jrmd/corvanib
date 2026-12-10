@@ -168,6 +168,7 @@ struct FloaterPosition: Equatable {
 @MainActor
 final class FloaterModel: ObservableObject {
     @Published var phase: IslandPhase = .hidden
+    @Published var livePreview = ""
     @Published var isHovered = false
     @Published var isDragging = false
     @Published var isContextMenuOpen = false
@@ -186,6 +187,10 @@ final class FloaterModel: ObservableObject {
         phase == .hidden && !isDragging && (isHovered || isContextMenuOpen)
     }
 
+    var hasLivePreview: Bool {
+        phase == .listening && !livePreview.isEmpty
+    }
+
     var pillSize: CGSize {
         switch phase {
         case .hidden:
@@ -193,7 +198,7 @@ final class FloaterModel: ObservableObject {
                 ? CGSize(width: 146, height: Self.badgeSize)
                 : CGSize(width: Self.badgeSize, height: Self.badgeSize)
         case .listening:
-            return CGSize(width: 274, height: 42)
+            return hasLivePreview ? CGSize(width: 314, height: 64) : CGSize(width: 274, height: 42)
         case .working(let label):
             let textWidth = ceil((label as NSString).size(withAttributes: [.font: Self.workingFont]).width)
             let extra: CGFloat = isHovered ? 104 : 80
@@ -207,8 +212,10 @@ final class FloaterModel: ObservableObject {
 
     var cornerRadius: CGFloat {
         switch phase {
-        case .hidden, .listening, .working:
+        case .hidden, .working:
             return pillSize.height / 2
+        case .listening:
+            return hasLivePreview ? 20 : pillSize.height / 2
         case .pasted, .error:
             return 18
         }
@@ -392,8 +399,20 @@ final class FloatingPillController: NSObject {
         model.isHovered = false
         model.isDragging = false
         model.isContextMenuOpen = false
+        model.livePreview = ""
         model.phase = .hidden
         panel?.orderOut(nil)
+    }
+
+    func updateLivePreview(_ text: String) {
+        guard model.livePreview != text else { return }
+        let sizeChanged = model.livePreview.isEmpty != text.isEmpty
+        model.livePreview = text
+        if sizeChanged {
+            DispatchQueue.main.async { [weak self] in
+                self?.hostingView?.refreshTrackingArea()
+            }
+        }
     }
 
     func show(_ phase: IslandPhase, controller: AppController, screen: NSScreen?) {
@@ -418,6 +437,7 @@ final class FloatingPillController: NSObject {
     }
 
     func returnToRest() {
+        model.livePreview = ""
         model.phase = .hidden
         DispatchQueue.main.async { [weak self] in
             self?.hostingView?.refreshTrackingArea()
@@ -919,6 +939,7 @@ struct FloatingPillView: View {
         .padding(.vertical, FloaterModel.padY)
         .frame(width: FloaterModel.panelSize.width, height: FloaterModel.panelSize.height, alignment: pillAlignment)
         .animation(animation, value: model.phase)
+        .animation(animation, value: model.hasLivePreview)
         .animation(animation, value: model.isExpandedIdle)
         .animation(animation, value: model.isHovered)
         .animation(animation, value: model.isDragging)
@@ -1040,42 +1061,51 @@ struct FloatingPillView: View {
     }
 
     private var listeningContent: some View {
-        HStack(spacing: 8) {
-            FloaterCircleButton(
-                symbol: "xmark",
-                symbolSize: 10,
-                diameter: 26,
-                foreground: .white.opacity(0.88),
-                background: .white.opacity(0.12),
-                hoverBackground: .white.opacity(0.22),
-                help: String(localized: "Cancel dictation (Esc)", comment: "Tooltip on the cancel button while the floating pill is listening."),
-                accessibilityLabel: String(localized: "Cancel Dictation", comment: "Accessibility label for discarding a recording from the floating pill.")
-            ) {
-                guard !model.suppressNextClick else { return }
-                controller.cancelDictationFromOverlay()
+        VStack(spacing: model.hasLivePreview ? 2 : 0) {
+            HStack(spacing: 8) {
+                FloaterCircleButton(
+                    symbol: "xmark",
+                    symbolSize: 10,
+                    diameter: 26,
+                    foreground: .white.opacity(0.88),
+                    background: .white.opacity(0.12),
+                    hoverBackground: .white.opacity(0.22),
+                    help: String(localized: "Cancel dictation (Esc)", comment: "Tooltip on the cancel button while the floating pill is listening."),
+                    accessibilityLabel: String(localized: "Cancel Dictation", comment: "Accessibility label for discarding a recording from the floating pill.")
+                ) {
+                    guard !model.suppressNextClick else { return }
+                    controller.cancelDictationFromOverlay()
+                }
+
+                DitheredAudioWave(controller: controller, dotPitch: 2.0)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 28)
+
+                ListeningTimer(start: controller.listeningStartedAt, limit: controller.activeMaximumDuration)
+
+                FloaterCircleButton(
+                    symbol: "stop.fill",
+                    symbolSize: 10,
+                    diameter: 26,
+                    foreground: .white,
+                    background: islandRed,
+                    hoverBackground: islandRed.opacity(0.85),
+                    help: String(localized: "Stop and paste dictation", comment: "Tooltip on the stop button while the floating pill is listening."),
+                    accessibilityLabel: String(localized: "Stop and Paste", comment: "Accessibility label for stopping dictation from the floating pill.")
+                ) {
+                    guard !model.suppressNextClick else { return }
+                    controller.toggleDictationFromOverlay()
+                }
             }
+            .padding(.horizontal, 8)
+            .frame(height: 40)
 
-            DitheredAudioWave(controller: controller, dotPitch: 2.0)
-                .frame(maxWidth: .infinity)
-                .frame(height: 28)
-
-            ListeningTimer(start: controller.listeningStartedAt)
-
-            FloaterCircleButton(
-                symbol: "stop.fill",
-                symbolSize: 10,
-                diameter: 26,
-                foreground: .white,
-                background: islandRed,
-                hoverBackground: islandRed.opacity(0.85),
-                help: String(localized: "Stop and paste dictation", comment: "Tooltip on the stop button while the floating pill is listening."),
-                accessibilityLabel: String(localized: "Stop and Paste", comment: "Accessibility label for stopping dictation from the floating pill.")
-            ) {
-                guard !model.suppressNextClick else { return }
-                controller.toggleDictationFromOverlay()
+            if model.hasLivePreview {
+                LivePreviewLine(text: model.livePreview, fontSize: 11.5)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 4)
             }
         }
-        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
