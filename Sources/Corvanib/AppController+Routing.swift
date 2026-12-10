@@ -61,15 +61,22 @@ extension AppController {
 
     /// Pastes or copies the raw transcript of the last dictation (and updates the newest history entry to raw).
     func useRawLastDictation(fromMenu: Bool = false) {
-        guard let raw = lastDictationRaw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !isRecleaning, !isDictating,
+              let raw = lastDictationRaw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if let latest = lastHistoryEntry {
             history.revertToRaw(id: latest.id)
         }
+        lastInserted = raw
         lastResult = DictationResult(raw: raw, final: raw)
         cleanupDuration = nil
         cleanupNotice = nil
         languageRoutingNotice = nil
-        if fromMenu { pasteFromMenu(raw) } else { deliver(raw, seconds: nil) }
+        if fromMenu && outputMode == .paste {
+            pasteFromMenu(raw)
+        } else {
+            if fromMenu { closeMenuBarWindowIfOpen() }
+            deliver(raw, seconds: nil)
+        }
     }
 
     /// Triggered by the optional "Paste raw last dictation" global shortcut.
@@ -79,6 +86,7 @@ extension AppController {
 
     /// Reverts a history entry to its raw transcript and copies or pastes it.
     func useRaw(_ entry: DictationHistoryEntry, paste: Bool = false) {
+        guard !isRecleaning, !isDictating else { return }
         let raw = entry.rawTranscript
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         history.revertToRaw(id: entry.id)
@@ -105,8 +113,13 @@ extension AppController {
                 let result = try await pipeline.reclean(rawText: raw, using: model)
                 errorMessage = nil
                 cleanupNotice = result.cleanupFailure
+                if result.cleanupFailure != nil {
+                    // Never clobber an existing cleaned dictation when an optional re-clean fails.
+                    return
+                }
                 languageRoutingNotice = nil
                 cleanupDuration = result.cleanupDuration
+                lastInserted = result.final
                 lastResult = result
                 if let targetEntryID {
                     history.update(
@@ -116,7 +129,7 @@ extension AppController {
                         isRaw: result.cleanupModelUsed == nil
                     )
                 }
-                if fromMenu {
+                if fromMenu && outputMode == .paste {
                     pasteFromMenu(result.final, seconds: result.cleanupDuration)
                 } else {
                     deliver(result.final, seconds: result.cleanupDuration)
@@ -141,6 +154,10 @@ extension AppController {
             let result = try await pipeline.reclean(rawText: entry.rawTranscript, using: model)
             errorMessage = nil
             cleanupNotice = result.cleanupFailure
+            if result.cleanupFailure != nil {
+                // Keep the existing history entry and clipboard intact if optional re-clean failed.
+                return false
+            }
             let updated = history.update(
                 id: entry.id,
                 text: result.final,
@@ -158,7 +175,7 @@ extension AppController {
             } else {
                 TextInserter.copyOnly(result.final)
             }
-            return updated != nil && result.cleanupFailure == nil
+            return updated != nil
         } catch is CancellationError {
             return false
         } catch {

@@ -290,8 +290,8 @@ public enum LanguageRouter {
                     else if (0x0400...0x04FF).contains(v) { cyrillic += 1 }
                     else if (0x0370...0x03FF).contains(v) { greek += 1 }
                 }
-            } else if scalar == "'" || scalar == "\u{2019}" || scalar == "-" {
-                // Keep contractions and hyphenated words counted as one word.
+            } else if scalar == "'" || scalar == "\u{2019}" || scalar == "-" || scalar.properties.generalCategory == .nonspacingMark {
+                // Keep contractions, hyphenated words and NFD combining marks (e.g. e + U+0301) inside one word.
             } else {
                 inWord = false
             }

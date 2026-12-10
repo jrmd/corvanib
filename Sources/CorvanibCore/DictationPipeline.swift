@@ -431,7 +431,9 @@ public actor DictationPipeline {
     public func setCleanupEnabled(_ enabled: Bool) async {
         guard enabled != cleanupEnabled else { return }
         cleanupEnabled = enabled
-        if !enabled {
+        if enabled {
+            await unloadAuxiliaryCleanup(cleanupModel)
+        } else {
             tidierPrepared = false
             await tidier.unload()
             await unloadAuxiliaryCleanup()

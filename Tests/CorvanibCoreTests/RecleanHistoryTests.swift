@@ -326,4 +326,28 @@ final class RecleanHistoryTests: XCTestCase {
         let llmUnloads = await llm.unloadCount
         XCTAssertEqual(llmUnloads, 1)
     }
+
+    func testReenablingCleanupUnloadsDuplicateAuxiliaryCopyOfPrimaryModel() async throws {
+        // Use a swappable-like setup via auxiliary cache when cleanupEnabled is false:
+        // reclean with a model that becomes the active primary, then re-enable cleanup.
+        let primary = RecleanSpyTidier(label: "PRIMARY")
+        let aux = RecleanSpyTidier(label: "AUX")
+        let pipeline = DictationPipeline(
+            routingTidier: primary,
+            cleanupModel: .corvanibTagger68M,
+            cleanupEnabled: false,
+            tidierFactory: { _ in aux }
+        )
+
+        // With cleanupEnabled == false, recleaning with an auxiliary model caches it.
+        _ = try await pipeline.reclean(rawText: "hello", using: .corvanibClean1_7B)
+        // Simulate caching cleanupModel in auxiliaryTidier directly via tidyWithAuxiliary,
+        // as happens in production (swappableTidier == true) when recleaning with cleanupModel while cleanupEnabled == false.
+        _ = try await pipeline.tidyWithAuxiliary("hello", using: .corvanibTagger68M, dictionary: [], level: .balanced)
+        let unloadsBefore = await aux.unloadCount
+
+        await pipeline.setCleanupEnabled(true)
+        let unloadsAfter = await aux.unloadCount
+        XCTAssertEqual(unloadsAfter, unloadsBefore + 1, "re-enabling cleanup must unload any auxiliary copy of cleanupModel to avoid duplicate residency")
+    }
 }

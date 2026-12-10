@@ -346,6 +346,18 @@ final class LanguageRouterTests: XCTestCase {
         )
     }
 
+    func testNFDCombiningMarksDoNotInflateWordCount() {
+        // Two long NFD words (20+ letters total, 2 words) must stay below minimumLatinWords (3)
+        // instead of splitting at each combining acute accent into 4+ bogus words.
+        let twoNFDWords = "re\u{0301}sume\u{0301}pre\u{0301}sentation cafe\u{0301}cre\u{0300}me"
+        let outcome = LanguageRouter.route(
+            text: twoNFDWords,
+            activeModel: .corvanibTagger68M,
+            detect: { _ in [("fr", 0.99)] }
+        )
+        XCTAssertEqual(outcome, .usePrimary(.corvanibTagger68M), "NFD combining marks must not split a word into multiple words")
+    }
+
     // MARK: - Pipeline Integration
 
     func testPipelineSkipsEnglishOnlyTidierForNonEnglishWhilePreservingDictionary() async throws {

@@ -350,6 +350,7 @@ struct FloatingPillPastedActions: View {
                         guard !suppressClick() else { return }
                         controller.useRawLastDictation(fromMenu: false)
                     }
+                    .disabled(controller.isRecleaning || controller.isDictating)
                 }
                 if let model = primaryRecleanModel {
                     PillQuickIconButton(
