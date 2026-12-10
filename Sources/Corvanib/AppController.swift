@@ -212,6 +212,7 @@ final class AppController: ObservableObject {
     }
 
     let dictionary: DictionaryStore
+    let stats: DictationStatsStore
     private let pipeline: DictationPipeline
     private var appearanceObservation: NSKeyValueObservation?
     private var hotkeyMonitor: HotkeyMonitor?
@@ -359,6 +360,7 @@ final class AppController: ObservableObject {
         }
         let store = DictionaryStore()
         dictionary = store
+        stats = DictationStatsStore()
         pipeline = DictationPipeline(
             dictionary: store,
             cleanupModel: AppController.storedCleanupModel(),
@@ -408,7 +410,7 @@ final class AppController: ObservableObject {
         }
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             // An edit made in the last debounce window would otherwise be lost on quit.
-            MainActor.assumeIsolated { self?.restoreOutput(); self?.dictionary.flush(); self?.freeCleanupModelBeforeExit(); Diagnostics.end() }
+            MainActor.assumeIsolated { self?.restoreOutput(); self?.dictionary.flush(); self?.stats.flush(); self?.freeCleanupModelBeforeExit(); Diagnostics.end() }
         }
         if modelsReady { Task { await prepare() } }
         #if DEBUG
@@ -718,6 +720,7 @@ final class AppController: ObservableObject {
 
     func finishRecording() async {
         lastError = nil
+        let speakingDuration = currentSpeakingDuration()
         do {
             let result = try await pipeline.stop()
             errorMessage = nil
@@ -728,6 +731,7 @@ final class AppController: ObservableObject {
             cleanupDuration = result.cleanupDuration
             if isPracticing { isPracticing = false } else {
                 history.record(result.final, raw: result.raw)
+                recordDictationStats(text: result.final, speakingDuration: speakingDuration)
                 deliver(result.final, seconds: result.cleanupDuration)
             }
         } catch is CancellationError {
