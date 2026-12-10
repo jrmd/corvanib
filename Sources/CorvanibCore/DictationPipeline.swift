@@ -82,8 +82,12 @@ enum PipelineRules {
     static let sampleRate = 16_000
     /// FluidAudio rejects anything shorter than 0.3 s (`ASRConstants.minimumRequiredSamples`), so a stray tap is dropped instead.
     static let minimumSamples = 4_800
-    /// Five minutes of audio; anything longer is dropped rather than buffered.
+    /// Five minutes of audio; non-streaming fallback cap.
     static let maximumSamples = 5 * 60 * sampleRate
+    /// Thirty minutes of audio; safety cap when chunked streaming continuously flushes transcribed buffers.
+    static let streamingMaximumSamples = 30 * 60 * sampleRate
+    /// Active sample cap based on whether chunked streaming is enabled.
+    static func maximumSamples(streaming: Bool) -> Int { streaming ? streamingMaximumSamples : maximumSamples }
     /// Whether a start that was waiting for the microphone is still the recording the app wants.
     static func isCurrent(start: Int, current: Int) -> Bool { start == current }
     /// Whether the captured audio is long enough for the speech model.
@@ -150,16 +154,25 @@ private final class Broadcast<Value: Sendable>: @unchecked Sendable {
 }
 
 private final class Capture: @unchecked Sendable {
+    struct Output: Sendable {
+        let samples: [Float]
+        let finalChunk: AudioChunk?
+        let totalSamples: Int
+    }
     /// A new engine per start attempt: after a route change the old engine's input node keeps the previous format,
     /// and starting it against the new hardware fails with -10868 every time. Accessed only on `control`.
     private var engine: AVAudioEngine?
     private let lock = NSLock()
     private var samples = [Float]()
+    private var chunker: StreamingChunker?
+    private var normalizer: WhisperGainNormalizer?
+    private var totalSamplesCaptured = 0
     private var failure: Error?
     private var observer: NSObjectProtocol?
     private var stopped = false
     private var limitSent = false
     private var tapInstalled = false // Accessed only on control.
+    private var hardwareVoiceIsolationDisabled = false // Accessed only on control.
     private var restarts = 0
     private var loggedConversionFailure = false
     private let startedAt = Date()
@@ -170,10 +183,29 @@ private final class Capture: @unchecked Sendable {
     private static let restartDelay: TimeInterval = 0.2
     private let levels: Broadcast<Float>
     private let onLimit: @Sendable () -> Void
+    private let onChunk: (@Sendable (AudioChunk) -> Void)?
     private let preferredDeviceUID: String?
-    init(levels: Broadcast<Float>, preferredDeviceUID: String?, onLimit: @escaping @Sendable () -> Void) {
-        self.levels = levels; self.preferredDeviceUID = preferredDeviceUID; self.onLimit = onLimit
-        self.samples.reserveCapacity(PipelineRules.sampleRate * 10)
+    private let voiceIsolationEnabled: Bool
+    private let sampleCap: Int
+    init(
+        levels: Broadcast<Float>,
+        preferredDeviceUID: String?,
+        voiceIsolationEnabled: Bool = false,
+        streaming: Bool = false,
+        onChunk: (@Sendable (AudioChunk) -> Void)? = nil,
+        onLimit: @escaping @Sendable () -> Void
+    ) {
+        self.levels = levels
+        self.preferredDeviceUID = preferredDeviceUID
+        self.voiceIsolationEnabled = voiceIsolationEnabled
+        self.onChunk = onChunk
+        self.onLimit = onLimit
+        self.sampleCap = PipelineRules.maximumSamples(streaming: streaming)
+        if streaming {
+            self.chunker = StreamingChunker()
+        } else {
+            self.samples.reserveCapacity(PipelineRules.sampleRate * 10)
+        }
     }
     /// Starts the engine and keeps it running across route changes. Bluetooth headsets switch from their output
     /// profile to the hands-free one the moment the microphone opens, which changes the format and stops the engine;
@@ -213,58 +245,92 @@ private final class Capture: @unchecked Sendable {
         lock.lock(); observer = obs; lock.unlock()
         var converter: AVAudioConverter?
         var lastFormat: AVAudioFormat?
-        try MicrophoneInput.start(engine, bufferSize: 4096, preferredDeviceUID: preferredDeviceUID) { [weak self] buffer, _ in
-            guard let self else { return }
-            let source = buffer.format
-            // Route changes can briefly deliver 0-frame or 0 Hz buffers before the new format settles.
-            guard buffer.frameLength > 0, source.sampleRate > 0 else { return }
-            let inputBuffer: AVAudioPCMBuffer
-            if source.channelCount > 1 {
-                guard let mixed = AudioDownmixer.mixToMono(buffer) else { return }
-                inputBuffer = mixed
-            } else {
-                inputBuffer = buffer
-            }
-            let inputFormat = inputBuffer.format
-            if lastFormat != source {
-                lastFormat = source
-                converter = AVAudioConverter(from: inputFormat, to: target)
-                self.control.async { [rate = source.sampleRate, channels = source.channelCount] in
-                    DiagnosticLog.log(.audio, "tap format \(rate) Hz, \(channels) ch")
+        let tryVoiceIsolation = voiceIsolationEnabled && !hardwareVoiceIsolationDisabled
+        let isolationStatus: VoiceIsolationStatus
+        do {
+            isolationStatus = try MicrophoneInput.start(
+                engine,
+                bufferSize: 4096,
+                preferredDeviceUID: preferredDeviceUID,
+                voiceIsolation: tryVoiceIsolation
+            ) { [weak self] buffer, _ in
+                guard let self else { return }
+                let source = buffer.format
+                // Route changes can briefly deliver 0-frame or 0 Hz buffers before the new format settles.
+                guard buffer.frameLength > 0, source.sampleRate > 0 else { return }
+                let inputBuffer: AVAudioPCMBuffer
+                if source.channelCount > 1 {
+                    guard let mixed = AudioDownmixer.mixToMono(buffer) else { return }
+                    inputBuffer = mixed
+                } else {
+                    inputBuffer = buffer
                 }
-            }
-            guard let converter else {
-                self.lock.lock(); self.failure = DictationError(.other, "Unsupported microphone format."); self.lock.unlock()
-                return
-            }
-            let capacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * 16000 / inputFormat.sampleRate)) + 32
-            guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
-            var supplied = false, error: NSError?
-            let status = converter.convert(to: converted, error: &error) { _, inputStatus in
-                if supplied { inputStatus.pointee = .noDataNow; return nil }
-                supplied = true; inputStatus.pointee = .haveData; return inputBuffer
-            }
-            if status == .error {
-                self.lock.lock(); self.failure = DictationError(.other, error?.localizedDescription ?? "Audio conversion failed."); let first = !self.loggedConversionFailure; self.loggedConversionFailure = true; self.lock.unlock()
-                if first {
-                    self.control.async { [error] in
-                        DiagnosticLog.log(.audio, "audio conversion failed: \(error?.localizedDescription ?? "unknown")")
+                let inputFormat = inputBuffer.format
+                if lastFormat != source {
+                    lastFormat = source
+                    converter = AVAudioConverter(from: inputFormat, to: target)
+                    self.control.async { [rate = source.sampleRate, channels = source.channelCount] in
+                        DiagnosticLog.log(.audio, "tap format \(rate) Hz, \(channels) ch")
                     }
                 }
-                return
+                guard let converter else {
+                    self.lock.lock(); self.failure = DictationError(.other, "Unsupported microphone format."); self.lock.unlock()
+                    return
+                }
+                let capacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * 16000 / inputFormat.sampleRate)) + 32
+                guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
+                var supplied = false, error: NSError?
+                let status = converter.convert(to: converted, error: &error) { _, inputStatus in
+                    if supplied { inputStatus.pointee = .noDataNow; return nil }
+                    supplied = true; inputStatus.pointee = .haveData; return inputBuffer
+                }
+                if status == .error {
+                    self.lock.lock(); self.failure = DictationError(.other, error?.localizedDescription ?? "Audio conversion failed."); let first = !self.loggedConversionFailure; self.loggedConversionFailure = true; self.lock.unlock()
+                    if first {
+                        self.control.async { [error] in
+                            DiagnosticLog.log(.audio, "audio conversion failed: \(error?.localizedDescription ?? "unknown")")
+                        }
+                    }
+                    return
+                }
+                guard let channel = converted.floatChannelData?[0] else { return }
+                var data = Array(UnsafeBufferPointer(start: channel, count: Int(converted.frameLength)))
+                var emittedChunks: [AudioChunk] = []
+                self.lock.lock()
+                if self.normalizer != nil {
+                    self.normalizer?.process(&data)
+                }
+                let room = self.sampleCap - self.totalSamplesCaptured
+                if room > 0 {
+                    let accepted = data.count <= room ? data : Array(data.prefix(room))
+                    self.totalSamplesCaptured += accepted.count
+                    if self.chunker != nil {
+                        emittedChunks = self.chunker!.append(accepted)
+                    } else {
+                        self.samples.append(contentsOf: accepted)
+                    }
+                }
+                let reachedLimit = self.totalSamplesCaptured >= self.sampleCap && !self.limitSent
+                if reachedLimit { self.limitSent = true }
+                self.lock.unlock()
+                let rms = WhisperGainNormalizer.rms(of: data)
+                for chunk in emittedChunks { self.onChunk?(chunk) }
+                if reachedLimit { self.onLimit() }
+                self.levels.send(min(1, rms * 5))
             }
-            guard let channel = converted.floatChannelData?[0] else { return }
-            let data = Array(UnsafeBufferPointer(start: channel, count: Int(converted.frameLength)))
-            let rms = data.isEmpty ? 0 : sqrt(data.reduce(Float(0)) { $0 + $1 * $1 } / Float(data.count))
-            self.lock.lock()
-            let room = PipelineRules.maximumSamples - self.samples.count
-            if room > 0 { self.samples.append(contentsOf: data.prefix(room)) }
-            let reachedLimit = self.samples.count >= PipelineRules.maximumSamples && !self.limitSent
-            if reachedLimit { self.limitSent = true }
-            self.lock.unlock()
-            if reachedLimit { self.onLimit() }
-            self.levels.send(min(1, rms * 5))
+        } catch where tryVoiceIsolation && MicrophoneInput.isVoiceProcessingStartFailure(error) {
+            DiagnosticLog.log(.audio, "voice processing start failed; retrying cleanly with soft gain fallback")
+            hardwareVoiceIsolationDisabled = true
+            tearDownEngine()
+            try installTapAndStart()
+            return
         }
+        lock.lock()
+        if voiceIsolationEnabled, normalizer == nil {
+            let config: WhisperGainNormalizer.Config = isolationStatus.isHardwareActive ? .withHardwareAGC : .standard
+            normalizer = WhisperGainNormalizer(config: config)
+        }
+        lock.unlock()
         tapInstalled = true
         DiagnosticLog.log(.audio, "engine running")
     }
@@ -313,7 +379,7 @@ private final class Capture: @unchecked Sendable {
     private func fail() {
         lock.lock(); if failure == nil { failure = DictationError(.microphoneChanged, "The microphone changed during recording.") }; lock.unlock()
     }
-    func stop() async throws -> [Float] {
+    func stop() async throws -> Output {
         let alreadyStopped = lock.withLock { let was = stopped; stopped = true; return was }
         removeObserver()
         if !alreadyStopped {
@@ -326,9 +392,11 @@ private final class Capture: @unchecked Sendable {
             levels.send(0)
         }
         return try lock.withLock {
-            DiagnosticLog.log(.audio, "capture stopped · \(samples.count) samples (\(String(format: "%.1f", Double(samples.count) / Double(PipelineRules.sampleRate))) s of audio) over \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s · route changes: \(restarts) · failed: \(failure != nil)")
+            let finalChunk = chunker?.finish()
+            let total = totalSamplesCaptured
+            DiagnosticLog.log(.audio, "capture stopped · \(total) samples (\(String(format: "%.1f", Double(total) / Double(PipelineRules.sampleRate))) s of audio) over \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s · route changes: \(restarts) · failed: \(failure != nil)")
             if let failure { throw failure }
-            return samples
+            return Output(samples: samples, finalChunk: finalChunk, totalSamples: total)
         }
     }
     private func removeObserver() {
@@ -338,14 +406,17 @@ private final class Capture: @unchecked Sendable {
 }
 
 public actor DictationPipeline {
-    /// The longest recording in seconds, so the UI and the capture limit cannot disagree.
+    /// The longest non-streaming recording in seconds, so the UI and the capture limit cannot disagree.
     public static let maximumDuration = TimeInterval(PipelineRules.maximumSamples / PipelineRules.sampleRate)
+    /// The longest streaming recording in seconds, when audio chunks are flushed as they finish transcribing.
+    public static let streamingMaximumDuration = TimeInterval(PipelineRules.streamingMaximumSamples / PipelineRules.sampleRate)
     private let progressEvents = Broadcast<PrepareProgress>()
     private let levelEvents = Broadcast<Float>(0)
     private let stateEvents = Broadcast<DictationState>(.idle)
     private let pipelineEvents = Broadcast<PipelineEvent>()
+    private let partialTranscriptEvents = Broadcast<String>("")
     private var currentState: DictationState = .idle
-    private enum SpeechEngine {
+    private enum SpeechEngine: Sendable {
         case parakeet(AsrManager)
         case cohere(CoherePipeline, CoherePipeline.LoadedModels)
     }
@@ -354,6 +425,7 @@ public actor DictationPipeline {
     private var tidierPrepared = false
     private var capture: Capture?
     private var pendingCapture: Capture?
+    private var streamingSession: StreamingTranscriptionSession?
     private var tidier: any TextTidying
     /// False when a tidier was injected (tests), in which case `setCleanupModel` leaves it alone.
     private let swappableTidier: Bool
@@ -364,6 +436,8 @@ public actor DictationPipeline {
     private var cleanupEnabled = true
     private var cleanupLevel = CleanupLevel.balanced
     private var preferredInputDeviceUID: String?
+    private var voiceIsolationEnabled = false
+    private var streamingEnabled = true
     private var speechModel = SpeechModel.parakeetV3
     private var transcriptMode = SpeechTranscriptMode.verbatim
     private var speechLanguage = SpeechLanguage.auto
@@ -372,24 +446,24 @@ public actor DictationPipeline {
     /// Bumped by every start(), stop() and cancel(), so a start() still waiting for the microphone can tell it was overtaken.
     private var startToken = 0
     private static let emptyResult = DictationResult(raw: "", final: "")
-    public init(cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
-        self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
+    public init(cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true) {
+        self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         tidier = cleanupModel.makeTidier(); swappableTidier = true; dictionary = nil; loadSpeechOverride = nil
     }
-    public init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
-        self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
+    public init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true) {
+        self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         swappableTidier = false; dictionary = nil; loadSpeechOverride = nil
     }
-    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
-        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
+    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true) {
+        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         tidier = cleanupModel.makeTidier(); swappableTidier = true; loadSpeechOverride = nil
     }
-    public init(dictionary: DictionaryStore, tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
-        self.dictionary = dictionary; self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
+    public init(dictionary: DictionaryStore, tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true) {
+        self.dictionary = dictionary; self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         swappableTidier = false; loadSpeechOverride = nil
     }
-    init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, loadSpeech: @escaping @Sendable (SpeechModel) async throws -> Void) {
-        self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
+    init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, loadSpeech: @escaping @Sendable (SpeechModel) async throws -> Void) {
+        self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         swappableTidier = false; dictionary = nil; loadSpeechOverride = loadSpeech
     }
     public var isSpeechLoaded: Bool { speechReady }
@@ -409,6 +483,12 @@ public actor DictationPipeline {
     public func setSpeechLanguage(_ language: SpeechLanguage) { speechLanguage = language }
     /// The microphone to pin, or nil for the system default. Takes effect from the next recording.
     public func setInputDeviceUID(_ uid: String?) { preferredInputDeviceUID = uid }
+    /// Enables Voice Isolation / Whisper mode (hardware VPIO + AGC when supported, plus soft gain normalization). Takes effect from the next recording.
+    public func setVoiceIsolationEnabled(_ enabled: Bool) { voiceIsolationEnabled = enabled }
+    /// Enables or disables VAD-chunked background streaming transcription. Takes effect from the next recording.
+    public func setStreamingEnabled(_ enabled: Bool) { streamingEnabled = enabled }
+    /// Current recording duration ceiling based on whether streaming chunking is active.
+    public var activeMaximumDuration: TimeInterval { streamingEnabled ? Self.streamingMaximumDuration : Self.maximumDuration }
     /// Choosing a different speech model unloads the current one; call `prepare()` to load it.
     public func setSpeechModel(_ model: SpeechModel) { if model != speechModel { speechModel = model; speechEngine = nil; speechReady = false; modelGeneration &+= 1 } }
     /// Choosing a different clean-up model unloads the current one; call `prepare()` to download and load the new one.
@@ -444,6 +524,8 @@ public actor DictationPipeline {
     public var state: AsyncStream<DictationState> { stateEvents.stream() }
     /// Recording events the app has to act on, such as the recording hitting its maximum length.
     public var events: AsyncStream<PipelineEvent> { pipelineEvents.stream() }
+    /// Live stitched partial transcript emitted as VAD chunks finish transcribing during recording.
+    public var partialTranscriptStream: AsyncStream<String> { partialTranscriptEvents.stream() }
     func setState(_ value: DictationState) {
         currentState = value; stateEvents.send(value)
         if case .error(let error) = value { DiagnosticLog.log(.pipeline, "state error · \(error.kind): \(error.message)") }
@@ -579,22 +661,55 @@ public actor DictationPipeline {
             // stop() or cancel() may have run while the permission prompt was up; then this recording is already over.
             guard PipelineRules.isCurrent(start: token, current: startToken) else { DiagnosticLog.log(.pipeline, "start overtaken by a stop or cancel"); return }
             guard granted else { throw DictationError(.microphoneDenied, "Microphone access was denied.") }
+            guard let activeEngine = speechEngine else { throw DictationError(.modelsNotReady, "The speech model was unloaded before recording started.") }
+            partialTranscriptEvents.send("")
             let events = pipelineEvents
-            let capture = Capture(levels: levelEvents, preferredDeviceUID: preferredInputDeviceUID, onLimit: { events.send(.maxDurationReached) })
+            let partials = partialTranscriptEvents
+            let session: StreamingTranscriptionSession?
+            if streamingEnabled {
+                let model = speechModel
+                let mode = transcriptMode
+                let language = speechLanguage
+                session = StreamingTranscriptionSession(
+                    minimumSamples: PipelineRules.minimumSamples,
+                    transcribe: { chunkSamples in
+                        try await Self.transcribeSamples(chunkSamples, using: activeEngine, model: model, mode: mode, language: language)
+                    },
+                    onPartialTranscript: { text in
+                        partials.send(text)
+                    }
+                )
+            } else {
+                session = nil
+            }
+            let onChunk: (@Sendable (AudioChunk) -> Void)? = session.map { activeSession in
+                { @Sendable chunk in activeSession.enqueue(chunk) }
+            }
+            let capture = Capture(
+                levels: levelEvents,
+                preferredDeviceUID: preferredInputDeviceUID,
+                voiceIsolationEnabled: voiceIsolationEnabled,
+                streaming: streamingEnabled,
+                onChunk: onChunk,
+                onLimit: { events.send(.maxDurationReached) }
+            )
             pendingCapture = capture
             do {
                 try await capture.start()
             } catch {
                 if pendingCapture === capture { pendingCapture = nil }
+                session?.cancel()
                 throw error
             }
             if pendingCapture === capture { pendingCapture = nil }
             // stop() or cancel() may have run while the microphone was opening; drop this capture cleanly.
             guard PipelineRules.isCurrent(start: token, current: startToken) else {
                 DiagnosticLog.log(.pipeline, "start overtaken while microphone was opening")
+                session?.cancel()
                 _ = try? await capture.stop()
                 return
             }
+            self.streamingSession = session
             self.capture = capture
         } catch let error as CancellationError {
             if PipelineRules.isCurrent(start: token, current: startToken) { setState(.idle) }
@@ -617,36 +732,46 @@ public actor DictationPipeline {
             return Self.emptyResult
         }
         setState(.transcribing); self.capture = nil
+        let session = self.streamingSession
+        self.streamingSession = nil
+        defer {
+            session?.cancel()
+            partialTranscriptEvents.send("")
+        }
         do {
-            let samples = try await capture.stop()
+            let captured = try await capture.stop()
             try Task.checkCancellation()
             // An accidental tap of the hotkey is not an error, it is just nothing to transcribe.
-            guard PipelineRules.isTranscribable(samples.count) else { DiagnosticLog.log(.pipeline, "recording too short to transcribe (\(samples.count) samples)"); setState(.idle); return Self.emptyResult }
-            guard let speechEngine else { throw DictationError(.modelsNotReady, "The speech model was unloaded during recording.") }
+            guard PipelineRules.isTranscribable(captured.totalSamples) else {
+                session?.cancel()
+                DiagnosticLog.log(.pipeline, "recording too short to transcribe (\(captured.totalSamples) samples)")
+                setState(.idle)
+                return Self.emptyResult
+            }
             let transcribeStart = Date()
-            DiagnosticLog.log(.pipeline, "transcribing \(samples.count) samples · \(DiagnosticLog.memory())")
             let raw: String
-            switch speechEngine {
-            case .parakeet(let manager):
-                var decoderState = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
-                raw = try await manager.transcribe(samples, decoderState: &decoderState).text
-            case .cohere(let coherePipeline, let models):
-                let mode = transcriptMode
-                let language = speechLanguage
-                DiagnosticLog.log(.pipeline, "cohere transcribe · model \(speechModel.shortName) · mode \(mode.rawValue) · language \(language.rawValue)")
-                let result = try await coherePipeline.transcribeLong(
-                    audio: samples,
-                    models: models,
-                    language: language.cohereLanguage,
-                    transcriptMode: mode.cohereMode
-                )
-                if result.cappedWindows > 0 {
-                    DiagnosticLog.log(.pipeline, "cohere transcribe hit decode cap on \(result.cappedWindows) window(s)")
+            if let session {
+                if let finalChunk = captured.finalChunk {
+                    session.enqueue(finalChunk)
                 }
-                raw = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                DiagnosticLog.log(.pipeline, "finishing streaming transcription · \(captured.totalSamples) total samples · tail \(captured.finalChunk?.samples.count ?? 0) samples · \(DiagnosticLog.memory())")
+                raw = try await withTaskCancellationHandler {
+                    try await session.finish()
+                } onCancel: {
+                    session.cancel()
+                }
+                DiagnosticLog.log(.pipeline, "streaming finished in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(session.chunksTranscribed) chunk(s) · \(raw.count) characters · \(DiagnosticLog.memory())")
+            } else {
+                guard let speechEngine else { throw DictationError(.modelsNotReady, "The speech model was unloaded during recording.") }
+                DiagnosticLog.log(.pipeline, "transcribing \(captured.samples.count) samples · \(DiagnosticLog.memory())")
+                raw = try await Self.transcribeSamples(captured.samples, using: speechEngine, model: speechModel, mode: transcriptMode, language: speechLanguage)
+                DiagnosticLog.log(.pipeline, "transcribed in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(raw.count) characters · \(DiagnosticLog.memory())")
             }
             try Task.checkCancellation()
-            DiagnosticLog.log(.pipeline, "transcribed in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(raw.count) characters · \(DiagnosticLog.memory())")
+            guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                setState(.idle)
+                return Self.emptyResult
+            }
             let selectedStore = dictionary
             // A dictionary file that failed to load must not cost the user their dictation: carry on with what did load.
             let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
@@ -669,6 +794,31 @@ public actor DictationPipeline {
             setState(.idle); throw error
         } catch { DiagnosticLog.log(.pipeline, "dictation failed: \(DiagnosticLog.describe(error))"); setState(.error(Self.published(error))); throw error }
     }
+    private static func transcribeSamples(
+        _ samples: [Float],
+        using speechEngine: SpeechEngine,
+        model: SpeechModel,
+        mode: SpeechTranscriptMode,
+        language: SpeechLanguage
+    ) async throws -> String {
+        switch speechEngine {
+        case .parakeet(let manager):
+            var decoderState = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
+            return try await manager.transcribe(samples, decoderState: &decoderState).text.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .cohere(let coherePipeline, let models):
+            DiagnosticLog.log(.pipeline, "cohere transcribe · model \(model.shortName) · mode \(mode.rawValue) · language \(language.rawValue)")
+            let result = try await coherePipeline.transcribeLong(
+                audio: samples,
+                models: models,
+                language: language.cohereLanguage,
+                transcriptMode: mode.cohereMode
+            )
+            if result.cappedWindows > 0 {
+                DiagnosticLog.log(.pipeline, "cohere transcribe hit decode cap on \(result.cappedWindows) window(s)")
+            }
+            return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
     /// Abandons the current recording without transcribing it.
     public func cancel() async {
         // Past this point the audio is already being transcribed; only a recording can be abandoned.
@@ -678,6 +828,10 @@ public actor DictationPipeline {
         let active = capture ?? pendingCapture
         capture = nil
         pendingCapture = nil
+        let session = streamingSession
+        streamingSession = nil
+        session?.cancel()
+        partialTranscriptEvents.send("")
         if let active { _ = try? await active.stop() }
         if currentState == .listening { setState(.idle) }
     }

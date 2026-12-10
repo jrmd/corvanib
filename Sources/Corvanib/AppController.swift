@@ -76,6 +76,12 @@ final class AppController: ObservableObject {
     @Published private(set) var prepareStage: PrepareProgress.Stage?
     @Published private(set) var prepareFraction: Double?
     @Published private(set) var audioLevel: Float = 0
+    @Published private(set) var liveTranscript = "" {
+        didSet {
+            guard liveTranscript != oldValue else { return }
+            OverlayPresenter.shared.updateLiveTranscript(controller: self)
+        }
+    }
     @Published private(set) var microphoneLevel: Float = 0
     @Published private(set) var inputDeviceName = String(localized: "Default microphone", comment: "Name shown for the microphone when macOS does not report a device name.")
     @Published private(set) var lastResult: DictationResult?
@@ -105,6 +111,23 @@ final class AppController: ObservableObject {
         }
     }
     @Published private(set) var inputDevices = AudioDevices.inputDevices()
+    @Published var voiceIsolationEnabled = UserDefaults.standard.bool(forKey: "voiceIsolationEnabled") {
+        didSet {
+            guard voiceIsolationEnabled != oldValue else { return }
+            UserDefaults.standard.set(voiceIsolationEnabled, forKey: "voiceIsolationEnabled")
+            DiagnosticLog.log(.settings, "voice isolation \(voiceIsolationEnabled ? "on" : "off")")
+            Task { [pipeline, voiceIsolationEnabled] in await pipeline.setVoiceIsolationEnabled(voiceIsolationEnabled) }
+        }
+    }
+    @Published var showLivePreview = UserDefaults.standard.object(forKey: "showLivePreview") as? Bool ?? true {
+        didSet {
+            guard showLivePreview != oldValue else { return }
+            UserDefaults.standard.set(showLivePreview, forKey: "showLivePreview")
+            DiagnosticLog.log(.settings, "live preview \(showLivePreview ? "on" : "off")")
+            OverlayPresenter.shared.updateLiveTranscript(controller: self)
+        }
+    }
+    var activeMaximumDuration: TimeInterval { DictationPipeline.streamingMaximumDuration }
     @Published var playSounds = UserDefaults.standard.object(forKey: "playSounds") as? Bool ?? true { didSet { UserDefaults.standard.set(playSounds, forKey: "playSounds") } }
     @Published var muteWhileListening = UserDefaults.standard.bool(forKey: "muteWhileListening") {
         didSet {
@@ -224,6 +247,7 @@ final class AppController: ObservableObject {
     private let outputMuter = OutputMuter()
     private var muteTask: Task<Void, Never>?
     private var levelTask: Task<Void, Never>?
+    private var partialTranscriptTask: Task<Void, Never>?
     private var progressTask: Task<Void, Never>?
     private var eventsTask: Task<Void, Never>?
     /// The one chain every recording step runs on, so a release can never overtake a press.
@@ -367,7 +391,8 @@ final class AppController: ObservableObject {
             cleanupLevel: AppController.storedCleanupLevel(),
             preferredInputDeviceUID: UserDefaults.standard.string(forKey: "preferredInputDeviceUID"),
             transcriptMode: AppController.storedSpeechTranscriptMode(),
-            speechLanguage: AppController.storedSpeechLanguage()
+            speechLanguage: AppController.storedSpeechLanguage(),
+            voiceIsolationEnabled: UserDefaults.standard.bool(forKey: "voiceIsolationEnabled")
         )
         deviceObserver = AudioDevices.observeChanges { [weak self] in Task { @MainActor in self?.devicesChanged() } }
         refreshPermissions()
@@ -463,7 +488,7 @@ final class AppController: ObservableObject {
     /// The choices that change which code paths dictation takes; none of them identify the user.
     private func logSettings() {
         let speechSummary = speechModel.isCohere ? "\(speechModel.shortName) (\(speechTranscriptMode.rawValue), \(speechLanguage.rawValue))" : speechModel.shortName
-        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · overlay \(overlayStyle.rawValue) · alternate shortcut \(!alternateHotkey.isEmpty) · sounds \(playSounds)")
+        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · alternate shortcut \(!alternateHotkey.isEmpty) · sounds \(playSounds)")
         DiagnosticLog.log(.settings, "models on disk: speech \(speechModel.isInstalled) · clean-up \(cleanupModel.isInstalled) · flagged ready \(modelsReady) · launch at login \(launchAtLogin)")
         DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
     }
@@ -1237,6 +1262,10 @@ final class AppController: ObservableObject {
             let stream = await pipeline.audioLevel
             for await level in stream { audioLevel = level }
         }
+        partialTranscriptTask = Task {
+            let stream = await pipeline.partialTranscriptStream
+            for await partial in stream { liveTranscript = partial }
+        }
         progressTask = Task {
             let stream = await pipeline.progress
             for await progress in stream {
@@ -1253,7 +1282,8 @@ final class AppController: ObservableObject {
                 case .maxDurationReached:
                     DiagnosticLog.log(.app, "maximum recording length reached; finishing")
                     // The recording hit its length limit: finish it rather than lose what was said.
-                    let limit = String(localized: "Reached the 5-minute limit", comment: "Notice shown when a recording hit Corvanib's maximum length and was stopped automatically.")
+                    let minutes = max(1, Int(activeMaximumDuration / 60))
+                    let limit = String(localized: "Reached the \(minutes)-minute limit", comment: "Notice shown when a recording hit Corvanib's maximum length and was stopped automatically.")
                     notice = limit
                     OverlayPresenter.shared.announce(limit)
                     enqueueFlow { await self.finishRecording() }

@@ -8,5 +8,14 @@ NS_ASSUME_NONNULL_BEGIN
            deviceID:(AudioDeviceID)deviceID
                 tap:(AVAudioNodeTapBlock)tap
               error:(NSError **)error NS_SWIFT_NAME(start(_:bufferSize:deviceID:tap:));
+
++ (BOOL)startEngine:(AVAudioEngine *)engine
+         bufferSize:(AVAudioFrameCount)size
+           deviceID:(AudioDeviceID)deviceID
+    voiceProcessing:(BOOL)voiceProcessing
+maxVoiceProcessingChannels:(AVAudioChannelCount)maxVPChannels
+voiceProcessingActive:(nullable BOOL *)voiceProcessingActive
+                tap:(AVAudioNodeTapBlock)tap
+              error:(NSError **)error NS_SWIFT_NAME(start(_:bufferSize:deviceID:voiceProcessing:maxVoiceProcessingChannels:voiceProcessingActive:tap:));
 @end
 NS_ASSUME_NONNULL_END
