@@ -119,8 +119,9 @@ public struct WhisperGainNormalizer: Sendable {
     public let config: Config
     public private(set) var currentGain: Float = 1.0
 
-    public init(config: Config = .standard) {
+    public init(config: Config = .standard, initialGain: Float = 1.0) {
         self.config = config
+        self.currentGain = min(config.maxGain, max(1.0, initialGain))
     }
 
     public mutating func reset() {

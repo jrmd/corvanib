@@ -105,6 +105,48 @@ final class StreamingChunkerTests: XCTestCase {
         let splitSeconds = Double(emitted[0].samples.count) / Double(sampleRate)
         XCTAssertGreaterThanOrEqual(splitSeconds, 23.0)
         XCTAssertLessThanOrEqual(splitSeconds, 24.1)
+        XCTAssertTrue(chunker.hasAlignedFrameEnergies)
+    }
+
+    func testFrameEnergiesStayAlignedAcrossMixedPauseSoftAndForcedSplits() {
+        var chunker = StreamingChunker()
+        let tapBlockSize = 1365
+
+        func feed(_ signal: [Float]) -> [AudioChunk] {
+            var out: [AudioChunk] = []
+            var offset = 0
+            while offset < signal.count {
+                let end = min(signal.count, offset + tapBlockSize)
+                out.append(contentsOf: chunker.append(Array(signal[offset..<end])))
+                XCTAssertTrue(chunker.hasAlignedFrameEnergies, "frameEnergies drifted from analyzedUpTo")
+                offset = end
+            }
+            return out
+        }
+
+        // 1. Leading silence + natural pause split
+        let c1 = feed(silence(seconds: 2.2) + speech(seconds: 3.0) + silence(seconds: 0.9))
+        XCTAssertEqual(c1.count, 1)
+
+        // 2. Soft micro-pause split (>18s speech + 0.35s pause)
+        let c2 = feed(speech(seconds: 18.5) + silence(seconds: 0.35))
+        XCTAssertEqual(c2.count, 1)
+
+        // 3. Another natural pause split
+        let c3 = feed(speech(seconds: 2.5) + silence(seconds: 0.85))
+        XCTAssertEqual(c3.count, 1)
+
+        // 4. Forced split at 25s with a clear quiet dip at 23.5s — verifies quiet-dip indexing is still exact!
+        let c4 = feed(
+            speech(seconds: 23.5, amplitude: 0.20)
+            + speech(seconds: 0.25, amplitude: 0.025)
+            + speech(seconds: 2.0, amplitude: 0.20)
+        )
+        XCTAssertEqual(c4.count, 1)
+        let forcedSplitSeconds = Double(c4[0].samples.count) / Double(sampleRate)
+        XCTAssertGreaterThanOrEqual(forcedSplitSeconds, 23.2)
+        XCTAssertLessThanOrEqual(forcedSplitSeconds, 24.4)
+        XCTAssertTrue(chunker.hasAlignedFrameEnergies)
     }
 
     func testThirtyMinuteDictationKeepsMemoryStrictlyBounded() {

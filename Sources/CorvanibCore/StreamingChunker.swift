@@ -84,14 +84,19 @@ public struct StreamingChunker: Sendable {
 
         public static let `default` = Config()
 
-        var minChunkSamples: Int { Int(minChunkDuration * Double(sampleRate)) }
-        var pauseSamples: Int { Int(pauseDuration * Double(sampleRate)) }
-        var softSplitStartSamples: Int { Int(softSplitStartDuration * Double(sampleRate)) }
-        var softPauseSamples: Int { Int(softPauseDuration * Double(sampleRate)) }
-        var maxChunkSamples: Int { Int(maxChunkDuration * Double(sampleRate)) }
-        var preSpeechSamples: Int { Int(preSpeechPaddingDuration * Double(sampleRate)) }
-        var trailingSilenceKeepSamples: Int { Int(trailingSilenceDuration * Double(sampleRate)) }
-        var maxLeadingSilenceSamples: Int { Int(maxLeadingSilenceDuration * Double(sampleRate)) }
+        private func alignToFrame(_ samples: Int) -> Int {
+            guard samples > 0 else { return 0 }
+            return ((samples + frameSamples - 1) / frameSamples) * frameSamples
+        }
+
+        var minChunkSamples: Int { alignToFrame(Int(minChunkDuration * Double(sampleRate))) }
+        var pauseSamples: Int { alignToFrame(Int(pauseDuration * Double(sampleRate))) }
+        var softSplitStartSamples: Int { alignToFrame(Int(softSplitStartDuration * Double(sampleRate))) }
+        var softPauseSamples: Int { alignToFrame(Int(softPauseDuration * Double(sampleRate))) }
+        var maxChunkSamples: Int { alignToFrame(Int(maxChunkDuration * Double(sampleRate))) }
+        var preSpeechSamples: Int { alignToFrame(Int(preSpeechPaddingDuration * Double(sampleRate))) }
+        var trailingSilenceKeepSamples: Int { alignToFrame(Int(trailingSilenceDuration * Double(sampleRate))) }
+        var maxLeadingSilenceSamples: Int { alignToFrame(Int(maxLeadingSilenceDuration * Double(sampleRate))) }
     }
 
     public let config: Config
@@ -109,6 +114,7 @@ public struct StreamingChunker: Sendable {
     private var nextChunkIndex = 0
 
     public var bufferedSampleCount: Int { pendingSamples.count }
+    internal var hasAlignedFrameEnergies: Bool { analyzedUpTo == frameEnergies.count * config.frameSamples }
 
     public init(config: Config = .default) {
         self.config = config
@@ -275,9 +281,13 @@ public struct StreamingChunker: Sendable {
         isFinal: Bool,
         preserveSpeechState: Bool = false
     ) -> AudioChunk? {
-        let clampedEmit = min(emitEnd, pendingSamples.count)
-        let clampedDiscard = min(max(clampedEmit, discardEnd), pendingSamples.count)
-        guard clampedEmit >= config.minimumFinalSamples else { return nil }
+        let frameSize = config.frameSamples
+        let analyzedFrames = analyzedUpTo / frameSize
+        let emitFrames = min(analyzedFrames, max(0, emitEnd / frameSize))
+        let discardFrames = min(analyzedFrames, max(emitFrames, discardEnd / frameSize))
+        let clampedEmit = emitFrames * frameSize
+        let clampedDiscard = discardFrames * frameSize
+        guard clampedEmit >= config.minimumFinalSamples, clampedEmit <= pendingSamples.count else { return nil }
 
         let chunk = AudioChunk(
             index: nextChunkIndex,
@@ -289,8 +299,7 @@ public struct StreamingChunker: Sendable {
         emittedChunkCount += 1
 
         pendingSamples.removeFirst(clampedDiscard)
-        let discardedFrames = min(frameEnergies.count, clampedDiscard / config.frameSamples)
-        frameEnergies.removeFirst(discardedFrames)
+        frameEnergies.removeFirst(min(frameEnergies.count, discardFrames))
         analyzedUpTo = max(0, analyzedUpTo - clampedDiscard)
         pendingStartOffset += clampedDiscard
         trailingSilenceSamples = 0

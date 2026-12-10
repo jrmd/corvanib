@@ -295,8 +295,11 @@ private final class Capture: @unchecked Sendable {
                 }
                 guard let channel = converted.floatChannelData?[0] else { return }
                 var data = Array(UnsafeBufferPointer(start: channel, count: Int(converted.frameLength)))
-                var emittedChunks: [AudioChunk] = []
                 self.lock.lock()
+                if self.stopped {
+                    self.lock.unlock()
+                    return
+                }
                 if self.normalizer != nil {
                     self.normalizer?.process(&data)
                 }
@@ -305,7 +308,10 @@ private final class Capture: @unchecked Sendable {
                     let accepted = data.count <= room ? data : Array(data.prefix(room))
                     self.totalSamplesCaptured += accepted.count
                     if self.chunker != nil {
-                        emittedChunks = self.chunker!.append(accepted)
+                        // Enqueue while holding `lock` so no live chunk can ever race past `Capture.stop()`'s `finalChunk`.
+                        for chunk in self.chunker!.append(accepted) {
+                            self.onChunk?(chunk)
+                        }
                     } else {
                         self.samples.append(contentsOf: accepted)
                     }
@@ -314,7 +320,6 @@ private final class Capture: @unchecked Sendable {
                 if reachedLimit { self.limitSent = true }
                 self.lock.unlock()
                 let rms = WhisperGainNormalizer.rms(of: data)
-                for chunk in emittedChunks { self.onChunk?(chunk) }
                 if reachedLimit { self.onLimit() }
                 self.levels.send(min(1, rms * 5))
             }
@@ -326,9 +331,12 @@ private final class Capture: @unchecked Sendable {
             return
         }
         lock.lock()
-        if voiceIsolationEnabled, normalizer == nil {
-            let config: WhisperGainNormalizer.Config = isolationStatus.isHardwareActive ? .withHardwareAGC : .standard
-            normalizer = WhisperGainNormalizer(config: config)
+        if voiceIsolationEnabled {
+            let expectedConfig: WhisperGainNormalizer.Config = isolationStatus.isHardwareActive ? .withHardwareAGC : .standard
+            if normalizer?.config != expectedConfig {
+                let previousGain = normalizer?.currentGain ?? 1.0
+                normalizer = WhisperGainNormalizer(config: expectedConfig, initialGain: previousGain)
+            }
         }
         lock.unlock()
         tapInstalled = true

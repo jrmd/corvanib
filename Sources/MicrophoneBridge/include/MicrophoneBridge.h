@@ -15,7 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
     voiceProcessing:(BOOL)voiceProcessing
 maxVoiceProcessingChannels:(AVAudioChannelCount)maxVPChannels
 voiceProcessingActive:(nullable BOOL *)voiceProcessingActive
+voiceProcessingFallbackCode:(nullable NSInteger *)voiceProcessingFallbackCode
                 tap:(AVAudioNodeTapBlock)tap
-              error:(NSError **)error NS_SWIFT_NAME(start(_:bufferSize:deviceID:voiceProcessing:maxVoiceProcessingChannels:voiceProcessingActive:tap:));
+              error:(NSError **)error NS_SWIFT_NAME(start(_:bufferSize:deviceID:voiceProcessing:maxVoiceProcessingChannels:voiceProcessingActive:voiceProcessingFallbackCode:tap:));
 @end
 NS_ASSUME_NONNULL_END

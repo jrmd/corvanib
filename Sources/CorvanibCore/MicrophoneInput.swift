@@ -34,7 +34,9 @@ public enum MicrophoneInput {
         let allowHardwareVPIO = voiceIsolation && VoiceIsolationPolicy.supportsHardwareVoiceProcessing(transport: transport)
         let maxVPChannels = AVAudioChannelCount(VoiceIsolationPolicy.maxSupportedChannels(transport: transport))
 
+        var attemptedHardwareVPIO = allowHardwareVPIO
         var vpActive: ObjCBool = false
+        var vpFallbackCode = 0
         do {
             do {
                 try CorvanibMicrophone.start(
@@ -44,6 +46,7 @@ public enum MicrophoneInput {
                     voiceProcessing: allowHardwareVPIO,
                     maxVoiceProcessingChannels: maxVPChannels,
                     voiceProcessingActive: &vpActive,
+                    voiceProcessingFallbackCode: &vpFallbackCode,
                     tap: tap
                 )
             } catch let error as NSError where pinned != nil && error.domain == "CorvanibMicrophone" && error.code == 3 {
@@ -51,6 +54,9 @@ public enum MicrophoneInput {
                 let defaultTransport = devices.first(where: \.isDefault)?.transport ?? "unknown"
                 let defaultAllowVPIO = voiceIsolation && VoiceIsolationPolicy.supportsHardwareVoiceProcessing(transport: defaultTransport)
                 let defaultMaxCh = AVAudioChannelCount(VoiceIsolationPolicy.maxSupportedChannels(transport: defaultTransport))
+                attemptedHardwareVPIO = defaultAllowVPIO
+                vpActive = false
+                vpFallbackCode = 0
                 try CorvanibMicrophone.start(
                     engine,
                     bufferSize: bufferSize,
@@ -58,6 +64,7 @@ public enum MicrophoneInput {
                     voiceProcessing: defaultAllowVPIO,
                     maxVoiceProcessingChannels: defaultMaxCh,
                     voiceProcessingActive: &vpActive,
+                    voiceProcessingFallbackCode: &vpFallbackCode,
                     tap: tap
                 )
             }
@@ -72,9 +79,17 @@ public enum MicrophoneInput {
             DiagnosticLog.log(.audio, "voice isolation active · hardware VPIO + AGC + soft gain")
             return .hardwareAndSoftGain
         }
-        let reason: VoiceIsolationPolicy.FallbackReason = allowHardwareVPIO ? .multiChannelInput : .unsupportedTransport
+        let reason = Self.resolveFallbackReason(attemptedHardwareVPIO: attemptedHardwareVPIO, bridgeFallbackCode: vpFallbackCode)
         DiagnosticLog.log(.audio, "voice isolation fallback (\(reason.rawValue)) · using soft gain only")
         return .softGainFallback(reason)
+    }
+
+    static func resolveFallbackReason(attemptedHardwareVPIO: Bool, bridgeFallbackCode: Int) -> VoiceIsolationPolicy.FallbackReason {
+        guard attemptedHardwareVPIO else { return .unsupportedTransport }
+        switch bridgeFallbackCode {
+        case 1: return .multiChannelInput
+        default: return .engineRejected
+        }
     }
 
     static func isVoiceProcessingStartFailure(_ error: Error) -> Bool {

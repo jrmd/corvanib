@@ -12,6 +12,7 @@
              voiceProcessing:NO
   maxVoiceProcessingChannels:0
        voiceProcessingActive:NULL
+ voiceProcessingFallbackCode:NULL
                          tap:tap
                        error:error];
 }
@@ -22,9 +23,12 @@
     voiceProcessing:(BOOL)voiceProcessing
 maxVoiceProcessingChannels:(AVAudioChannelCount)maxVPChannels
 voiceProcessingActive:(nullable BOOL *)voiceProcessingActive
+voiceProcessingFallbackCode:(nullable NSInteger *)voiceProcessingFallbackCode
                 tap:(AVAudioNodeTapBlock)tap
               error:(NSError **)error {
+    // voiceProcessingFallbackCode: 0 = none, 1 = multiChannelInput, 2 = engineRejected
     if (voiceProcessingActive) *voiceProcessingActive = NO;
+    if (voiceProcessingFallbackCode) *voiceProcessingFallbackCode = 0;
     AVAudioInputNode *input = nil;
     BOOL installed = NO;
     BOOL vpEnabled = NO;
@@ -45,29 +49,41 @@ voiceProcessingActive:(nullable BOOL *)voiceProcessingActive
         }
         AVAudioFormat *hardware = [input inputFormatForBus:0];
         if (hardware.sampleRate > 0 && hardware.channelCount > 0) {
-            if (voiceProcessing && hardware.channelCount <= maxVPChannels) {
-                NSError *vpError = nil;
-                BOOL didEnable = NO;
-                @try {
-                    didEnable = [input setVoiceProcessingEnabled:YES error:&vpError];
-                } @catch (NSException *vpException) {
-                    didEnable = NO;
-                }
-                if (didEnable && input.isVoiceProcessingEnabled) {
-                    input.voiceProcessingAGCEnabled = YES;
-                    input.voiceProcessingBypassed = NO;
-                    // Re-apply pinned device if switching to VPIO swapped the underlying AudioUnit.
-                    BOOL deviceOK = YES;
-                    if (deviceID != kAudioObjectUnknown) {
-                        AudioUnit unit = input.audioUnit;
-                        OSStatus status = unit ? AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &deviceID, sizeof(deviceID)) : -1;
-                        deviceOK = (status == noErr);
+            if (voiceProcessing) {
+                if (hardware.channelCount > maxVPChannels) {
+                    if (voiceProcessingFallbackCode) *voiceProcessingFallbackCode = 1;
+                } else {
+                    NSError *vpError = nil;
+                    BOOL didEnable = NO;
+                    @try {
+                        didEnable = [input setVoiceProcessingEnabled:YES error:&vpError];
+                    } @catch (NSException *vpException) {
+                        didEnable = NO;
                     }
-                    AVAudioFormat *vpFormat = [input inputFormatForBus:0];
-                    if (deviceOK && vpFormat.sampleRate > 0 && vpFormat.channelCount > 0) {
-                        vpEnabled = YES;
+                    if (didEnable && input.isVoiceProcessingEnabled) {
+                        input.voiceProcessingAGCEnabled = YES;
+                        input.voiceProcessingBypassed = NO;
+                        // Re-apply pinned device because switching to VPIO swaps the underlying AudioUnit.
+                        BOOL deviceOK = YES;
+                        if (deviceID != kAudioObjectUnknown) {
+                            AudioUnit unit = input.audioUnit;
+                            OSStatus status = unit ? AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &deviceID, sizeof(deviceID)) : -1;
+                            deviceOK = (status == noErr);
+                        }
+                        AVAudioFormat *vpFormat = [input inputFormatForBus:0];
+                        if (deviceOK && vpFormat.sampleRate > 0 && vpFormat.channelCount > 0) {
+                            vpEnabled = YES;
+                        } else {
+                            // Fail with code 4 so the caller retries cleanly on a fresh engine with the pinned device intact.
+                            @try { [input setVoiceProcessingEnabled:NO error:nil]; } @catch (NSException *ignored) {}
+                            if (voiceProcessingFallbackCode) *voiceProcessingFallbackCode = 2;
+                            if (error) *error = [NSError errorWithDomain:@"CorvanibMicrophone" code:4 userInfo:@{
+                                NSLocalizedDescriptionKey: @"Voice processing could not preserve the selected input device."
+                            }];
+                            return NO;
+                        }
                     } else {
-                        @try { [input setVoiceProcessingEnabled:NO error:nil]; } @catch (NSException *ignored) {}
+                        if (voiceProcessingFallbackCode) *voiceProcessingFallbackCode = 2;
                     }
                 }
             }
@@ -78,6 +94,7 @@ voiceProcessingActive:(nullable BOOL *)voiceProcessingActive
             if ([engine startAndReturnError:error]) return YES;
             if (vpEnabled) {
                 // Signal Swift caller to retry cleanly on a fresh engine without voice processing.
+                if (voiceProcessingFallbackCode) *voiceProcessingFallbackCode = 2;
                 if (error) *error = [NSError errorWithDomain:@"CorvanibMicrophone" code:4 userInfo:@{
                     NSLocalizedDescriptionKey: (*error).localizedDescription ?: @"Voice processing could not start on this input."
                 }];
@@ -88,6 +105,7 @@ voiceProcessingActive:(nullable BOOL *)voiceProcessingActive
             }];
         }
     } @catch (NSException *exception) {
+        if (vpEnabled && voiceProcessingFallbackCode) *voiceProcessingFallbackCode = 2;
         if (error) *error = [NSError errorWithDomain:@"CorvanibMicrophone" code:(vpEnabled ? 4 : 2) userInfo:@{
             NSLocalizedDescriptionKey: exception.reason ?: @"The microphone could not be opened."
         }];

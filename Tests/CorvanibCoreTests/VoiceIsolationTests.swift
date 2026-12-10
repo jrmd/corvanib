@@ -64,6 +64,40 @@ final class VoiceIsolationTests: XCTestCase {
         XCTAssertFalse(fallback.isHardwareActive)
     }
 
+    func testFallbackReasonDistinguishesUnsupportedTransportMultiChannelAndEngineRejected() {
+        XCTAssertEqual(
+            MicrophoneInput.resolveFallbackReason(attemptedHardwareVPIO: false, bridgeFallbackCode: 0),
+            .unsupportedTransport
+        )
+        XCTAssertEqual(
+            MicrophoneInput.resolveFallbackReason(attemptedHardwareVPIO: true, bridgeFallbackCode: 1),
+            .multiChannelInput
+        )
+        XCTAssertEqual(
+            MicrophoneInput.resolveFallbackReason(attemptedHardwareVPIO: true, bridgeFallbackCode: 2),
+            .engineRejected
+        )
+        XCTAssertEqual(
+            MicrophoneInput.resolveFallbackReason(attemptedHardwareVPIO: true, bridgeFallbackCode: 0),
+            .engineRejected
+        )
+    }
+
+    func testNormalizerCarriesAndClampsGainAcrossRouteChangeConfigSwitch() {
+        // Switching from software fallback (gain 5.0) to hardware AGC (max 2.5) clamps smoothly to 2.5.
+        let hardware = WhisperGainNormalizer(config: .withHardwareAGC, initialGain: 5.0)
+        XCTAssertEqual(hardware.currentGain, WhisperGainNormalizer.Config.withHardwareAGC.maxGain, accuracy: 0.0001)
+
+        // Switching from hardware AGC (gain 2.2) to software fallback preserves gain and allows climbing to 6.0.
+        var software = WhisperGainNormalizer(config: .standard, initialGain: 2.2)
+        XCTAssertEqual(software.currentGain, 2.2, accuracy: 0.0001)
+        for _ in 0..<20 {
+            var whisper = sineWave(count: 1600, amplitude: 0.015)
+            software.process(&whisper)
+        }
+        XCTAssertGreaterThan(software.currentGain, 4.0)
+    }
+
     // MARK: - WhisperGainNormalizer
 
     func testNormalizerDoesNotAmplifySilenceBelowNoiseFloor() {
