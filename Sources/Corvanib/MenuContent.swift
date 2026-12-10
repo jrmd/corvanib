@@ -14,7 +14,7 @@ struct MenuContent: View {
     private var status: Status {
         switch controller.status {
         case .listening: return .listening
-        case .transcribing, .tidying: return .working
+        case .transcribing, .tidying, .rewriting: return .working
         default: return controller.permissionsReady && controller.modelsReady ? .ready : .setup
         }
     }

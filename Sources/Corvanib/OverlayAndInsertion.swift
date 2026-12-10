@@ -24,6 +24,18 @@ enum TextInserter {
         NSPasteboard.general.writeDictation(text, concealed: false)
     }
 
+    /// Flushes any pending post-paste clipboard restore immediately so a subsequent clipboard snapshot
+    /// captures the user's real clipboard rather than a transient dictation.
+    static func restorePendingNow() {
+        guard let pending = pendingRestore else { return }
+        pending.workItem.cancel()
+        pendingRestore = nil
+        let pasteboard = NSPasteboard.general
+        if pasteboard.changeCount == pending.changeCount {
+            pending.snapshot.restore(to: pasteboard)
+        }
+    }
+
     /// Pastes the text into the frontmost app. Returns false only when no route managed to post anything.
     @discardableResult
     static func insert(_ text: String) -> Bool {

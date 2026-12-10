@@ -696,7 +696,7 @@ struct OnboardingView: View {
 
     private var practiceStep: some View {
         let listening = DebugPreview.practice == "listening" || controller.status == .listening
-        let working = controller.status == .transcribing || controller.status == .tidying
+        let working = controller.status == .transcribing || controller.status == .tidying || controller.status == .rewriting
         let result: DictationResultView? = {
             if DebugPreview.practice == "result" {
                 return DictationResultView(final: "Can you pick up two oat milks and some dog food on the way home?",

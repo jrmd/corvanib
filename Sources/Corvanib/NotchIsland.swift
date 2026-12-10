@@ -6,11 +6,14 @@ import CorvanibCore
 // MARK: - Model
 
 enum IslandAction: Equatable {
-    case openMicrophoneSettings, openSetup
+    case openMicrophoneSettings, openSetup, openSettings
     var label: String {
-        self == .openSetup
-            ? String(localized: "Open Corvanib", comment: "Button in the dictation overlay that brings the app forward.")
-            : String(localized: "Open Settings", comment: "Button in the dictation overlay that opens System Settings.")
+        switch self {
+        case .openSetup:
+            String(localized: "Open Corvanib", comment: "Button in the dictation overlay that brings the app forward.")
+        case .openMicrophoneSettings, .openSettings:
+            String(localized: "Open Settings", comment: "Button in the dictation overlay that opens Settings.")
+        }
     }
 }
 
@@ -138,6 +141,7 @@ final class OverlayPresenter {
         case .listening: show(.listening)
         case .transcribing: show(.working(String(localized: "Transcribing…", comment: "Overlay label while speech is being turned into text.")))
         case .tidying: show(.working(String(localized: "Tidying…", comment: "Overlay label while the clean-up model rewrites the transcript.")))
+        case .rewriting: show(.working(String(localized: "Rewriting…", comment: "Overlay label while the local language model rewrites selected text.")))
         case .error:
             show(errorPhase(controller))
             scheduleDismiss(after: 6)
@@ -244,6 +248,7 @@ final class OverlayPresenter {
         switch name {
         case "listening", "warning": show(.listening)
         case "working": show(.working("Tidying…"))
+        case "rewriting": show(.working("Rewriting…"))
         case "transcribing": show(.working("Transcribing…"))
         case "pasted": show(.pasted(preview: "Pick up oat milk and book the van MOT for Friday.", app: "Notes", seconds: 0.4, verb: "Pasted"))
         case "error": show(.error(title: "No mic", message: "No microphone found. Pick an input.", action: .openMicrophoneSettings))
@@ -258,6 +263,8 @@ final class OverlayPresenter {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") { NSWorkspace.shared.open(url) }
         case .openSetup:
             controller?.showOnboarding = true
+        case .openSettings:
+            controller?.openSettingsWindow()
         }
         hide()
     }
@@ -283,6 +290,14 @@ final class OverlayPresenter {
                           action: .openSetup)
         case .microphoneChanged:
             return .error(title: String(localized: "Microphone changed", comment: "Title of the dictation overlay when the audio input changed mid-recording."), message: message, action: nil)
+        case .rewriteModelUnavailable:
+            return .error(title: String(localized: "No rewrite model", comment: "Title of the dictation overlay when Voice Rewrite is triggered without a local language model installed."),
+                          message: String(localized: "Download Corvanib Clean 1.7B or a custom model in Models.", comment: "Message in the dictation overlay when Voice Rewrite needs a local language model."),
+                          action: .openSettings)
+        case .noSelectedText:
+            return .error(title: String(localized: "No text selected", comment: "Title of the dictation overlay when Voice Rewrite is triggered without selected text."),
+                          message: String(localized: "Select text first, then use Voice Rewrite.", comment: "Message in the dictation overlay when Voice Rewrite is triggered with no text selected."),
+                          action: nil)
         case .busy, .modelChanged, .other:
             return .error(title: failed, message: message, action: nil)
         }

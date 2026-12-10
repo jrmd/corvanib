@@ -117,7 +117,7 @@ private func openPane(_ pane: String) {
 // MARK: - General
 
 private struct GeneralSettings: View {
-    private enum CaptureTarget { case primary, alternate, paste, pasteRaw }
+    private enum CaptureTarget { case primary, alternate, paste, pasteRaw, rewrite }
 
     @ObservedObject var controller: AppController
     @State private var capturing: CaptureTarget?
@@ -202,6 +202,24 @@ private struct GeneralSettings: View {
                 } label: {
                     SettingLabel(title: "Paste raw last dictation", subtitle: pasteRawHint ?? "Optional. Pastes the uncleaned raw transcript of your last dictation.")
                 }
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        ShortcutField(controller: controller, capturing: captureBinding(.rewrite), shortcut: $controller.rewriteHotkey)
+                        ResetShortcutButton(title: "Clear rewrite shortcut", symbol: "xmark") {
+                            if capturing == .rewrite { capturing = nil }
+                            controller.rewriteHotkey = Shortcut()
+                        }
+                        .disabled(controller.rewriteHotkey.isEmpty)
+                    }
+                } label: {
+                    SettingLabel(
+                        title: "Voice rewrite",
+                        subtitle: !controller.rewriteHotkey.isEmpty && !controller.hasRewriteModel
+                            ? "Requires Corvanib Clean 1.7B or a custom model in Models."
+                            : "Optional. Select text, then speak an instruction to rewrite it in place."
+                    )
+                }
+                ModifierSideRow(shortcut: $controller.rewriteHotkey)
             } header: { Text("Shortcut") } footer: {
                 Text("Changes save automatically. Corvanib listens for the shortcut even when it’s in the background.")
             }
@@ -269,6 +287,7 @@ private struct GeneralSettings: View {
 
             Section("Output") {
                 Toggle(isOn: $controller.cleanupEnabled) { SettingLabel(title: "Clean up dictation", subtitle: "Removes filler words and fixes punctuation, on your Mac.") }
+                Toggle(isOn: $controller.smartSpacingAndCasing) { SettingLabel(title: "Smart spacing and casing", subtitle: "Matches surrounding text when pasting mid-sentence.") }
                 LabeledContent("After dictating") {
                     Picker("After dictating", selection: $controller.outputMode) {
                         Text("Paste into the active app").tag(OutputMode.paste)

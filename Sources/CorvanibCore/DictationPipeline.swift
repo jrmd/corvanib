@@ -33,7 +33,7 @@ public struct DictationResult: Sendable {
         self.cleanupModelUsed = cleanupModelUsed
     }
 }
-public enum DictationState: Sendable, Equatable { case idle, preparing, listening, transcribing, tidying, error(DictationError) }
+public enum DictationState: Sendable, Equatable { case idle, preparing, listening, transcribing, tidying, rewriting, error(DictationError) }
 /// Something the app has to react to while a recording is running.
 public enum PipelineEvent: Sendable, Equatable { case maxDurationReached }
 public struct PrepareProgress: Sendable, Equatable, CustomStringConvertible {
@@ -122,7 +122,7 @@ enum PipelineRules {
     static func canUnload(in state: DictationState) -> Bool {
         switch state {
         case .idle, .error: true
-        case .preparing, .listening, .transcribing, .tidying: false
+        case .preparing, .listening, .transcribing, .tidying, .rewriting: false
         }
     }
     /// `kAudioUnitErr_FormatNotSupported`: the engine was started against a format the hardware no longer has,
@@ -467,6 +467,11 @@ public actor DictationPipeline {
     /// Optional override for whether the custom GGUF fallback is installed on disk (unit tests).
     let customFallbackInstalledOverride: Bool?
     let languageDetector: LanguageRouter.Detector
+    /// Fallback GGUF rewriter loaded on demand when the active clean-up model is a Core ML tagger.
+    private var fallbackRewriter: (model: CleanupModel, engine: any TextRewriting, prepared: Bool)?
+    /// Injectable model install predicate and factory so unit tests can exercise fallback resolution without GGUF files on disk.
+    private let rewriteModelInstalled: @Sendable (CleanupModel) -> Bool
+    private let makeRewriter: @Sendable (CleanupModel) -> any TextRewriting
     var cleanupModel = CleanupModel.corvanibTagger68M
     let dictionary: DictionaryStore?
     var cleanupEnabled = true
@@ -488,26 +493,43 @@ public actor DictationPipeline {
     public init(cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, autoRouteCleanupByLanguage: Bool = true, useCustomCleanupFallback: Bool = false) {
         self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled; self.autoRouteCleanupByLanguage = autoRouteCleanupByLanguage; self.useCustomCleanupFallback = useCustomCleanupFallback
         tidier = cleanupModel.makeTidier(); swappableTidier = true; dictionary = nil; loadSpeechOverride = nil; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
+        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
     }
     public init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true) {
         self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         swappableTidier = false; dictionary = nil; loadSpeechOverride = nil; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
+        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
     }
     public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, autoRouteCleanupByLanguage: Bool = true, useCustomCleanupFallback: Bool = false) {
         self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled; self.autoRouteCleanupByLanguage = autoRouteCleanupByLanguage; self.useCustomCleanupFallback = useCustomCleanupFallback
         tidier = cleanupModel.makeTidier(); swappableTidier = true; loadSpeechOverride = nil; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
+        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
     }
     public init(dictionary: DictionaryStore, tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true) {
         self.dictionary = dictionary; self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         swappableTidier = false; loadSpeechOverride = nil; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
+        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
     }
     init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, loadSpeech: @escaping @Sendable (SpeechModel) async throws -> Void) {
         self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         swappableTidier = false; dictionary = nil; loadSpeechOverride = loadSpeech; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
+        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
     }
     init(routingTidier tidier: any TextTidying, cleanupModel: CleanupModel = .corvanibTagger68M, dictionary: DictionaryStore? = nil, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, autoRouteCleanupByLanguage: Bool = true, useCustomCleanupFallback: Bool = false, customFallbackInstalled: Bool? = nil, languageDetector: @escaping LanguageRouter.Detector = LanguageRouter.defaultDetector, tidierFactory: (@Sendable (CleanupModel) -> any TextTidying)? = nil) {
         self.tidier = tidier; self.cleanupModel = cleanupModel; self.dictionary = dictionary; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled; self.autoRouteCleanupByLanguage = autoRouteCleanupByLanguage; self.useCustomCleanupFallback = useCustomCleanupFallback; self.customFallbackInstalledOverride = customFallbackInstalled; self.languageDetector = languageDetector; self.tidierFactory = tidierFactory; self.loadSpeechOverride = nil
         swappableTidier = false
+        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
+    }
+    init(
+        cleanupModel: CleanupModel,
+        tidier: any TextTidying,
+        swappableTidier: Bool = true,
+        rewriteModelInstalled: @escaping @Sendable (CleanupModel) -> Bool,
+        makeRewriter: @escaping @Sendable (CleanupModel) -> any TextRewriting
+    ) {
+        self.cleanupModel = cleanupModel; self.tidier = tidier; self.swappableTidier = swappableTidier
+        self.dictionary = nil; self.loadSpeechOverride = nil; self.tidierFactory = nil; self.customFallbackInstalledOverride = nil; self.languageDetector = LanguageRouter.defaultDetector
+        self.rewriteModelInstalled = rewriteModelInstalled; self.makeRewriter = makeRewriter
     }
     public var isSpeechLoaded: Bool { speechReady }
     /// Switch the clean-up pass on or off; turning it off unloads the clean-up model to free GPU memory.
@@ -545,10 +567,30 @@ public actor DictationPipeline {
         tidierPrepared = false
         await tidier.unload()
         await unloadAuxiliaryCleanup(model)
+        if !model.isTagger || fallbackRewriter?.model == model || reload {
+            await unloadFallbackRewriter()
+        }
         cleanupModel = model; tidier = model.makeTidier()
     }
     public func unloadSpeech() { speechEngine = nil; speechReady = false; modelGeneration &+= 1 }
-    public func unloadCleanup() async { modelGeneration &+= 1; tidierPrepared = false; await tidier.unload(); await unloadAuxiliaryCleanup() }
+    public func unloadCleanup() async {
+        modelGeneration &+= 1; tidierPrepared = false
+        await tidier.unload()
+        await unloadAuxiliaryCleanup()
+        await unloadFallbackRewriter()
+    }
+    /// Unloads the cached fallback rewrite model if it matches `model`, e.g. before removing its file from disk.
+    public func unloadFallbackRewriter(ifMatching model: CleanupModel? = nil) async {
+        guard let current = fallbackRewriter else { return }
+        if let model, current.model != model { return }
+        fallbackRewriter = nil
+        await current.engine.unload()
+    }
+    /// Whether a local language model is available for Voice Rewrite.
+    public var canRewrite: Bool {
+        if !swappableTidier, tidier is any TextRewriting { return true }
+        return VoiceRewriteModelResolver.resolve(activeModel: cleanupModel, isInstalled: rewriteModelInstalled) != nil
+    }
     /// Frees both models to give the memory back, but only while nothing is recording, transcribing or loading.
     /// The files stay on disk; `prepare()` loads them again. Returns whether anything was unloaded.
     @discardableResult
@@ -560,8 +602,11 @@ public actor DictationPipeline {
         DiagnosticLog.log(.models, "unloading (\(reason)) · \(DiagnosticLog.memory())")
         // Cleared before the first await so a start() that gets in during the unload sees no models rather than half of them.
         speechEngine = nil; speechReady = false; tidierPrepared = false; modelGeneration &+= 1
+        let fallback = fallbackRewriter
+        fallbackRewriter = nil
         await tidier.unload()
         await unloadAuxiliaryCleanup()
+        if let fallback { await fallback.engine.unload() }
         DiagnosticLog.log(.models, "unloaded · \(DiagnosticLog.memory())")
         return true
     }
@@ -770,60 +815,8 @@ public actor DictationPipeline {
         }
     }
     public func stop() async throws -> DictationResult {
-        // A stop with nothing recording at all is a no-op, not an error.
-        guard currentState == .listening else { return Self.emptyResult }
-        // A stop can also arrive while start() is still waiting for the microphone; then there is nothing to transcribe.
-        guard let capture else {
-            startToken &+= 1
-            let pending = pendingCapture
-            pendingCapture = nil
-            if let pending { _ = try? await pending.stop() }
-            setState(.idle)
-            return Self.emptyResult
-        }
-        setState(.transcribing); self.capture = nil
-        let session = self.streamingSession
-        self.streamingSession = nil
-        let effectiveCohereMode = self.activeCohereTranscriptMode ?? currentEffectiveCohereMode()
-        self.activeCohereTranscriptMode = nil
-        defer {
-            session?.cancel()
-            partialTranscriptEvents.send("")
-        }
         do {
-            let captured = try await capture.stop()
-            try Task.checkCancellation()
-            // An accidental tap of the hotkey is not an error, it is just nothing to transcribe.
-            guard PipelineRules.isTranscribable(captured.totalSamples) else {
-                session?.cancel()
-                DiagnosticLog.log(.pipeline, "recording too short to transcribe (\(captured.totalSamples) samples)")
-                setState(.idle)
-                return Self.emptyResult
-            }
-            let transcribeStart = Date()
-            let raw: String
-            if let session {
-                if let finalChunk = captured.finalChunk {
-                    session.enqueue(finalChunk)
-                }
-                DiagnosticLog.log(.pipeline, "finishing streaming transcription · \(captured.totalSamples) total samples · tail \(captured.finalChunk?.samples.count ?? 0) samples · \(DiagnosticLog.memory())")
-                raw = try await withTaskCancellationHandler {
-                    try await session.finish()
-                } onCancel: {
-                    session.cancel()
-                }
-                DiagnosticLog.log(.pipeline, "streaming finished in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(session.chunksTranscribed) chunk(s) · \(raw.count) characters · \(DiagnosticLog.memory())")
-            } else {
-                guard let speechEngine else { throw DictationError(.modelsNotReady, "The speech model was unloaded during recording.") }
-                DiagnosticLog.log(.pipeline, "transcribing \(captured.samples.count) samples · \(DiagnosticLog.memory())")
-                raw = try await Self.transcribeSamples(captured.samples, using: speechEngine, model: speechModel, mode: effectiveCohereMode, language: speechLanguage)
-                DiagnosticLog.log(.pipeline, "transcribed in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(raw.count) characters · \(DiagnosticLog.memory())")
-            }
-            try Task.checkCancellation()
-            guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                setState(.idle)
-                return Self.emptyResult
-            }
+            guard let (raw, effectiveCohereMode) = try await transcribeActiveRecording() else { return Self.emptyResult }
             let selectedStore = dictionary
             // A dictionary file that failed to load must not cost the user their dictation: carry on with what did load.
             let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
@@ -850,6 +843,116 @@ public actor DictationPipeline {
             DiagnosticLog.log(.pipeline, "dictation cancelled")
             setState(.idle); throw error
         } catch { DiagnosticLog.log(.pipeline, "dictation failed: \(DiagnosticLog.describe(error))"); setState(.error(Self.published(error))); throw error }
+    }
+    /// Stops recording, transcribes the spoken instruction, and rewrites `selectedText` on-device.
+    public func stopAndRewrite(selectedText: String) async throws -> DictationResult {
+        do {
+            guard let (rawInstruction, _) = try await transcribeActiveRecording() else { return Self.emptyResult }
+            let selectedStore = dictionary
+            let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
+            let instruction = DictionaryReplacer.apply(rawInstruction, entries: entries)
+            guard !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                DiagnosticLog.log(.pipeline, "voice rewrite skipped: empty instruction")
+                setState(.idle)
+                return Self.emptyResult
+            }
+            setState(.rewriting)
+            let (rewritten, duration) = try await performRewrite(selectedText, instruction: instruction, entries: entries)
+            DiagnosticLog.log(.pipeline, "voice rewrite finished · \(rewritten.count) characters · took \(String(format: "%.2f", duration)) s")
+            setState(.idle)
+            return DictationResult(raw: selectedText, final: rewritten, cleanupFailure: nil, cleanupDuration: duration)
+        } catch let error as CancellationError {
+            DiagnosticLog.log(.pipeline, "voice rewrite cancelled")
+            setState(.idle); throw error
+        } catch {
+            DiagnosticLog.log(.pipeline, "voice rewrite failed: \(DiagnosticLog.describe(error))")
+            setState(.error(Self.published(error))); throw error
+        }
+    }
+    /// Rewrites `selectedText` according to `instruction` using the active GGUF LLM or an installed fallback GGUF LLM.
+    public func rewrite(_ selectedText: String, instruction: String, dictionary explicitDictionary: [DictionaryEntry]? = nil) async throws -> String {
+        guard currentState == .idle || isError else { throw DictationError(.busy, "Dictation is busy.") }
+        setState(.rewriting)
+        do {
+            let entries: [DictionaryEntry]
+            if let explicitDictionary {
+                entries = explicitDictionary
+            } else {
+                let selectedStore = dictionary
+                entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
+            }
+            let (rewritten, duration) = try await performRewrite(selectedText, instruction: instruction, entries: entries)
+            DiagnosticLog.log(.pipeline, "voice rewrite finished · \(rewritten.count) characters · took \(String(format: "%.2f", duration)) s")
+            setState(.idle)
+            return rewritten
+        } catch let error as CancellationError {
+            DiagnosticLog.log(.pipeline, "voice rewrite cancelled")
+            setState(.idle); throw error
+        } catch {
+            DiagnosticLog.log(.pipeline, "voice rewrite failed: \(DiagnosticLog.describe(error))")
+            setState(.error(Self.published(error))); throw error
+        }
+    }
+    private func transcribeActiveRecording() async throws -> (raw: String, effectiveCohereMode: SpeechTranscriptMode)? {
+        // A stop with nothing recording at all is a no-op, not an error.
+        guard currentState == .listening else { return nil }
+        // A stop can also arrive while start() is still waiting for the microphone; then there is nothing to transcribe.
+        guard let capture else {
+            startToken &+= 1
+            let pending = pendingCapture
+            pendingCapture = nil
+            let pendingSession = self.streamingSession
+            self.streamingSession = nil
+            self.activeCohereTranscriptMode = nil
+            pendingSession?.cancel()
+            partialTranscriptEvents.send("")
+            if let pending { _ = try? await pending.stop() }
+            setState(.idle)
+            return nil
+        }
+        setState(.transcribing); self.capture = nil
+        let session = self.streamingSession
+        self.streamingSession = nil
+        let effectiveCohereMode = self.activeCohereTranscriptMode ?? currentEffectiveCohereMode()
+        self.activeCohereTranscriptMode = nil
+        defer {
+            session?.cancel()
+            partialTranscriptEvents.send("")
+        }
+        let captured = try await capture.stop()
+        try Task.checkCancellation()
+        // An accidental tap of the hotkey is not an error, it is just nothing to transcribe.
+        guard PipelineRules.isTranscribable(captured.totalSamples) else {
+            session?.cancel()
+            DiagnosticLog.log(.pipeline, "recording too short to transcribe (\(captured.totalSamples) samples)")
+            setState(.idle)
+            return nil
+        }
+        let transcribeStart = Date()
+        let raw: String
+        if let session {
+            if let finalChunk = captured.finalChunk {
+                session.enqueue(finalChunk)
+            }
+            DiagnosticLog.log(.pipeline, "finishing streaming transcription · \(captured.totalSamples) total samples · tail \(captured.finalChunk?.samples.count ?? 0) samples · \(DiagnosticLog.memory())")
+            raw = try await withTaskCancellationHandler {
+                try await session.finish()
+            } onCancel: {
+                session.cancel()
+            }
+            DiagnosticLog.log(.pipeline, "streaming finished in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(session.chunksTranscribed) chunk(s) · \(raw.count) characters · \(DiagnosticLog.memory())")
+        } else {
+            guard let speechEngine else { throw DictationError(.modelsNotReady, "The speech model was unloaded during recording.") }
+            DiagnosticLog.log(.pipeline, "transcribing \(captured.samples.count) samples · \(DiagnosticLog.memory())")
+            raw = try await Self.transcribeSamples(captured.samples, using: speechEngine, model: speechModel, mode: effectiveCohereMode, language: speechLanguage)
+            DiagnosticLog.log(.pipeline, "transcribed in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(raw.count) characters · \(DiagnosticLog.memory())")
+        }
+        try Task.checkCancellation()
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            setState(.idle)
+            return nil
+        }
+        return (raw, effectiveCohereMode)
     }
     private func currentEffectiveCohereMode() -> SpeechTranscriptMode {
         LanguageRouter.effectiveCohereTranscriptMode(
@@ -886,6 +989,56 @@ public actor DictationPipeline {
             }
             return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+    }
+    private func performRewrite(_ selectedText: String, instruction: String, entries: [DictionaryEntry]) async throws -> (text: String, duration: TimeInterval) {
+        guard !selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw DictationError(.noSelectedText, "Select some text before running Voice Rewrite.")
+        }
+        guard !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return (selectedText, 0)
+        }
+        let started = Date()
+        let generation = modelGeneration
+        if !swappableTidier, let rewriter = tidier as? any TextRewriting {
+            if !tidierPrepared {
+                try await rewriter.prepare(progress: { _ in })
+                if generation == modelGeneration { tidierPrepared = true }
+            }
+            let output = try await rewriter.rewrite(selectedText, instruction: instruction, dictionary: entries)
+            return (output, Date().timeIntervalSince(started))
+        }
+        guard let targetModel = VoiceRewriteModelResolver.resolve(activeModel: cleanupModel, isInstalled: rewriteModelInstalled) else {
+            throw VoiceRewriteModelResolver.unavailableError
+        }
+        if targetModel == cleanupModel, let rewriter = tidier as? any TextRewriting {
+            if !tidierPrepared {
+                try await rewriter.prepare(progress: { _ in })
+                if generation == modelGeneration { tidierPrepared = true }
+            }
+            let output = try await rewriter.rewrite(selectedText, instruction: instruction, dictionary: entries)
+            return (output, Date().timeIntervalSince(started))
+        }
+        let engine: any TextRewriting
+        var isPrepared: Bool
+        if let cached = fallbackRewriter, cached.model == targetModel {
+            engine = cached.engine
+            isPrepared = cached.prepared
+        } else {
+            await unloadFallbackRewriter()
+            let created = makeRewriter(targetModel)
+            fallbackRewriter = (model: targetModel, engine: created, prepared: false)
+            engine = created
+            isPrepared = false
+        }
+        if !isPrepared {
+            DiagnosticLog.log(.models, "loading fallback rewrite model \(targetModel.shortName) · \(DiagnosticLog.memory())")
+            try await engine.prepare(progress: { _ in })
+            if generation == modelGeneration, fallbackRewriter?.model == targetModel {
+                fallbackRewriter = (model: targetModel, engine: engine, prepared: true)
+            }
+        }
+        let output = try await engine.rewrite(selectedText, instruction: instruction, dictionary: entries)
+        return (output, Date().timeIntervalSince(started))
     }
     /// Abandons the current recording without transcribing it.
     public func cancel() async {

@@ -423,7 +423,7 @@ enum CoreError: LocalizedError {
 }
 
 /// Bridges Swift task cancellation into blocking C inference loops running on a dedicated queue.
-private final class CancelFlag: @unchecked Sendable {
+final class CancelFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
     func cancel() { lock.withLock { cancelled = true } }
@@ -433,10 +433,10 @@ private final class CancelFlag: @unchecked Sendable {
 /// Exclusive owner of llama.cpp's C handles (`model`, `context`, and `cachedPrefixTokens`).
 /// Every method runs on `LlamaTidier.worker`, so `unload()` can never free handles while `generate` is suspended on the actor.
 /// `deinit` runs only after the last `worker` closure referencing `self` exits.
-private final class LlamaRuntime: @unchecked Sendable {
-    private let cleanupModel: CleanupModel
+final class LlamaRuntime: @unchecked Sendable {
+    let cleanupModel: CleanupModel
     private let modelURL: URL
-    private var model: OpaquePointer?
+    private(set) var model: OpaquePointer?
     private var context: OpaquePointer?
     private var cachedPrefixTokens: [llama_token] = []
 
@@ -523,7 +523,7 @@ private final class LlamaRuntime: @unchecked Sendable {
         return output
     }
 
-    private func tokenize(_ segments: [TidyPrompt.Segment], vocab: OpaquePointer, isStart: Bool = true) -> [llama_token] {
+    func tokenize(_ segments: [TidyPrompt.Segment], vocab: OpaquePointer, isStart: Bool = true) -> [llama_token] {
         var tokens: [llama_token] = []
         for segment in segments where !segment.text.isEmpty {
             let addSpecial = isStart && tokens.isEmpty
@@ -558,7 +558,7 @@ private final class LlamaRuntime: @unchecked Sendable {
         if let context { llama_free(context); self.context = nil }
     }
 
-    private func generate(_ prompt: [llama_token], prefixCount: Int, model: OpaquePointer, vocab: OpaquePointer, cancelFlag: CancelFlag) throws -> String {
+    func generate(_ prompt: [llama_token], prefixCount: Int, model: OpaquePointer, vocab: OpaquePointer, cancelFlag: CancelFlag, maxOutputTokens: Int? = nil, stripThinking: Bool? = nil) throws -> String {
         let context = try ensureContext(model)
         let shortName = cleanupModel.shortName
         let mem = llama_get_memory(context)
@@ -587,7 +587,8 @@ private final class LlamaRuntime: @unchecked Sendable {
         defer { llama_sampler_free(sampler) }
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy())
         var bytes = [UInt8](), ended = false
-        for _ in 0..<TidyPrompt.Limits.outputBudget(promptTokens: prompt.count) {
+        let budget = maxOutputTokens ?? TidyPrompt.Limits.outputBudget(promptTokens: prompt.count)
+        for _ in 0..<budget {
             if cancelFlag.isCancelled { cachedPrefixTokens = []; throw CancellationError() }
             var token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { ended = true; break }
@@ -607,7 +608,7 @@ private final class LlamaRuntime: @unchecked Sendable {
             }
         }
         var output = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleanupModel == .custom { output = TidyPrompt.strippingThinking(output) }
+        if stripThinking ?? (cleanupModel == .custom) { output = TidyPrompt.strippingThinking(output) }
         if !ended {
             throw CoreError.message("\(shortName) output exceeded its token limit.")
         }
@@ -632,7 +633,7 @@ public actor LlamaTidier: TextTidying {
         self.runtime = LlamaRuntime(model: model, modelURL: resolvedURL)
     }
 
-    private func runOnWorker<T: Sendable>(_ body: @escaping @Sendable (LlamaRuntime, CancelFlag) throws -> T) async throws -> T {
+    func runOnWorker<T: Sendable>(_ body: @escaping @Sendable (LlamaRuntime, CancelFlag) throws -> T) async throws -> T {
         let runtime = self.runtime
         let flag = CancelFlag()
         if Task.isCancelled { throw CancellationError() }

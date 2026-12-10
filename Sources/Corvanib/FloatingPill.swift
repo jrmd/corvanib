@@ -722,7 +722,7 @@ final class FloatingPillController: NSObject {
                 action: #selector(menuCancelDictation)
             )
             menu.addItem(cancelItem)
-        case .transcribing, .tidying:
+        case .transcribing, .tidying, .rewriting:
             let stopItem = makeMenuItem(
                 title: String(localized: "Stop Dictation", comment: "Context menu item on the floating pill to abort an in-progress dictation."),
                 symbol: "xmark.circle",

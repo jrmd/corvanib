@@ -44,7 +44,7 @@ enum OverlayStyle: String, CaseIterable, Identifiable {
 
 /// The dictation lifecycle the UI switches on; the pipeline's own state carries the error payload.
 enum DictationStatus: Equatable {
-    case idle, preparing, listening, transcribing, tidying, error
+    case idle, preparing, listening, transcribing, tidying, rewriting, error
 }
 
 @MainActor
@@ -105,6 +105,9 @@ final class AppController: ObservableObject {
     @Published private(set) var listeningStartedAt: Date?
     @Published var outputMode = OutputMode(rawValue: UserDefaults.standard.string(forKey: "outputMode") ?? "") ?? .paste {
         didSet { UserDefaults.standard.set(outputMode.rawValue, forKey: "outputMode") }
+    }
+    @Published var smartSpacingAndCasing = UserDefaults.standard.object(forKey: "smartSpacingAndCasing") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(smartSpacingAndCasing, forKey: "smartSpacingAndCasing") }
     }
     /// The pinned microphone's UID; nil follows the system default. Keeping Bluetooth headsets out of their phone-quality mode is the usual reason to pin one.
     @Published var preferredInputDeviceUID = UserDefaults.standard.string(forKey: "preferredInputDeviceUID") {
@@ -239,7 +242,7 @@ final class AppController: ObservableObject {
     @Published private(set) var accessibilityGranted = false
     @Published private(set) var modelsReady = UserDefaults.standard.bool(forKey: "modelsReady")
     /// True once the pipeline has loaded the models in this process (modelsReady only says they are on disk).
-    private var pipelineLoaded = false
+    var pipelineLoaded = false
     /// What starts and stops a dictation: keys, modifiers and mouse buttons held together.
     @Published var hotkey = AppController.storedShortcut("dictationShortcut", legacyKeyCode: "hotkeyCode", legacyModifiers: "hotkeyModifiers", fallback: AppController.defaultHotkey) {
         didSet { hotkeyTrigger.reset(); save(hotkey, forKey: "dictationShortcut") }
@@ -259,6 +262,10 @@ final class AppController: ObservableObject {
     @Published var pasteRawLast = AppController.storedShortcut("pasteRawLastShortcut", legacyKeyCode: "", legacyModifiers: "", fallback: Shortcut()) {
         didSet { pasteRawTrigger.reset(); save(pasteRawLast, forKey: "pasteRawLastShortcut") }
     }
+    /// Optional shortcut that rewrites the currently selected text with a spoken instruction. Empty until recorded.
+    @Published var rewriteHotkey = AppController.storedShortcut("rewriteShortcut", legacyKeyCode: "", legacyModifiers: "", fallback: Shortcut()) {
+        didSet { rewriteTrigger.reset(); save(rewriteHotkey, forKey: "rewriteShortcut") }
+    }
 
     let dictionary: DictionaryStore
     let stats: DictationStatsStore
@@ -269,6 +276,9 @@ final class AppController: ObservableObject {
     private var alternateTrigger = ShortcutTrigger()
     private var pasteTrigger = ShortcutTrigger()
     private var pasteRawTrigger = ShortcutTrigger()
+    var rewriteTrigger = ShortcutTrigger()
+    /// Selected text captured when a Voice Rewrite session starts; nil during normal dictation.
+    var pendingRewriteSelection: String?
     /// True while either dictation shortcut is down.
     private var heldHotkey: Bool { hotkeyTrigger.isActive || alternateTrigger.isActive }
     private var stateTask: Task<Void, Never>?
@@ -307,7 +317,7 @@ final class AppController: ObservableObject {
 
     private func save(_ shortcut: Shortcut, forKey key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: key)
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey]
     }
 
     private static func storedHistoryLimit() -> Int {
@@ -351,7 +361,7 @@ final class AppController: ObservableObject {
     /// True while a dictation is actively recording, transcribing, or being tidied.
     var isDictating: Bool {
         switch status {
-        case .listening, .transcribing, .tidying: true
+        case .listening, .transcribing, .tidying, .rewriting: true
         case .idle, .preparing, .error: false
         }
     }
@@ -366,6 +376,7 @@ final class AppController: ObservableObject {
         case .listening: String(localized: "Listening", comment: "Dictation state: the microphone is recording.")
         case .transcribing: String(localized: "Transcribing", comment: "Dictation state: speech is being turned into text.")
         case .tidying: String(localized: "Tidying", comment: "Dictation state: the clean-up model is rewriting the transcript.")
+        case .rewriting: String(localized: "Rewriting", comment: "Dictation state: the local language model is rewriting selected text.")
         case .error: String(localized: "Error", comment: "Dictation state: the last dictation failed.")
         }
     }
@@ -387,6 +398,10 @@ final class AppController: ObservableObject {
             return String(localized: "The model changed while Corvanib was working. Try again.", comment: "Error shown when a model switch interrupted a dictation.")
         case .busy:
             return String(localized: "Corvanib is busy with another dictation. Try again in a moment.", comment: "Error shown when a dictation is started while one is already running.")
+        case .rewriteModelUnavailable:
+            return String(localized: "Voice Rewrite needs a local language model. Download Corvanib Clean 1.7B or a custom model in Settings › Models.", comment: "Error shown when Voice Rewrite is triggered without an installed local GGUF language model.")
+        case .noSelectedText:
+            return String(localized: "Select some text first, then use the Voice Rewrite shortcut.", comment: "Error shown when Voice Rewrite is triggered with no text selected.")
         case .other:
             return error.message
         }
@@ -436,7 +451,7 @@ final class AppController: ObservableObject {
             UserDefaults.standard.set(3, forKey: "onboardingStep")
         }
         hotkeyMonitor = HotkeyMonitor { [weak self] tracker in self?.handleShortcuts(tracker) }
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey]
         hotkeyMonitor?.onEscape = { [weak self] in
             Task { @MainActor in self?.cancelDictation() }
         }
@@ -519,7 +534,7 @@ final class AppController: ObservableObject {
     /// The choices that change which code paths dictation takes; none of them identify the user.
     private func logSettings() {
         let speechSummary = speechModel.isCohere ? "\(speechModel.shortName) (\(speechTranscriptMode.rawValue), \(speechLanguage.rawValue))" : speechModel.shortName
-        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · alternate shortcut \(!alternateHotkey.isEmpty) · sounds \(playSounds)")
+        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · smart context \(smartSpacingAndCasing) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · alternate shortcut \(!alternateHotkey.isEmpty) · rewrite shortcut \(!rewriteHotkey.isEmpty) · sounds \(playSounds)")
         DiagnosticLog.log(.settings, "models on disk: speech \(speechModel.isInstalled) · clean-up \(cleanupModel.isInstalled) · flagged ready \(modelsReady) · launch at login \(launchAtLogin)")
         DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
     }
@@ -697,6 +712,7 @@ final class AppController: ObservableObject {
         if !pasteRawLast.isEmpty, pasteRawTrigger.update(pasteRawLast, with: tracker) == .pressed {
             Task { @MainActor in self.pasteRawLastDictation() }
         }
+        handleRewriteShortcut(tracker)
         // Both shortcuts drive one dictation: it starts on the first press and, in hold mode, ends once both are up.
         let wasHeld = heldHotkey
         let primary = hotkeyTrigger.update(hotkey, with: tracker)
@@ -721,7 +737,7 @@ final class AppController: ObservableObject {
     }
 
     /// Runs one recording step after the previous one, so a key release can never overtake its press.
-    private func enqueueFlow(_ operation: @escaping @MainActor () async -> Void) {
+    func enqueueFlow(_ operation: @escaping @MainActor () async -> Void) {
         let previous = flowTask
         flowTask = Task { @MainActor in
             if let previous {
@@ -776,6 +792,10 @@ final class AppController: ObservableObject {
     }
 
     func finishRecording() async {
+        if pendingRewriteSelection != nil {
+            await finishRewriteRecording()
+            return
+        }
         lastError = nil
         let speakingDuration = currentSpeakingDuration()
         do {
@@ -814,9 +834,11 @@ final class AppController: ObservableObject {
         let wasListening = status == .listening
         DiagnosticLog.log(.app, "manual stop requested while \(status)")
         isPracticing = false
+        pendingRewriteSelection = nil
         hotkeyMonitor?.reset()
         hotkeyTrigger.reset()
         alternateTrigger.reset()
+        rewriteTrigger.reset()
         let activeFlow = flowTask
         activeFlow?.cancel()
         if wasListening {
@@ -896,7 +918,7 @@ final class AppController: ObservableObject {
             enqueueFlow { await self.beginRecording(interactive: true) }
         case .listening:
             enqueueFlow { await self.finishRecording() }
-        case .preparing, .transcribing, .tidying:
+        case .preparing, .transcribing, .tidying, .rewriting:
             break
         }
     }
@@ -906,7 +928,7 @@ final class AppController: ObservableObject {
         switch status {
         case .listening:
             cancelDictation()
-        case .transcribing, .tidying:
+        case .transcribing, .tidying, .rewriting:
             stopDictation()
         case .preparing where isReloadingForDictation:
             cancelPreparing()
@@ -934,6 +956,7 @@ final class AppController: ObservableObject {
     private func cancelListening() async {
         DiagnosticLog.log(.app, "Esc pressed while listening")
         isPracticing = false
+        pendingRewriteSelection = nil
         await pipeline.cancel()
         OverlayPresenter.shared.dismiss()
     }
@@ -977,7 +1000,7 @@ final class AppController: ObservableObject {
         languageRoutingNotice = nil
     }
 
-    func deliver(_ text: String, seconds: Double?) {
+    func deliver(_ text: String, seconds: Double?, adjustForContext: Bool = true, pasteVerb: String? = nil) {
         lastInserted = text
         guard outputMode == .paste else {
             TextInserter.copyOnly(text)
@@ -989,14 +1012,14 @@ final class AppController: ObservableObject {
             DiagnosticLog.log(.insert, "self was frontmost before paste; restoring target app")
             Task { @MainActor in
                 await restoreTargetApplicationIfNeeded()
-                deliverNow(text, seconds: seconds)
+                deliverNow(text, seconds: seconds, adjustForContext: adjustForContext, pasteVerb: pasteVerb)
             }
             return
         }
-        deliverNow(text, seconds: seconds)
+        deliverNow(text, seconds: seconds, adjustForContext: adjustForContext, pasteVerb: pasteVerb)
     }
 
-    private func deliverNow(_ text: String, seconds: Double?) {
+    private func deliverNow(_ text: String, seconds: Double?, adjustForContext: Bool = true, pasteVerb: String? = nil) {
         lastInserted = text
         guard outputMode == .paste else {
             TextInserter.copyOnly(text)
@@ -1007,7 +1030,13 @@ final class AppController: ObservableObject {
         let frontmost = NSWorkspace.shared.frontmostApplication
         let app = frontmost?.localizedName
         DiagnosticLog.log(.insert, "delivering · selfFrontmost \(frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier)")
-        guard TextInserter.insert(text) else {
+        let textToInsert: String
+        if adjustForContext && smartSpacingAndCasing, let context = TextContextReader.readContext() {
+            textToInsert = TextContextAdjuster.adjust(text, context: context, dictionary: dictionary.entries)
+        } else {
+            textToInsert = text
+        }
+        guard TextInserter.insert(textToInsert) else {
             DiagnosticLog.log(.insert, "no insertion route worked; text left on the clipboard")
             // Nothing could be posted: leave the text on the clipboard so the user can paste it themselves.
             TextInserter.copyOnly(text)
@@ -1018,7 +1047,29 @@ final class AppController: ObservableObject {
             return
         }
         OverlayPresenter.shared.showPasted(text: text, appName: app, seconds: seconds,
-                                          verb: String(localized: "Pasted", comment: "Overlay label after a dictation was pasted into the frontmost app."))
+                                          verb: pasteVerb ?? String(localized: "Pasted", comment: "Overlay label after a dictation was pasted into the frontmost app."))
+    }
+
+    // MARK: Voice Rewrite bridge helpers
+
+    func clearTransientMessages() { errorMessage = nil; lastError = nil; notice = nil; languageRoutingNotice = nil }
+    func clearLastError() { lastError = nil }
+    func clearErrorMessage() { errorMessage = nil }
+    func setReloadingForDictation(_ active: Bool) {
+        isReloadingForDictation = active
+        OverlayPresenter.shared.update(controller: self)
+    }
+    func presentRewriteError(_ error: Error) {
+        lastError = error as? DictationError
+        errorMessage = AppController.localizedMessage(for: error)
+        status = .error
+    }
+    func recordCompletedResult(_ result: DictationResult) {
+        lastResult = result
+        cleanupDuration = result.cleanupDuration
+        cleanupNotice = result.cleanupFailure
+        languageRoutingNotice = nil
+        history.record(result.final, raw: result.raw)
     }
 
     // MARK: Models and storage
@@ -1058,7 +1109,7 @@ final class AppController: ObservableObject {
     /// Frees the models from memory. They stay on disk (`modelsReady` is untouched), so the next dictation reloads them
     /// through the `!pipelineLoaded` branch of `beginRecording()`. Runs on the flow chain so it cannot interleave with a press.
     private func unloadModels(reason: String) async {
-        guard pipelineLoaded, !isPreparing, !heldHotkey, status == .idle || status == .error else { return }
+        guard pipelineLoaded, !isPreparing, !heldHotkey, !rewriteTrigger.isActive, status == .idle || status == .error else { return }
         if await pipeline.unloadIfIdle(reason: reason) { pipelineLoaded = false }
     }
 
@@ -1130,6 +1181,7 @@ final class AppController: ObservableObject {
         let fileChanged = previous?.localURL != model.localURL
         if fileChanged {
             await pipeline.unloadAuxiliaryCleanup(.custom)
+            await pipeline.unloadFallbackRewriter(ifMatching: .custom)
             if cleanupModel == .custom { await pipeline.unloadCleanup() }
         }
         CustomCleanupModel.store(model)
@@ -1170,6 +1222,8 @@ final class AppController: ObservableObject {
                 pipelineLoaded = false
                 markModelsNotReady()
             }
+        } else {
+            await pipeline.unloadFallbackRewriter(ifMatching: model)
         }
         do { try ModelStorage.remove(model) } catch { errorMessage = error.localizedDescription; modelErrorMessage = error.localizedDescription }
         storageRevision += 1
@@ -1229,7 +1283,7 @@ final class AppController: ObservableObject {
         case .listening: await finishRecording()
         case .idle, .error: await beginRecording()
         // A press mid-transition must not corrupt the flow; the next press lands once the pipeline is settled.
-        case .preparing, .transcribing, .tidying: break
+        case .preparing, .transcribing, .tidying, .rewriting: break
         }
     }
 
@@ -1293,6 +1347,9 @@ final class AppController: ObservableObject {
                 case .tidying:
                     ignoreNextPipelineError = false
                     status = .tidying
+                case .rewriting:
+                    ignoreNextPipelineError = false
+                    status = .rewriting
                 case .error(let error):
                     if ignoreNextPipelineError {
                         // The download the user cancelled reports itself as an error; it is not one.
