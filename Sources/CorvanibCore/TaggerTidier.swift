@@ -276,9 +276,11 @@ private final class TaggerCoreMLRuntime: @unchecked Sendable {
         case .float32:
             let ptr = array.dataPointer.bindMemory(to: Float.self, capacity: array.count)
             for c in 0..<width { row[c] = Double(ptr[baseOffset + c * elemStride]) }
+        #if arch(arm64)
         case .float16:
             let ptr = array.dataPointer.bindMemory(to: Float16.self, capacity: array.count)
             for c in 0..<width { row[c] = Double(ptr[baseOffset + c * elemStride]) }
+        #endif
         case .double:
             let ptr = array.dataPointer.bindMemory(to: Double.self, capacity: array.count)
             for c in 0..<width { row[c] = ptr[baseOffset + c * elemStride] }
