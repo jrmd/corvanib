@@ -359,7 +359,7 @@ public actor DictationPipeline {
     private let swappableTidier: Bool
     /// Optional speech-loader override used by unit tests to exercise `prepare()` without downloading FluidAudio models.
     private let loadSpeechOverride: (@Sendable (SpeechModel) async throws -> Void)?
-    private var cleanupModel = CleanupModel.corvanibCleanV2
+    private var cleanupModel = CleanupModel.corvanibTagger68M
     private let dictionary: DictionaryStore?
     private var cleanupEnabled = true
     private var cleanupLevel = CleanupLevel.balanced
@@ -372,17 +372,17 @@ public actor DictationPipeline {
     /// Bumped by every start(), stop() and cancel(), so a start() still waiting for the microphone can tell it was overtaken.
     private var startToken = 0
     private static let emptyResult = DictationResult(raw: "", final: "")
-    public init(cleanupModel: CleanupModel = .corvanibCleanV2, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
+    public init(cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
         self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
-        tidier = LlamaTidier(model: cleanupModel); swappableTidier = true; dictionary = nil; loadSpeechOverride = nil
+        tidier = cleanupModel.makeTidier(); swappableTidier = true; dictionary = nil; loadSpeechOverride = nil
     }
     public init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
         self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
         swappableTidier = false; dictionary = nil; loadSpeechOverride = nil
     }
-    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibCleanV2, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
+    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
         self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
-        tidier = LlamaTidier(model: cleanupModel); swappableTidier = true; loadSpeechOverride = nil
+        tidier = cleanupModel.makeTidier(); swappableTidier = true; loadSpeechOverride = nil
     }
     public init(dictionary: DictionaryStore, tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
         self.dictionary = dictionary; self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
@@ -418,7 +418,7 @@ public actor DictationPipeline {
         modelGeneration &+= 1
         tidierPrepared = false
         await tidier.unload()
-        cleanupModel = model; tidier = LlamaTidier(model: model)
+        cleanupModel = model; tidier = model.makeTidier()
     }
     public func unloadSpeech() { speechEngine = nil; speechReady = false; modelGeneration &+= 1 }
     public func unloadCleanup() async { modelGeneration &+= 1; tidierPrepared = false; await tidier.unload() }

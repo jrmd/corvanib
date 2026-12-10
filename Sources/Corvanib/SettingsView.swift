@@ -399,7 +399,9 @@ private struct PermissionRow: View {
 private struct ModelsSettings: View {
     @ObservedObject var controller: AppController
     @State private var confirm: Removal?
+    @State private var selectedTaggerSize: CleanupTaggerSize
     @State private var selected17BQuant: CleanupQuantization
+    @State private var showArchivedModels: Bool
     #if DEBUG
     @State private var editingCustom = ProcessInfo.processInfo.arguments.contains("-obCustomSheet")
     #else
@@ -408,14 +410,23 @@ private struct ModelsSettings: View {
 
     init(controller: AppController) {
         self.controller = controller
+        let initialTaggerSize: CleanupTaggerSize = controller.cleanupModel.taggerSize
+            ?? (CleanupModel.corvanibTagger32M.isInstalled && !CleanupModel.corvanibTagger68M.isInstalled ? .m32 : .m68)
+        _selectedTaggerSize = State(initialValue: initialTaggerSize)
         let initialQuant: CleanupQuantization = controller.cleanupModel.quantization
             ?? (CleanupModel.corvanibClean1_7BQ4.isInstalled && !CleanupModel.corvanibClean1_7B.isInstalled ? .q4 : .q8)
         _selected17BQuant = State(initialValue: initialQuant)
+        _showArchivedModels = State(initialValue: controller.cleanupModel.isArchived)
     }
 
     private enum Removal: Identifiable {
         case speech(SpeechModel), cleanup(CleanupModel)
         var id: String { switch self { case .speech(let m): m.rawValue; case .cleanup(let m): m.rawValue } }
+    }
+
+    private var shownTaggerModel: CleanupModel {
+        if controller.isPreparing, case .cleanup(let target) = controller.prepareTarget, target.isTagger { return target }
+        return selectedTaggerSize.model
     }
 
     private var shown17BModel: CleanupModel {
@@ -491,8 +502,32 @@ private struct ModelsSettings: View {
                     }
                 }
             }
-            Section {
-                cleanupRow(for: .corvanibCleanV2)
+            Section("Clean-up") {
+                cleanupRow(for: shownTaggerModel)
+                LabeledContent {
+                    Picker("Size", selection: $selectedTaggerSize) {
+                        Text(verbatim: "68M").tag(CleanupTaggerSize.m68)
+                        Text(verbatim: "32M").tag(CleanupTaggerSize.m32)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).fixedSize().controlSize(.small)
+                    .disabled(controller.isPreparing)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("Size", systemImage: "arrow.turn.down.right")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Group {
+                            if selectedTaggerSize == .m68 {
+                                Text("Better accuracy on complex self-corrections. Still tiny and nearly instant.")
+                            } else {
+                                Text("Half the size and even faster, with a small trade-off on complex passages.")
+                            }
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 20)
+                    }
+                    .padding(.leading, 12)
+                }
                 cleanupRow(for: shown17BModel)
                 LabeledContent {
                     Picker("Version", selection: $selected17BQuant) {
@@ -507,9 +542,9 @@ private struct ModelsSettings: View {
                             .font(.callout).foregroundStyle(.secondary)
                         Group {
                             if selected17BQuant == .q8 {
-                                Text("Q8 is higher precision and more accurate (~1.85 GB). Choose Q4 for memory-constrained Macs.")
+                                Text("Full precision for the best accuracy. Choose Q4 on Macs with less memory.")
                             } else {
-                                Text("Q4 is quantised for memory-constrained Macs (~1.1 GB) and runs slightly faster, with a small drop in accuracy.")
+                                Text("Uses less memory and runs slightly faster, with a small drop in accuracy.")
                             }
                         }
                         .font(.caption).foregroundStyle(.secondary)
@@ -518,13 +553,26 @@ private struct ModelsSettings: View {
                     }
                     .padding(.leading, 12)
                 }
-                cleanupRow(for: .corvanibClean)
                 customRow
+                DisclosureGroup(isExpanded: $showArchivedModels) {
+                    ForEach(CleanupModel.archived) { model in
+                        cleanupRow(for: model)
+                    }
+                } label: {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { showArchivedModels.toggle() }
+                    } label: {
+                        Text("Archived models")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
                 if controller.cleanupModel.isEnglishOnly, isNonEnglishLocale {
                     Label("Corvanib Clean is English-only. For other languages, try a multilingual custom model.", systemImage: "globe")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            } header: { Text("Clean-up") } footer: { Text(controller.cleanupModel.summary) }
+            }
             Section("Storage") {
                 LabeledContent {
                     Picker("Unload from memory when idle", selection: $controller.idleUnload) {
@@ -555,7 +603,9 @@ private struct ModelsSettings: View {
         .formStyle(.grouped)
         .frame(height: 620)
         .onChange(of: controller.cleanupModel) { _, model in
+            if let size = model.taggerSize { selectedTaggerSize = size }
             if let quant = model.quantization { selected17BQuant = quant }
+            if model.isArchived { showArchivedModels = true }
         }
         .sheet(isPresented: $editingCustom) { CustomCleanupSheet(controller: controller, existing: controller.customCleanup) }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
@@ -633,9 +683,9 @@ private struct ModelsSettings: View {
 
     private func cleanupTint(for model: CleanupModel) -> Color {
         switch model {
-        case .corvanibCleanV2: Color(red: 0.22, green: 0.22, blue: 0.27)
+        case .corvanibTagger68M, .corvanibTagger32M: Color(red: 0.22, green: 0.22, blue: 0.27)
         case .corvanibClean1_7B, .corvanibClean1_7BQ4: Color(red: 0.34, green: 0.33, blue: 0.44)
-        case .corvanibClean: .gray
+        case .corvanibCleanV2, .corvanibClean: .gray
         case .custom: Color(red: 0.56, green: 0.45, blue: 0.30)
         }
     }
@@ -1036,11 +1086,14 @@ private struct AboutSettings: View {
                 LabeledContent { LinkButton(title: "Licence", url: "https://huggingface.co/CohereLabs/cohere-transcribe-2.0") } label: {
                     SettingLabel(title: "Cohere Transcribe 2.0", subtitle: "Speech recognition by Cohere Labs (2.0 and Nano) · Apache 2.0")
                 }
-                LabeledContent { LinkButton(title: "Licence", url: CleanupModel.corvanibCleanV2.licenceURL.absoluteString) } label: {
-                    SettingLabel(title: "Corvanib Clean 350M", subtitle: "Clean-up model by Bonus Objective, based on LFM2.5")
+                LabeledContent { LinkButton(title: "Licence", url: CleanupModel.corvanibTagger68M.licenceURL.absoluteString) } label: {
+                    SettingLabel(title: "Corvanib Clean Tagger", subtitle: "Fast on-device clean-up by Bonus Objective, based on Ettin · Apache 2.0")
                 }
                 LabeledContent { LinkButton(title: "Licence", url: CleanupModel.corvanibClean1_7B.licenceURL.absoluteString) } label: {
                     SettingLabel(title: "Corvanib Clean 1.7B", subtitle: "Clean-up model by Bonus Objective, based on LFM3")
+                }
+                LabeledContent { LinkButton(title: "Licence", url: CleanupModel.corvanibCleanV2.licenceURL.absoluteString) } label: {
+                    SettingLabel(title: "Corvanib Clean 350M", subtitle: "Earlier clean-up model by Bonus Objective, based on LFM2.5")
                 }
                 LabeledContent {
                     Button { showAcknowledgements = true } label: { HStack(spacing: 3) { Text("View"); Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true) } }
@@ -1080,8 +1133,9 @@ private struct AcknowledgementsView: View {
         ("Cohere Transcribe 2.0", "Cohere Labs speech recognition models (2.0 and Nano) · Apache 2.0", "https://huggingface.co/CohereLabs/cohere-transcribe-2.0"),
         ("llama.cpp", "On-device inference for the clean-up model · MIT", "https://github.com/ggml-org/llama.cpp"),
         ("Sparkle", "Software updates · MIT", "https://github.com/sparkle-project/Sparkle"),
-        ("Corvanib Clean 350M", "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM2.5-350M · LFM Open License v1.0", "https://huggingface.co/bonusobjective/corvanib-clean-350m-v2"),
+        ("Corvanib Clean Tagger", "Bonus Objective clean-up tagger (68M and 32M), fine-tuned from Ettin · Apache 2.0", "https://huggingface.co/bonusobjective/corvanib-clean-tagger"),
         ("Corvanib Clean 1.7B", "Bonus Objective clean-up model, fine-tuned from Liquid AI LFM3-1.7B · LFM Open License v1.0", "https://huggingface.co/bonusobjective/corvanib-clean-1.7b"),
+        ("Corvanib Clean 350M", "Earlier Bonus Objective clean-up model, fine-tuned from Liquid AI LFM2.5-350M · LFM Open License v1.0", "https://huggingface.co/bonusobjective/corvanib-clean-350m-v2"),
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

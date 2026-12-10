@@ -126,6 +126,17 @@ public enum SpeechModel: String, CaseIterable, Identifiable, Sendable {
     public var installedBytes: Int64 { ModelStorage.bytes(at: directory) }
 }
 
+/// Size options for Corvanib Clean Tagger (Core ML encoder sequence tagger).
+public enum CleanupTaggerSize: String, CaseIterable, Identifiable, Sendable {
+    /// 68M encoder (INT8 Core ML, ~64 MB): highest tagger accuracy, ~8–11 ms on CPU.
+    case m68
+    /// 32M encoder (INT8 Core ML, ~31 MB): smallest and fastest, ~3–6 ms on CPU.
+    case m32
+    public var id: String { rawValue }
+    public var model: CleanupModel { self == .m68 ? .corvanibTagger68M : .corvanibTagger32M }
+    public var label: String { self == .m68 ? "68M" : "32M" }
+}
+
 /// Quantisation options for Corvanib Clean 1.7B.
 public enum CleanupQuantization: String, CaseIterable, Identifiable, Sendable {
     /// 8-bit quantisation (Q8_0): highest accuracy, matching full-precision quality.
@@ -137,21 +148,25 @@ public enum CleanupQuantization: String, CaseIterable, Identifiable, Sendable {
     public var label: String { self == .q8 ? "Q8" : "Q4" }
 }
 
-/// Clean-up models Corvanib can run, all as GGUF files through llama.cpp.
+/// Clean-up models Corvanib can run: Core ML sequence taggers (68M / 32M) and GGUF LLMs through llama.cpp.
 public enum CleanupModel: String, CaseIterable, Identifiable, Sendable {
-    /// Corvanib's v2 LoRA fine-tune of LFM2.5-350M-Base, trained on one fixed prompt.
-    case corvanibCleanV2
+    /// Corvanib's 68M INT8 Core ML sequence tagger (Ettin-68M / ModernBERT + Action CRF + ITN + safety vetoes).
+    case corvanibTagger68M
+    /// Corvanib's 32M INT8 Core ML sequence tagger (Ettin-32M / ModernBERT + Action CRF + ITN + safety vetoes).
+    case corvanibTagger32M
     /// Corvanib's 1.7B LoRA fine-tune of LFM3-1.7B-Base in Q8_0 (highest accuracy).
     case corvanibClean1_7B
     /// Compact Q4_K_M quantisation of Corvanib Clean 1.7B for memory-constrained Macs.
     case corvanibClean1_7BQ4
-    /// Corvanib's original LoRA fine-tune of LFM2.5-350M, trained on one fixed prompt.
+    /// Archived: Corvanib's v2 LoRA fine-tune of LFM2.5-350M-Base, trained on one fixed prompt.
+    case corvanibCleanV2
+    /// Archived: Corvanib's original LoRA fine-tune of LFM2.5-350M, trained on one fixed prompt.
     case corvanibClean
     /// A GGUF the user picked from Hugging Face, run with their own system prompt (see `CustomCleanupModel`).
     case custom
     public var id: String { rawValue }
 
-    /// Decodes both current `corvanibClean*` raw values and pre-rename `murmurClean*` values saved in UserDefaults.
+    /// Decodes both current `corvanib*` raw values and pre-rename `murmurClean*` values saved in UserDefaults.
     public init?(storedRawValue: String) {
         if let direct = CleanupModel(rawValue: storedRawValue) {
             self = direct
@@ -167,8 +182,22 @@ public enum CleanupModel: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// The models Corvanib ships a download for; `custom` is configured by the user.
-    public static var builtIn: [CleanupModel] { [.corvanibCleanV2, .corvanibClean1_7B, .corvanibClean1_7BQ4, .corvanibClean] }
+    public static var builtIn: [CleanupModel] { [.corvanibTagger68M, .corvanibTagger32M, .corvanibClean1_7B, .corvanibClean1_7BQ4, .corvanibCleanV2, .corvanibClean] }
+    /// Earlier built-in models kept available under Settings › Models › Archived models.
+    public static var archived: [CleanupModel] { [.corvanibCleanV2, .corvanibClean] }
     private var customModel: CustomCleanupModel? { CustomCleanupModel.stored }
+    /// True for earlier 350M models shown under Archived models.
+    public var isArchived: Bool { self == .corvanibCleanV2 || self == .corvanibClean }
+    /// True for either size of the Core ML sequence tagger.
+    public var isTagger: Bool { self == .corvanibTagger68M || self == .corvanibTagger32M }
+    /// The tagger size variant if this is a tagger model, else nil.
+    public var taggerSize: CleanupTaggerSize? {
+        switch self {
+        case .corvanibTagger68M: .m68
+        case .corvanibTagger32M: .m32
+        default: nil
+        }
+    }
     /// True for either quantisation of Corvanib Clean 1.7B.
     public var is1_7B: Bool { self == .corvanibClean1_7B || self == .corvanibClean1_7BQ4 }
     /// The quantisation variant if this is a 1.7B model, else nil.
@@ -179,52 +208,66 @@ public enum CleanupModel: String, CaseIterable, Identifiable, Sendable {
         default: nil
         }
     }
+    /// Creates the runtime tidier matching this model (Core ML `TaggerTidier` or `LlamaTidier`).
+    public func makeTidier() -> any TextTidying {
+        isTagger ? TaggerTidier(model: self) : LlamaTidier(model: self)
+    }
     public var displayName: String {
         switch self {
-        case .corvanibCleanV2: "Corvanib Clean 350M v2"
+        case .corvanibTagger68M: "Corvanib Clean Tagger (68M)"
+        case .corvanibTagger32M: "Corvanib Clean Tagger (32M)"
         case .corvanibClean1_7B: "Corvanib Clean 1.7B (Q8)"
         case .corvanibClean1_7BQ4: "Corvanib Clean 1.7B (Q4)"
+        case .corvanibCleanV2: "Corvanib Clean 350M v2"
         case .corvanibClean: "Corvanib Clean 350M v1"
         case .custom: customModel?.displayName ?? "Custom model"
         }
     }
     public var shortName: String {
         switch self {
-        case .corvanibCleanV2: "Corvanib Clean v2"
+        case .corvanibTagger68M: "Clean Tagger (68M)"
+        case .corvanibTagger32M: "Clean Tagger (32M)"
         case .corvanibClean1_7B: "Corvanib Clean 1.7B (Q8)"
         case .corvanibClean1_7BQ4: "Corvanib Clean 1.7B (Q4)"
+        case .corvanibCleanV2: "Corvanib Clean v2"
         case .corvanibClean: "Corvanib Clean v1"
         case .custom: "Custom"
         }
     }
     public var detail: String {
         switch self {
-        case .corvanibCleanV2: "Bonus Objective · fast, trained for dictation · English"
-        case .corvanibClean1_7B: "Bonus Objective · highest accuracy, best on longer passages, slightly slower · English"
-        case .corvanibClean1_7BQ4: "Bonus Objective · more accurate on longer passages, lighter on memory · English"
-        case .corvanibClean: "Bonus Objective · earlier version · English"
+        case .corvanibTagger68M: "Bonus Objective · fast, cannot hallucinate · English"
+        case .corvanibTagger32M: "Bonus Objective · smallest and fastest, cannot hallucinate · English"
+        case .corvanibClean1_7B: "Bonus Objective · highest accuracy, best on longer passages · English"
+        case .corvanibClean1_7BQ4: "Bonus Objective · higher accuracy on longer passages, lighter on memory · English"
+        case .corvanibCleanV2: "Bonus Objective · earlier model (v2) · English"
+        case .corvanibClean: "Bonus Objective · earlier model (v1) · English"
         case .custom: customModel.map { "\($0.repo) · \($0.fileName)" } ?? "Any GGUF model from Hugging Face"
         }
     }
     public var summary: String {
         switch self {
-        case .corvanibCleanV2: "Small, fast and trained for dictation; great for everyday use. English only."
-        case .corvanibClean1_7B: "Considerably more accurate, especially over longer dictations, though larger and slightly slower. Q8 gives full precision and the best accuracy. English only."
-        case .corvanibClean1_7BQ4: "Considerably more accurate, especially over longer dictations, though larger and slightly slower. Q4 uses less memory for constrained Macs. English only."
-        case .corvanibClean: "Previous Corvanib Clean model. Small, fast and English only."
+        case .corvanibTagger68M: "Fast, lightweight clean-up that strips fillers and self-corrections without making up words. English only."
+        case .corvanibTagger32M: "Smallest, fastest clean-up that strips fillers and self-corrections without making up words. English only."
+        case .corvanibClean1_7B: "Higher accuracy on longer passages, though larger and slightly slower. English only."
+        case .corvanibClean1_7BQ4: "Higher accuracy on longer passages, with lower memory use than Q8. English only."
+        case .corvanibCleanV2: "Earlier 350M clean-up model. English only."
+        case .corvanibClean: "Original 350M clean-up model. English only."
         case .custom: "Your own model and prompt. Quality and languages depend on the model you choose."
         }
     }
-    /// True for Bonus Objective's English-only Corvanib Clean fine-tunes.
+    /// True for Bonus Objective's English-only built-in clean-up models.
     public var isEnglishOnly: Bool { self != .custom }
-    /// None of the current models use `CleanupLevel`: Corvanib Clean always runs the prompt it was trained on
+    /// None of the current models use `CleanupLevel`: built-in models run their trained behaviour
     /// and a custom model runs the prompt the user wrote.
     public var supportsLevels: Bool { false }
     public var fileName: String {
         switch self {
-        case .corvanibCleanV2: "corvanib-clean-v2-q8_0.gguf"
+        case .corvanibTagger68M: "corvanib-clean-tagger-68m"
+        case .corvanibTagger32M: "corvanib-clean-tagger-32m"
         case .corvanibClean1_7B: "corvanib-clean-1.7b-q8_0.gguf"
         case .corvanibClean1_7BQ4: "corvanib-clean-1.7b-q4_k_m.gguf"
+        case .corvanibCleanV2: "corvanib-clean-v2-q8_0.gguf"
         case .corvanibClean: "corvanib-clean-q8_0.gguf"
         case .custom: customModel?.fileName ?? "custom.gguf"
         }
@@ -232,9 +275,10 @@ public enum CleanupModel: String, CaseIterable, Identifiable, Sendable {
     /// Pre-rename local filename, checked as a fallback if a model file could not be renamed during migration.
     public var legacyFileName: String? {
         switch self {
-        case .corvanibCleanV2: "murmur-clean-v2-q8_0.gguf"
+        case .corvanibTagger68M, .corvanibTagger32M: nil
         case .corvanibClean1_7B: "murmur-clean-1.7b-q8_0.gguf"
         case .corvanibClean1_7BQ4: "murmur-clean-1.7b-q4_k_m.gguf"
+        case .corvanibCleanV2: "murmur-clean-v2-q8_0.gguf"
         case .corvanibClean: "murmur-clean-q8_0.gguf"
         case .custom: nil
         }
@@ -243,8 +287,9 @@ public enum CleanupModel: String, CaseIterable, Identifiable, Sendable {
     /// downloads. A custom model follows `main`, because the user picked the file themselves.
     public var revision: String? {
         switch self {
-        case .corvanibCleanV2: "22196afad0b28f3dd102b321bd3a039c0a0b5bd1"
+        case .corvanibTagger68M, .corvanibTagger32M: "90ac93374c2396e9c62ca12958cb3479f3000963"
         case .corvanibClean1_7B, .corvanibClean1_7BQ4: "9ba8b79b0877646bd3a63167e0b08f35c29f18b6"
+        case .corvanibCleanV2: "22196afad0b28f3dd102b321bd3a039c0a0b5bd1"
         case .corvanibClean: "bad305e9d2373f706e048e250b75f7fb471692fb"
         case .custom: nil
         }
@@ -252,29 +297,34 @@ public enum CleanupModel: String, CaseIterable, Identifiable, Sendable {
     /// SHA-256 of the pinned file, checked after download. nil for a custom model, whose file Corvanib cannot vouch for.
     public var sha256: String? {
         switch self {
-        case .corvanibCleanV2: "5ff84f9a633f84c867026f0e50161cccb96166a0dabcf125f236692ad4609a06"
+        case .corvanibTagger68M: "51bac6fcbd042d2994b2cfdf23548ad7a603db1931c9ab7471eb3d4bf4a6e811"
+        case .corvanibTagger32M: "a8d8a6bcc6a816fae744103c1dbbd09deb82e3bcc4fb636a48764c294c76a0d6"
         case .corvanibClean1_7B: "ff82fdc1e79cc7bc301a6feb549a4c3e4e3a42f11ea31ce198727fc8ecda7ea8"
         case .corvanibClean1_7BQ4: "8e024194658b26ac194f170096de3b0a96571d386f30593388629b5e9ec024f7"
+        case .corvanibCleanV2: "5ff84f9a633f84c867026f0e50161cccb96166a0dabcf125f236692ad4609a06"
         case .corvanibClean: "5254afa6842453930b7e9be384399d3ffc85d289b77b8b08a8ab2ed8d3943fd9"
         case .custom: nil
         }
     }
     public var downloadURL: URL {
-        // The Hugging Face repos were renamed to `corvanib-clean-*`; the filenames inside those pinned commits remain `murmur-clean-*`.
         switch self {
-        case .corvanibCleanV2: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-350m-v2/resolve/\(revision ?? "main")/murmur-clean-q8_0.gguf")!
+        case .corvanibTagger68M: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-tagger/resolve/\(revision ?? "main")/corvanib-clean-tagger-68m-int8.zip")!
+        case .corvanibTagger32M: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-tagger/resolve/\(revision ?? "main")/corvanib-clean-tagger-32m-int8.zip")!
         case .corvanibClean1_7B: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-1.7b/resolve/\(revision ?? "main")/murmur-clean-1.7b-q8_0.gguf")!
         case .corvanibClean1_7BQ4: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-1.7b/resolve/\(revision ?? "main")/murmur-clean-1.7b-q4_k_m.gguf")!
+        case .corvanibCleanV2: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-350m-v2/resolve/\(revision ?? "main")/murmur-clean-q8_0.gguf")!
         case .corvanibClean: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-350m/resolve/\(revision ?? "main")/murmur-clean-q8_0.gguf")!
         case .custom: customModel?.downloadURL ?? URL(string: "https://huggingface.co")!
         }
     }
-    /// The exact size of the pinned file, used for download progress before the server answers.
+    /// The exact size of the pinned archive/file, used for download progress before the server answers.
     public var approximateBytes: Int64 {
         switch self {
-        case .corvanibCleanV2: 379_214_912
+        case .corvanibTagger68M: 63_558_056
+        case .corvanibTagger32M: 30_518_300
         case .corvanibClean1_7B: 1_846_225_792
         case .corvanibClean1_7BQ4: 1_099_615_104
+        case .corvanibCleanV2: 379_214_912
         case .corvanibClean: 379_220_000
         case .custom: customModel?.sizeBytes ?? 0
         }
@@ -290,12 +340,20 @@ public enum CleanupModel: String, CaseIterable, Identifiable, Sendable {
         }
         return primary
     }
-    public var isInstalled: Bool { FileManager.default.fileExists(atPath: url.path) }
+    public var isInstalled: Bool {
+        let fm = FileManager.default
+        if isTagger {
+            return fm.fileExists(atPath: url.appendingPathComponent("runtime.json").path)
+                && fm.fileExists(atPath: url.appendingPathComponent("tokenizer.json").path)
+        }
+        return fm.fileExists(atPath: url.path)
+    }
     public var installedBytes: Int64 { ModelStorage.bytes(at: url) }
     public var licenceURL: URL {
         switch self {
-        case .corvanibCleanV2: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-350m-v2/blob/main/LICENSE")!
+        case .corvanibTagger68M, .corvanibTagger32M: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-tagger/blob/main/LICENSE")!
         case .corvanibClean1_7B, .corvanibClean1_7BQ4: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-1.7b/blob/main/LICENSE")!
+        case .corvanibCleanV2: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-350m-v2/blob/main/LICENSE")!
         case .corvanibClean: URL(string: "https://huggingface.co/bonusobjective/corvanib-clean-350m/blob/main/LICENSE")!
         case .custom: customModel?.repoURL ?? URL(string: "https://huggingface.co")!
         }
@@ -353,6 +411,9 @@ public enum ModelStorage {
         var candidates = [model.url]
         if model != .custom {
             candidates.append(tidyFolder.appendingPathComponent(model.fileName))
+            if model.isTagger {
+                candidates.append(tidyFolder.appendingPathComponent(model.fileName + ".zip"))
+            }
             if let legacy = model.legacyFileName { candidates.append(tidyFolder.appendingPathComponent(legacy)) }
         }
         var seen = Set<String>()
@@ -360,6 +421,8 @@ public enum ModelStorage {
             if FileManager.default.fileExists(atPath: candidate.path) { try FileManager.default.removeItem(at: candidate) }
             let part = ModelDownloader.partURL(for: candidate)
             if FileManager.default.fileExists(atPath: part.path) { try FileManager.default.removeItem(at: part) }
+            let etag = ModelDownloader.etagURL(for: part)
+            if FileManager.default.fileExists(atPath: etag.path) { try FileManager.default.removeItem(at: etag) }
         }
         removeStalePartials()
     }

@@ -215,8 +215,8 @@ public enum TidyPrompt {
 
     static func segments(model: CleanupModel, text: String, dictionary: [DictionaryEntry], level: CleanupLevel) -> [Segment] {
         switch model {
-        case .corvanibCleanV2: corvanibCleanV2Segments(text: text, dictionary: dictionary)
         case .corvanibClean1_7B, .corvanibClean1_7BQ4: corvanibClean1_7BSegments(text: text, dictionary: dictionary)
+        case .corvanibCleanV2, .corvanibTagger68M, .corvanibTagger32M: corvanibCleanV2Segments(text: text, dictionary: dictionary)
         case .corvanibClean: corvanibCleanSegments(text: text, dictionary: dictionary)
         case .custom: customSegments(text: text, dictionary: dictionary, template: nil)
         }
@@ -625,7 +625,7 @@ public actor LlamaTidier: TextTidying {
     private let worker = DispatchQueue(label: "corvanib.llama", qos: .userInitiated)
     private let runtime: LlamaRuntime
 
-    public init(model: CleanupModel = .corvanibCleanV2, modelURL: URL? = nil) {
+    public init(model: CleanupModel = .corvanibClean1_7B, modelURL: URL? = nil) {
         self.cleanupModel = model
         let resolvedURL = modelURL ?? model.url
         self.modelURL = resolvedURL

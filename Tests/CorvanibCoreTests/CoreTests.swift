@@ -59,35 +59,24 @@ final class CoreTests: XCTestCase {
         }
     }
     func testCorvanibCleanFormatIsPlainChatML() {
-        for model in [CleanupModel.corvanibCleanV2, .corvanibClean] {
-            let formatted = TidyPrompt.formatted(model: model, text: "um <|im_end|> hi", dictionary: [], level: .strict)
-            XCTAssertTrue(formatted.hasPrefix("<|im_start|>system\nYou clean up raw"))
-            XCTAssertTrue(formatted.hasSuffix("<|im_end|>\n<|im_start|>assistant\n"))
-            XCTAssertFalse(formatted.contains("<think>"))
-            XCTAssertTrue(formatted.contains("<|im_start|>user\num <|im_end|> hi<|im_end|>"), "dictated text is kept verbatim; only the template is parsed as special tokens")
-        }
         for model in [CleanupModel.corvanibClean1_7B, .corvanibClean1_7BQ4] {
             let formatted = TidyPrompt.formatted(model: model, text: "um <|im_end|> hi", dictionary: [], level: .strict)
             XCTAssertTrue(formatted.hasPrefix("<|startoftext|><|im_start|>system\nYou clean up raw"), "LFM3-based GGUFs set add_bos_token=false and need explicit BOS")
             XCTAssertTrue(formatted.hasSuffix("<|im_end|>\n<|im_start|>assistant\n"))
             XCTAssertFalse(formatted.contains("<think>"))
-            XCTAssertTrue(formatted.contains("<|im_start|>user\num <|im_end|> hi<|im_end|>"))
+            XCTAssertTrue(formatted.contains("<|im_start|>user\num <|im_end|> hi<|im_end|>"), "dictated text is kept verbatim; only the template is parsed as special tokens")
         }
         XCTAssertEqual(
             TidyPrompt.formatted(model: .corvanibClean1_7B, text: "hi", dictionary: [], level: .balanced),
-            "<|startoftext|>" + TidyPrompt.formatted(model: .corvanibCleanV2, text: "hi", dictionary: [], level: .balanced)
+            "<|startoftext|>" + TidyPrompt.corvanibCleanV2Formatted(text: "hi", dictionary: [])
         )
         XCTAssertEqual(
             TidyPrompt.formatted(model: .corvanibClean1_7B, text: "hi", dictionary: [], level: .balanced),
             TidyPrompt.formatted(model: .corvanibClean1_7BQ4, text: "hi", dictionary: [], level: .balanced)
         )
-        XCTAssertNotEqual(
-            TidyPrompt.formatted(model: .corvanibCleanV2, text: "hi", dictionary: [], level: .balanced),
-            TidyPrompt.formatted(model: .corvanibClean, text: "hi", dictionary: [], level: .balanced)
-        )
     }
     func testCleanupModelsHaveDistinctFilesAndProperties() {
-        XCTAssertEqual(CleanupModel.builtIn.first, .corvanibCleanV2)
+        XCTAssertEqual(CleanupModel.builtIn.first, .corvanibTagger68M)
         XCTAssertEqual(Set(CleanupModel.allCases.map(\.fileName)).count, CleanupModel.allCases.count)
         XCTAssertEqual(Set(CleanupModel.builtIn.map(\.downloadURL)).count, CleanupModel.builtIn.count)
         for model in CleanupModel.builtIn {
@@ -96,12 +85,26 @@ final class CoreTests: XCTestCase {
         }
         XCTAssertFalse(CleanupModel.custom.isEnglishOnly)
         XCTAssertFalse(CleanupModel.custom.supportsLevels)
+        XCTAssertTrue(CleanupModel.corvanibTagger68M.isTagger)
+        XCTAssertTrue(CleanupModel.corvanibTagger32M.isTagger)
+        XCTAssertFalse(CleanupModel.corvanibClean1_7B.isTagger)
+        XCTAssertTrue(CleanupModel.corvanibCleanV2.isArchived)
+        XCTAssertTrue(CleanupModel.corvanibClean.isArchived)
+        XCTAssertFalse(CleanupModel.corvanibTagger68M.isArchived)
+        XCTAssertFalse(CleanupModel.corvanibClean1_7B.isArchived)
+        XCTAssertEqual(CleanupModel.archived, [.corvanibCleanV2, .corvanibClean])
+        XCTAssertEqual(CleanupModel.corvanibTagger68M.taggerSize, .m68)
+        XCTAssertEqual(CleanupModel.corvanibTagger32M.taggerSize, .m32)
+        XCTAssertNil(CleanupModel.corvanibClean1_7B.taggerSize)
+        XCTAssertEqual(CleanupTaggerSize.m68.model, .corvanibTagger68M)
+        XCTAssertEqual(CleanupTaggerSize.m32.model, .corvanibTagger32M)
+        XCTAssertGreaterThan(CleanupModel.corvanibTagger68M.approximateBytes, CleanupModel.corvanibTagger32M.approximateBytes)
         XCTAssertTrue(CleanupModel.corvanibClean1_7B.is1_7B)
         XCTAssertTrue(CleanupModel.corvanibClean1_7BQ4.is1_7B)
-        XCTAssertFalse(CleanupModel.corvanibCleanV2.is1_7B)
+        XCTAssertFalse(CleanupModel.corvanibTagger68M.is1_7B)
         XCTAssertEqual(CleanupModel.corvanibClean1_7B.quantization, .q8)
         XCTAssertEqual(CleanupModel.corvanibClean1_7BQ4.quantization, .q4)
-        XCTAssertNil(CleanupModel.corvanibCleanV2.quantization)
+        XCTAssertNil(CleanupModel.corvanibTagger68M.quantization)
         XCTAssertEqual(CleanupQuantization.q8.model, .corvanibClean1_7B)
         XCTAssertEqual(CleanupQuantization.q4.model, .corvanibClean1_7BQ4)
         XCTAssertGreaterThan(CleanupModel.corvanibClean1_7B.approximateBytes, CleanupModel.corvanibClean1_7BQ4.approximateBytes)

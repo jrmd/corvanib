@@ -262,15 +262,17 @@ final class AppController: ObservableObject {
         UserDefaults.standard.object(forKey: "historyLimit") as? Int ?? DictationHistory.defaultLimit
     }
 
-    /// New installs get Corvanib Clean v2; anyone who already downloaded an earlier built-in model and never chose keeps it.
+    /// New installs get Corvanib Clean Tagger (68M); anyone who already downloaded an earlier built-in model and never chose keeps it.
     private static func storedCleanupModel() -> CleanupModel {
         if let stored = UserDefaults.standard.string(forKey: "cleanupModel"), let model = CleanupModel(storedRawValue: stored), model != .custom || CustomCleanupModel.stored != nil { return model }
-        if !CleanupModel.corvanibCleanV2.isInstalled {
+        if !CleanupModel.corvanibTagger68M.isInstalled {
+            if CleanupModel.corvanibTagger32M.isInstalled { return .corvanibTagger32M }
             if CleanupModel.corvanibClean1_7B.isInstalled { return .corvanibClean1_7B }
             if CleanupModel.corvanibClean1_7BQ4.isInstalled { return .corvanibClean1_7BQ4 }
+            if CleanupModel.corvanibCleanV2.isInstalled { return .corvanibCleanV2 }
             if CleanupModel.corvanibClean.isInstalled { return .corvanibClean }
         }
-        return .corvanibCleanV2
+        return .corvanibTagger68M
     }
 
     private static func storedSpeechModel() -> SpeechModel {

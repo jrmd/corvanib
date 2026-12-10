@@ -2,13 +2,15 @@ import XCTest
 @testable import CorvanibCore
 
 /// Runs the real clean-up models, downloading them on first use. Skipped unless CORVANIB_LIVE=1.
-/// CORVANIB_LIVE_MODEL=corvanibClean1_7B, corvanibClean1_7BQ4, or corvanibClean tests another built-in model instead of Corvanib Clean v2.
+/// CORVANIB_LIVE_MODEL=corvanibTagger68M, corvanibTagger32M, corvanibClean1_7B, or corvanibClean1_7BQ4 selects the model.
 final class TidyLiveTests: XCTestCase {
     func testTidyTerminatesAndKeepsMeaning() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["CORVANIB_LIVE"] == "1")
-        let model = CleanupModel(storedRawValue: ProcessInfo.processInfo.environment["CORVANIB_LIVE_MODEL"] ?? "") ?? .corvanibCleanV2
+        let model = CleanupModel(storedRawValue: ProcessInfo.processInfo.environment["CORVANIB_LIVE_MODEL"] ?? "") ?? .corvanibTagger68M
         let localURL = ProcessInfo.processInfo.environment["CORVANIB_LIVE_PATH"].map { URL(fileURLWithPath: $0) }
-        let tidier = LlamaTidier(model: model, modelURL: localURL)
+        let tidier: any TextTidying = model.isTagger
+            ? TaggerTidier(model: model, bundleURL: localURL)
+            : LlamaTidier(model: model, modelURL: localURL)
         try await tidier.prepare()
         let samples = [
             "um can you pick up oat milk no wait two oat milks and uh some dog food on the way home",

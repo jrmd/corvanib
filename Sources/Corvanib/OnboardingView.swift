@@ -38,6 +38,8 @@ struct OnboardingView: View {
     @State private var downloadStart: Date?
     /// When the clean-up model's own download started, so its row can show the same ETA as the speech row.
     @State private var cleanupStart: Date?
+    /// Remembered 68M vs 32M choice for Corvanib Clean Tagger while browsing options in onboarding.
+    @State private var preferredTaggerSize: CleanupTaggerSize
     /// Remembered Q8 vs Q4 choice for Corvanib Clean 1.7B while browsing options in onboarding.
     @State private var preferred17BQuant: CleanupQuantization
 
@@ -47,6 +49,7 @@ struct OnboardingView: View {
         let saved = UserDefaults.standard.object(forKey: "onboardingStep") as? Int
         let start = DebugPreview.step ?? (UserDefaults.standard.bool(forKey: "onboardingFinished") ? nil : saved) ?? Self.firstIncomplete(controller).rawValue
         _step = State(initialValue: SetupStep(rawValue: start) ?? .welcome)
+        _preferredTaggerSize = State(initialValue: controller.cleanupModel.taggerSize ?? .m68)
         _preferred17BQuant = State(initialValue: controller.cleanupModel.quantization ?? .q8)
     }
 
@@ -435,13 +438,12 @@ struct OnboardingView: View {
     // MARK: 6 Models
 
     private enum OnboardingCleanupChoice: String, CaseIterable, Identifiable {
-        case v2, large, v1
+        case tagger, large
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .v2: "Clean 350M v2"
+            case .tagger: "Clean Tagger"
             case .large: "Clean 1.7B"
-            case .v1: "Clean 350M v1"
             }
         }
     }
@@ -449,16 +451,24 @@ struct OnboardingView: View {
     private var cleanupChoiceBinding: Binding<OnboardingCleanupChoice> {
         Binding(
             get: {
-                if controller.cleanupModel.is1_7B { return .large }
-                return controller.cleanupModel == .corvanibClean ? .v1 : .v2
+                controller.cleanupModel.is1_7B ? .large : .tagger
             },
             set: { choice in
                 let target: CleanupModel = switch choice {
-                case .v2: .corvanibCleanV2
+                case .tagger: preferredTaggerSize.model
                 case .large: preferred17BQuant.model
-                case .v1: .corvanibClean
                 }
                 Task { await controller.chooseCleanupModel(target) }
+            }
+        )
+    }
+
+    private var taggerSizeBinding: Binding<CleanupTaggerSize> {
+        Binding(
+            get: { controller.cleanupModel.taggerSize ?? preferredTaggerSize },
+            set: { size in
+                preferredTaggerSize = size
+                Task { await controller.chooseCleanupModel(size.model) }
             }
         )
     }
@@ -483,6 +493,7 @@ struct OnboardingView: View {
         let speechSize = ByteCountFormatter.string(fromByteCount: speech.approximateBytes, countStyle: .file)
         let cleanupSize = ByteCountFormatter.string(fromByteCount: cleanup.approximateBytes, countStyle: .file)
         let locked = modelsPhase == .downloading
+        let taggerSize = cleanup.taggerSize ?? preferredTaggerSize
         let quant = cleanup.quantization ?? preferred17BQuant
         return content(spacing: 10, top: 34) {
             StepHeader(symbol: "arrow.down.circle", eyebrow: "Step 6 of 7 · Local models", title: "Download models", pill: pill)
@@ -497,15 +508,33 @@ struct OnboardingView: View {
                              state: modelsPhase == .ready ? .ready : cleanupActive ? .downloading(fraction, started: cleanupStart) : modelsPhase == .downloading ? .queued : .idle,
                              choices: AnyView(ChoiceControl(options: OnboardingCleanupChoice.allCases, selection: cleanupChoiceBinding,
                                                             label: \.label, enabled: !locked)),
-                             extra: cleanup.is1_7B ? AnyView(
+                             extra: cleanup.isTagger ? AnyView(
+                                HStack(alignment: .center, spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Size").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OB.text)
+                                        Group {
+                                            if taggerSize == .m68 {
+                                                Text("Better accuracy on complex self-corrections. Still tiny and nearly instant.")
+                                            } else {
+                                                Text("Half the size and even faster, with a small trade-off on complex passages.")
+                                            }
+                                        }
+                                        .font(.system(size: 12)).foregroundStyle(OB.secondary).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer(minLength: 8)
+                                    ChoiceControl(options: CleanupTaggerSize.allCases, selection: taggerSizeBinding, label: \.label, width: 112, enabled: !locked)
+                                }
+                                .padding(.leading, 50)
+                                .padding(.top, 2)
+                             ) : cleanup.is1_7B ? AnyView(
                                 HStack(alignment: .center, spacing: 12) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Version").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OB.text)
                                         Group {
                                             if quant == .q8 {
-                                                Text("Q8 is higher precision and more accurate (~1.85 GB). Choose Q4 for memory-constrained Macs.")
+                                                Text("Full precision for the best accuracy. Choose Q4 on Macs with less memory.")
                                             } else {
-                                                Text("Q4 is quantised for memory-constrained Macs (~1.1 GB) and runs slightly faster, with a small drop in accuracy.")
+                                                Text("Uses less memory and runs slightly faster, with a small drop in accuracy.")
                                             }
                                         }
                                         .font(.system(size: 12)).foregroundStyle(OB.secondary).fixedSize(horizontal: false, vertical: true)

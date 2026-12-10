@@ -287,8 +287,13 @@ final class ModelDownloaderTests: XCTestCase {
             XCTAssertEqual(revision.count, 40, "\(model) revision is a commit sha")
             XCTAssertEqual(checksum.count, 64, "\(model) checksum is a SHA-256")
             XCTAssertTrue(model.downloadURL.absoluteString.contains("/resolve/\(revision)/"), model.downloadURL.absoluteString)
-            XCTAssertTrue(model.downloadURL.lastPathComponent.hasSuffix(".gguf"), model.downloadURL.absoluteString)
-            XCTAssertTrue(model.fileName.hasSuffix(".gguf"), model.fileName)
+            if model.isTagger {
+                XCTAssertTrue(model.downloadURL.lastPathComponent.hasSuffix(".zip"), model.downloadURL.absoluteString)
+                XCTAssertFalse(model.fileName.isEmpty)
+            } else {
+                XCTAssertTrue(model.downloadURL.lastPathComponent.hasSuffix(".gguf"), model.downloadURL.absoluteString)
+                XCTAssertTrue(model.fileName.hasSuffix(".gguf"), model.fileName)
+            }
         }
         XCTAssertEqual(Set(CleanupModel.builtIn.map(\.fileName)).count, CleanupModel.builtIn.count)
         XCTAssertEqual(Set(CleanupModel.builtIn.map(\.downloadURL)).count, CleanupModel.builtIn.count)
