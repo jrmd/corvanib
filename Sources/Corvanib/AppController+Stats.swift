@@ -7,7 +7,7 @@ extension AppController {
         guard status == .listening, let startedAt = listeningStartedAt else { return 0 }
         let elapsed = now.timeIntervalSince(startedAt)
         guard elapsed.isFinite else { return 0 }
-        return min(DictationPipeline.maximumDuration, max(0, elapsed))
+        return min(activeMaximumDuration, max(0, elapsed))
     }
 
     /// Records aggregate word count and speaking time when local stats are opted in.
