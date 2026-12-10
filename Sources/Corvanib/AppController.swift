@@ -138,6 +138,14 @@ final class AppController: ObservableObject {
             Task { [pipeline, speechLanguage] in await pipeline.setSpeechLanguage(speechLanguage) }
         }
     }
+    @Published var fuzzyDictionaryMatching = AppController.storedFuzzyDictionaryMatching() {
+        didSet {
+            guard fuzzyDictionaryMatching != oldValue else { return }
+            UserDefaults.standard.set(fuzzyDictionaryMatching, forKey: "fuzzyDictionaryMatching")
+            DiagnosticLog.log(.settings, "fuzzy dictionary matching \(fuzzyDictionaryMatching ? "on" : "off")")
+            Task { [pipeline, fuzzyDictionaryMatching] in await pipeline.setFuzzyDictionaryMatching(fuzzyDictionaryMatching) }
+        }
+    }
     /// Bumped whenever model files change on disk so views re-read install state and sizes.
     @Published private(set) var storageRevision = 0
     @Published var cleanupEnabled = AppController.storedCleanupEnabled() {
@@ -295,6 +303,10 @@ final class AppController: ObservableObject {
         CleanupLevel(rawValue: UserDefaults.standard.string(forKey: "cleanupLevel") ?? "") ?? .balanced
     }
 
+    private static func storedFuzzyDictionaryMatching() -> Bool {
+        UserDefaults.standard.object(forKey: "fuzzyDictionaryMatching") as? Bool ?? true
+    }
+
     var permissionsReady: Bool { microphoneGranted && inputMonitoringGranted && accessibilityGranted }
     /// True while a dictation is actively recording, transcribing, or being tidied.
     var isDictating: Bool {
@@ -367,7 +379,8 @@ final class AppController: ObservableObject {
             cleanupLevel: AppController.storedCleanupLevel(),
             preferredInputDeviceUID: UserDefaults.standard.string(forKey: "preferredInputDeviceUID"),
             transcriptMode: AppController.storedSpeechTranscriptMode(),
-            speechLanguage: AppController.storedSpeechLanguage()
+            speechLanguage: AppController.storedSpeechLanguage(),
+            fuzzyDictionaryMatching: AppController.storedFuzzyDictionaryMatching()
         )
         deviceObserver = AudioDevices.observeChanges { [weak self] in Task { @MainActor in self?.devicesChanged() } }
         refreshPermissions()

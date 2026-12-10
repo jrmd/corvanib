@@ -367,6 +367,7 @@ public actor DictationPipeline {
     private var speechModel = SpeechModel.parakeetV3
     private var transcriptMode = SpeechTranscriptMode.verbatim
     private var speechLanguage = SpeechLanguage.auto
+    private var fuzzyDictionaryMatching = true
     /// Bumped whenever the loaded models change, so a prepare() that finishes late can tell it is stale.
     private var modelGeneration = 0
     /// Bumped by every start(), stop() and cancel(), so a start() still waiting for the microphone can tell it was overtaken.
@@ -380,8 +381,8 @@ public actor DictationPipeline {
         self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
         swappableTidier = false; dictionary = nil; loadSpeechOverride = nil
     }
-    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
-        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage
+    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, fuzzyDictionaryMatching: Bool = true) {
+        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.fuzzyDictionaryMatching = fuzzyDictionaryMatching
         tidier = cleanupModel.makeTidier(); swappableTidier = true; loadSpeechOverride = nil
     }
     public init(dictionary: DictionaryStore, tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto) {
@@ -407,6 +408,8 @@ public actor DictationPipeline {
     public func setTranscriptMode(_ mode: SpeechTranscriptMode) { transcriptMode = mode }
     /// Language hint for Cohere Transcribe 2.0 models (`.auto` detects the language). Takes effect on the next dictation without reloading.
     public func setSpeechLanguage(_ language: SpeechLanguage) { speechLanguage = language }
+    /// Enables or disables phonetic/fuzzy dictionary matching for the next dictation.
+    public func setFuzzyDictionaryMatching(_ enabled: Bool) { fuzzyDictionaryMatching = enabled }
     /// The microphone to pin, or nil for the system default. Takes effect from the next recording.
     public func setInputDeviceUID(_ uid: String?) { preferredInputDeviceUID = uid }
     /// Choosing a different speech model unloads the current one; call `prepare()` to load it.
@@ -650,8 +653,8 @@ public actor DictationPipeline {
             let selectedStore = dictionary
             // A dictionary file that failed to load must not cost the user their dictation: carry on with what did load.
             let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
-            let corrected = DictionaryReplacer.apply(raw, entries: entries)
-            DiagnosticLog.log(.pipeline, "dictionary: \(entries.count) entries · clean-up \(cleanupEnabled ? "on (\(cleanupLevel))" : "off")")
+            let corrected = DictionaryReplacer.apply(raw, entries: entries, fuzzyMatching: fuzzyDictionaryMatching)
+            DiagnosticLog.log(.pipeline, "dictionary: \(entries.count) entries (fuzzy \(fuzzyDictionaryMatching ? "on" : "off")) · clean-up \(cleanupEnabled ? "on (\(cleanupLevel))" : "off")")
             if cleanupEnabled { setState(.tidying) }
             var final = corrected, failure: String?, duration: TimeInterval?
             if cleanupEnabled, !corrected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

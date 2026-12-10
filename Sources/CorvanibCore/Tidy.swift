@@ -66,7 +66,7 @@ public enum TidyPrompt {
         var seen = Set<String>()
         var terms: [String] = []
         var used = 0
-        for entry in dictionary where entry.enabled && !entry.replacement.isEmpty {
+        for entry in dictionary where entry.enabled && !entry.isSnippet && !entry.replacement.isEmpty {
             let term = entry.replacement
             guard seen.insert(term).inserted else { continue }
             let added = term.count + (terms.isEmpty ? 0 : 2)
@@ -84,7 +84,7 @@ public enum TidyPrompt {
         maxOverhead: Int = Limits.maxPromptTokens - Limits.minPromptTokens,
         overhead: ([DictionaryEntry]) -> Int
     ) -> [DictionaryEntry] {
-        let enabled = dictionary.filter { $0.enabled && !$0.replacement.isEmpty }
+        let enabled = dictionary.filter { $0.enabled && !$0.isSnippet && !$0.replacement.isEmpty }
         guard !enabled.isEmpty else { return [] }
         if overhead(enabled) <= maxOverhead { return enabled }
         guard overhead([]) <= maxOverhead else { return [] }
