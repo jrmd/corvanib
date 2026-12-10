@@ -532,6 +532,15 @@ public enum PhoneticMatcher {
         let targets = buildTargets(from: entries)
         guard !targets.isEmpty else { return [] }
 
+        // Protect any span that already matches an enabled spelling's replacement verbatim so
+        // phonetically similar sibling entries (e.g. "Stefan" vs "Stephan") never overwrite each other.
+        let exactReplacements = Set(
+            entries
+                .filter { $0.enabled && !$0.isSnippet }
+                .map { $0.replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        )
+
         var allOccupied = occupied
         var results: [(range: NSRange, replacement: String)] = []
 
@@ -550,7 +559,13 @@ public enum PhoneticMatcher {
                 guard windowIsContiguous(tokens, start: start, count: count) else { continue }
                 let span = unionRange(tokens[start].range, tokens[start + count - 1].range)
                 guard !overlaps(allOccupied, span) else { continue }
-                if let best = bestMultiWordMatch(window: Array(tokens[start..<(start + count)]), targets: group) {
+                let window = Array(tokens[start..<(start + count)])
+                let windowText = window.map(\.text).joined(separator: " ")
+                if exactReplacements.contains(windowText) {
+                    insert((span, windowText), into: &allOccupied)
+                    continue
+                }
+                if let best = bestMultiWordMatch(window: window, targets: group) {
                     claim(span, replacement: best.replacement)
                 }
             }
@@ -563,10 +578,12 @@ public enum PhoneticMatcher {
             for start in 0..<(tokens.count - 1) {
                 let first = tokens[start], second = tokens[start + 1]
                 guard second.spaceAfterPrevious, first.hasValidLetters, second.hasValidLetters else { continue }
+                guard first.text.count >= 2, second.text.count >= 2 else { continue }
                 guard !first.followedByContractionT, !second.followedByContractionT else { continue }
                 let span = unionRange(first.range, second.range)
                 guard !overlaps(allOccupied, span) else { continue }
-                // Require at least one half to be non-common so normal English pairs ("make up", "super base") stay untouched.
+                if exactReplacements.contains(first.text) || exactReplacements.contains(second.text) { continue }
+                // Require at least one half to be non-common so normal English pairs ("tail end", "fast app", "in vision") stay untouched.
                 let firstCommon = isCommonEnglishWord(foldLower(first.text))
                 let secondCommon = isCommonEnglishWord(foldLower(second.text))
                 guard !(firstCommon && secondCommon) else { continue }
@@ -583,6 +600,7 @@ public enum PhoneticMatcher {
                 guard token.hasValidLetters, !token.followedByContractionT else { continue }
                 guard token.text.count >= minimumWordLength else { continue }
                 guard !overlaps(allOccupied, token.range) else { continue }
+                guard !exactReplacements.contains(token.text) else { continue }
                 var bestMatch: (score: Double, entryIndex: Int, replacement: String)?
                 for target in singleWordTargets {
                     guard let score = matchScore(token: token.text, target: target.words[0]) else { continue }
@@ -806,8 +824,46 @@ public enum PhoneticMatcher {
     public static func isCommonEnglishWord(_ word: String) -> Bool {
         let lower = foldLower(word)
         guard !lower.isEmpty else { return false }
-        return commonEnglishWords.contains(lower)
+        return commonShortEnglishWords.contains(lower) || commonEnglishWords.contains(lower)
     }
+
+    /// Everyday 1–3 letter English words (articles, prepositions, pronouns, conjunctions, common short nouns/verbs)
+    /// so 2-word compound splitting never corrupts normal phrases like "tail end", "fast app", "in vision", or "by torch".
+    private static let commonShortEnglishWords: Set<String> = [
+        "a", "i",
+        "am", "an", "as", "at", "be", "by", "do", "go", "he", "hi", "if", "in", "is", "it", "me", "my", "no", "of", "oh", "ok",
+        "on", "or", "ox", "so", "to", "up", "us", "we",
+        "ace", "act", "add", "age", "ago", "aid", "aim", "air", "ale", "all", "and", "ant", "any", "ape", "app", "apt", "arc",
+        "are", "ark", "arm", "art", "ash", "ask", "ate", "awe", "axe", "bad", "bag", "ban", "bar", "bat", "bay", "bed", "bee",
+        "beg", "bet", "bid", "big", "bin", "bio", "bit", "boa", "bob", "bog", "boo", "bop", "bow", "box", "boy", "bra", "bud",
+        "bug", "bum", "bun", "bus", "but", "buy", "bye", "cab", "cad", "cam", "can", "cap", "car", "cat", "caw", "cob", "cod",
+        "cog", "col", "con", "coo", "cop", "cot", "cow", "coy", "cry", "cub", "cud", "cue", "cup", "cur", "cut", "dab", "dad",
+        "dam", "day", "den", "dew", "did", "die", "dig", "dim", "din", "dip", "doc", "doe", "dog", "don", "dot", "dry", "dub",
+        "dud", "due", "dug", "duo", "dye", "ear", "eat", "ebb", "eel", "egg", "ego", "elf", "elk", "elm", "emu", "end", "eon",
+        "era", "erg", "err", "eve", "ewe", "eye", "fab", "fad", "fan", "far", "fat", "fax", "fed", "fee", "fen", "few", "fez",
+        "fib", "fig", "fin", "fir", "fit", "fix", "flu", "fly", "fob", "foe", "fog", "fop", "for", "fox", "fro", "fry", "fun",
+        "fur", "gab", "gad", "gag", "gal", "gap", "gas", "gay", "gel", "gem", "get", "gig", "gin", "gnu", "gob", "god", "goo",
+        "got", "gum", "gun", "gut", "guy", "gym", "had", "hag", "ham", "has", "hat", "haw", "hay", "hem", "hen", "her", "hew",
+        "hex", "hey", "hid", "hie", "him", "hip", "his", "hit", "hob", "hod", "hoe", "hog", "hop", "hot", "how", "hub", "hue",
+        "hug", "huh", "hum", "hut", "ice", "icy", "ilk", "ill", "imp", "ink", "inn", "ion", "ire", "irk", "its", "ivy", "jab",
+        "jag", "jam", "jar", "jaw", "jay", "jet", "jib", "jig", "job", "jog", "jot", "joy", "jug", "jut", "keg", "ken", "key",
+        "kid", "kin", "kit", "lab", "lac", "lad", "lag", "lam", "lap", "law", "lax", "lay", "lea", "led", "lee", "leg", "let",
+        "lid", "lie", "lip", "lit", "lob", "log", "loo", "lop", "lot", "low", "lox", "lug", "lye", "mac", "mad", "mag", "man",
+        "map", "mar", "mat", "maw", "max", "may", "men", "met", "mew", "mid", "mix", "mob", "mod", "mom", "moo", "mop", "mow",
+        "mud", "mug", "mum", "nab", "nag", "nap", "nay", "net", "new", "nil", "nit", "nod", "nor", "not", "now", "nub", "nun",
+        "nut", "oaf", "oak", "oar", "oat", "odd", "ode", "off", "oft", "ohm", "oil", "old", "one", "opt", "orb", "ore", "our",
+        "out", "ova", "owe", "owl", "own", "pad", "pal", "pan", "pap", "par", "pat", "paw", "pay", "pea", "peg", "pen", "pep",
+        "per", "pet", "pew", "phi", "pie", "pig", "pin", "pip", "pit", "ply", "pod", "poi", "pop", "pot", "pow", "pro", "pry",
+        "pub", "pug", "pun", "pup", "pus", "put", "rad", "rag", "ram", "ran", "rap", "rat", "raw", "ray", "red", "ref", "rep",
+        "rib", "rid", "rig", "rim", "rip", "rob", "rod", "roe", "rot", "row", "rub", "rue", "rug", "rum", "run", "rut", "rye",
+        "sac", "sad", "sag", "sap", "sat", "saw", "sax", "say", "sea", "set", "sew", "sex", "she", "shy", "sin", "sip", "sir",
+        "sis", "sit", "six", "ski", "sky", "sly", "sob", "sod", "son", "sop", "sot", "sow", "soy", "spa", "spy", "sty", "sub",
+        "sue", "sum", "sun", "sup", "tab", "tad", "tag", "tan", "tap", "tar", "tat", "tax", "tea", "ten", "the", "thy", "tic",
+        "tie", "tin", "tip", "toe", "tog", "ton", "too", "top", "tot", "tow", "toy", "try", "tub", "tug", "tun", "two", "urn",
+        "use", "van", "vat", "vet", "vex", "via", "vie", "vow", "wad", "wag", "wan", "war", "was", "wax", "way", "web", "wed",
+        "wee", "wet", "who", "why", "wig", "win", "wit", "woe", "wok", "won", "woo", "wow", "wry", "yak", "yam", "yap", "yaw",
+        "yea", "yen", "yep", "yes", "yet", "yew", "yip", "you", "yow", "zap", "zed", "zen", "zip", "zit", "zoo",
+    ]
 
     /// High-frequency everyday English words (4+ letters) and contraction stems that fuzzy matching must never overwrite.
     private static let commonEnglishWords: Set<String> = [

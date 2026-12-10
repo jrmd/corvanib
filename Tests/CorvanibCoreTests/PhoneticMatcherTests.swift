@@ -121,6 +121,40 @@ final class PhoneticMatcherTests: XCTestCase {
         )
     }
 
+    func testCompoundSplittingNeverCorruptsCommonShortWordEnglishPhrases() {
+        let entries = [
+            DictionaryEntry(heard: "", replacement: "Tailwind"),
+            DictionaryEntry(heard: "", replacement: "FastAPI"),
+            DictionaryEntry(heard: "", replacement: "InVision"),
+            DictionaryEntry(heard: "", replacement: "PyTorch"),
+            DictionaryEntry(heard: "", replacement: "Corvanib")
+        ]
+        let sentence = "At the tail end we built a fast app in vision and lit it by torch, pie torch, for corva nip."
+        let expected = "At the tail end we built a fast app in vision and lit it by torch, pie torch, for Corvanib."
+        XCTAssertEqual(DictionaryReplacer.apply(sentence, entries: entries, fuzzyMatching: true), expected)
+    }
+
+    func testSiblingVocabularyEntriesNeverOverwriteExactMatches() {
+        let singleWordEntries = [
+            DictionaryEntry(heard: "", replacement: "Stefan"),
+            DictionaryEntry(heard: "", replacement: "Stephan")
+        ]
+        XCTAssertEqual(
+            DictionaryReplacer.apply("Stefan and Stephan met stephan today.", entries: singleWordEntries, fuzzyMatching: true),
+            "Stefan and Stephan met Stephan today."
+        )
+
+        let multiWordEntries = [
+            DictionaryEntry(heard: "", replacement: "Stefan Smith"),
+            DictionaryEntry(heard: "", replacement: "Stephan Smith"),
+            DictionaryEntry(heard: "", replacement: "Stephan")
+        ]
+        XCTAssertEqual(
+            DictionaryReplacer.apply("Stefan Smith emailed Stephan Smith.", entries: multiWordEntries, fuzzyMatching: true),
+            "Stefan Smith emailed Stephan Smith."
+        )
+    }
+
     // MARK: - Priority, flags, and opt-out
 
     func testExactMatchesAndMultiWordPhrasesTakePriorityOverFuzzyMatches() {
