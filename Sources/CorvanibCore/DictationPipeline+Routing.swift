@@ -133,8 +133,8 @@ extension DictationPipeline {
         do {
             let selectedStore = dictionary
             let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
-            let corrected = DictionaryReplacer.apply(rawText, entries: entries)
-            DiagnosticLog.log(.cleanup, "reclean begin · model \(model.shortName) · \(corrected.count) characters · dictionary \(entries.count) entries")
+            let corrected = DictionaryReplacer.apply(rawText, entries: entries, fuzzyMatching: fuzzyDictionaryMatching)
+            DiagnosticLog.log(.cleanup, "reclean begin · model \(model.shortName) · \(corrected.count) characters · dictionary \(entries.count) entries (fuzzy \(fuzzyDictionaryMatching ? "on" : "off"))")
 
             let tidied: (text: String, failure: String?, duration: TimeInterval)
             if model == cleanupModel && (cleanupEnabled || !swappableTidier) {

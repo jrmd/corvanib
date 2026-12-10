@@ -173,8 +173,8 @@ public enum TextContextAdjuster {
         // Dotted initialisms like U.S. or A.I.
         if isDottedInitialism(content) { return true }
 
-        // Enabled case-sensitive or capitalized proper-noun dictionary entries.
-        for entry in dictionary where entry.enabled {
+        // Enabled case-sensitive or capitalized proper-noun spelling entries (never multi-line/template snippets).
+        for entry in dictionary where entry.enabled && !entry.isSnippet {
             let term = entry.replacement.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !term.isEmpty else { continue }
             guard entry.caseSensitive || term.first?.isUppercase == true else { continue }

@@ -133,6 +133,19 @@ final class TextContextAdjusterTests: XCTestCase {
         XCTAssertEqual(TextContextAdjuster.adjust("Applesauce recipe", before: "Make ", dictionary: dictionary), "applesauce recipe")
     }
 
+    func testSnippetEntriesDoNotTriggerProperNounCapitalizationProtection() {
+        let dictionary = [
+            DictionaryEntry(heard: "my signoff", replacement: "Best regards,\nJerome", caseSensitive: false, enabled: true, kind: .snippet),
+            DictionaryEntry(heard: "today note", replacement: "Today is {{date}}", caseSensitive: false, enabled: true, kind: .snippet),
+            DictionaryEntry(heard: "greeting", replacement: "Hello", caseSensitive: true, enabled: true, kind: .snippet),
+        ]
+
+        // Snippet entry with "Hello" must not prevent mid-sentence lowercasing of normal dictated "Hello".
+        XCTAssertEqual(TextContextAdjuster.adjust("Hello there", before: "Well, ", dictionary: dictionary), "hello there")
+        // Multi-line snippet expansion inserted at start of a new line keeps its formatting intact.
+        XCTAssertEqual(TextContextAdjuster.adjust("Best regards,\nJerome", before: "Thanks.\n", dictionary: dictionary), "Best regards,\nJerome")
+    }
+
     // MARK: Trailing `after` context
 
     func testInsertsTrailingSpaceWhenInsertingBeforeWord() {

@@ -485,6 +485,7 @@ public actor DictationPipeline {
     var speechModel = SpeechModel.parakeetV3
     private var transcriptMode = SpeechTranscriptMode.verbatim
     var speechLanguage = SpeechLanguage.auto
+    var fuzzyDictionaryMatching = true
     /// Bumped whenever the loaded models change, so a prepare() that finishes late can tell it is stale.
     private var modelGeneration = 0
     /// Bumped by every start(), stop() and cancel(), so a start() still waiting for the microphone can tell it was overtaken.
@@ -500,8 +501,8 @@ public actor DictationPipeline {
         swappableTidier = false; dictionary = nil; loadSpeechOverride = nil; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
         rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
     }
-    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, autoRouteCleanupByLanguage: Bool = true, useCustomCleanupFallback: Bool = false) {
-        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled; self.autoRouteCleanupByLanguage = autoRouteCleanupByLanguage; self.useCustomCleanupFallback = useCustomCleanupFallback
+    public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, autoRouteCleanupByLanguage: Bool = true, useCustomCleanupFallback: Bool = false, fuzzyDictionaryMatching: Bool = true) {
+        self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled; self.autoRouteCleanupByLanguage = autoRouteCleanupByLanguage; self.useCustomCleanupFallback = useCustomCleanupFallback; self.fuzzyDictionaryMatching = fuzzyDictionaryMatching
         tidier = cleanupModel.makeTidier(); swappableTidier = true; loadSpeechOverride = nil; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
         rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
     }
@@ -549,6 +550,8 @@ public actor DictationPipeline {
     public func setTranscriptMode(_ mode: SpeechTranscriptMode) { transcriptMode = mode }
     /// Language hint for Cohere Transcribe 2.0 models (`.auto` detects the language). Takes effect on the next dictation without reloading.
     public func setSpeechLanguage(_ language: SpeechLanguage) { speechLanguage = language }
+    /// Enables or disables phonetic/fuzzy dictionary matching for the next dictation.
+    public func setFuzzyDictionaryMatching(_ enabled: Bool) { fuzzyDictionaryMatching = enabled }
     /// The microphone to pin, or nil for the system default. Takes effect from the next recording.
     public func setInputDeviceUID(_ uid: String?) { preferredInputDeviceUID = uid }
     /// Enables Voice Isolation / Whisper mode (hardware VPIO + AGC when supported, plus soft gain normalization). Takes effect from the next recording.
@@ -820,8 +823,8 @@ public actor DictationPipeline {
             let selectedStore = dictionary
             // A dictionary file that failed to load must not cost the user their dictation: carry on with what did load.
             let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
-            let corrected = DictionaryReplacer.apply(raw, entries: entries)
-            DiagnosticLog.log(.pipeline, "dictionary: \(entries.count) entries · clean-up \(cleanupEnabled ? "on (\(cleanupLevel))" : "off")")
+            let corrected = DictionaryReplacer.apply(raw, entries: entries, fuzzyMatching: fuzzyDictionaryMatching)
+            DiagnosticLog.log(.pipeline, "dictionary: \(entries.count) entries (fuzzy \(fuzzyDictionaryMatching ? "on" : "off")) · clean-up \(cleanupEnabled ? "on (\(cleanupLevel))" : "off")")
             let pass = try await runCleanupPass(corrected: corrected, entries: entries, effectiveCohereMode: effectiveCohereMode)
             let cleanupSummary: String
             if let failure = pass.failure { cleanupSummary = "failed: \(failure)" }
@@ -850,7 +853,7 @@ public actor DictationPipeline {
             guard let (rawInstruction, _) = try await transcribeActiveRecording() else { return Self.emptyResult }
             let selectedStore = dictionary
             let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
-            let instruction = DictionaryReplacer.apply(rawInstruction, entries: entries)
+            let instruction = DictionaryReplacer.apply(rawInstruction, entries: entries, fuzzyMatching: fuzzyDictionaryMatching)
             guard !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 DiagnosticLog.log(.pipeline, "voice rewrite skipped: empty instruction")
                 setState(.idle)

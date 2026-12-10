@@ -71,8 +71,8 @@ struct QuickDictionarySheet: View {
     private var trimmedReplacement: String { replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canAdd: Bool { !trimmedHeard.isEmpty && !trimmedReplacement.isEmpty && !added }
     private var updatesExisting: Bool {
-        (!trimmedReplacement.isEmpty && dictionary.entries.contains { $0.replacement.caseInsensitiveCompare(trimmedReplacement) == .orderedSame })
-        || (!trimmedHeard.isEmpty && dictionary.entries.contains { $0.heard.caseInsensitiveCompare(trimmedHeard) == .orderedSame })
+        (!trimmedReplacement.isEmpty && dictionary.entries.contains { !$0.isSnippet && $0.replacement.caseInsensitiveCompare(trimmedReplacement) == .orderedSame })
+        || (!trimmedHeard.isEmpty && dictionary.entries.contains { !$0.isSnippet && $0.heard.caseInsensitiveCompare(trimmedHeard) == .orderedSame })
     }
 
     var body: some View {

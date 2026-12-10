@@ -350,4 +350,31 @@ final class RecleanHistoryTests: XCTestCase {
         let unloadsAfter = await aux.unloadCount
         XCTAssertEqual(unloadsAfter, unloadsBefore + 1, "re-enabling cleanup must unload any auxiliary copy of cleanupModel to avoid duplicate residency")
     }
+
+    func testRecleanRespectsFuzzyDictionaryMatchingSetting() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("corvanib-reclean-fuzzy-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = await MainActor.run { () -> DictionaryStore in
+            let s = DictionaryStore(fileURL: tempDir.appendingPathComponent("dictionary.json"))
+            s.add(DictionaryEntry(heard: "", replacement: "Kubernetes", enabled: true))
+            return s
+        }
+        let primary = RecleanSpyTidier(label: "TAGGER")
+        let pipeline = DictationPipeline(
+            routingTidier: primary,
+            cleanupModel: .corvanibTagger68M,
+            dictionary: store
+        )
+
+        // Default fuzzyDictionaryMatching == true fixes phonetic near-match before tidying.
+        let fuzzyOn = try await pipeline.reclean(rawText: "deploy to kubernetees", using: .corvanibTagger68M)
+        XCTAssertEqual(fuzzyOn.final, "[TAGGER] deploy to Kubernetes")
+
+        // Disabling fuzzyDictionaryMatching leaves non-exact mishearing untouched on reclean.
+        await pipeline.setFuzzyDictionaryMatching(false)
+        let fuzzyOff = try await pipeline.reclean(rawText: "deploy to kubernetees", using: .corvanibTagger68M)
+        XCTAssertEqual(fuzzyOff.final, "[TAGGER] deploy to kubernetees")
+    }
 }

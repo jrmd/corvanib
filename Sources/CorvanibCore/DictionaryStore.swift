@@ -2,21 +2,54 @@ import Foundation
 import Combine
 
 public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
+    public enum Kind: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
+        case spelling
+        case snippet
+    }
+
     public var id: UUID
     public var heard: String
     public var replacement: String
     public var caseSensitive: Bool
     public var enabled: Bool
-    public init(id: UUID = UUID(), heard: String, replacement: String, caseSensitive: Bool = false, enabled: Bool = true) {
-        self.id = id; self.heard = heard; self.replacement = replacement; self.caseSensitive = caseSensitive; self.enabled = enabled
+    public var kind: Kind
+
+    public var isSnippet: Bool {
+        get { kind == .snippet }
+        set { kind = newValue ? .snippet : .spelling }
     }
-    private enum CodingKeys: String, CodingKey { case id, heard, replacement, caseSensitive, enabled }
+
+    public init(id: UUID = UUID(), heard: String, replacement: String, caseSensitive: Bool = false, enabled: Bool = true, kind: Kind = .spelling) {
+        self.id = id; self.heard = heard; self.replacement = replacement; self.caseSensitive = caseSensitive; self.enabled = enabled; self.kind = kind
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, heard, replacement, caseSensitive, enabled, kind, isSnippet }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         heard = try c.decode(String.self, forKey: .heard); replacement = try c.decode(String.self, forKey: .replacement)
         caseSensitive = try c.decodeIfPresent(Bool.self, forKey: .caseSensitive) ?? false
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        if let decodedKind = try c.decodeIfPresent(Kind.self, forKey: .kind) {
+            kind = decodedKind
+        } else if let legacyFlag = try c.decodeIfPresent(Bool.self, forKey: .isSnippet) {
+            kind = legacyFlag ? .snippet : .spelling
+        } else {
+            kind = .spelling
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(heard, forKey: .heard)
+        try c.encode(replacement, forKey: .replacement)
+        try c.encode(caseSensitive, forKey: .caseSensitive)
+        try c.encode(enabled, forKey: .enabled)
+        if kind != .spelling {
+            try c.encode(kind, forKey: .kind)
+        }
     }
 
     /// Comma-separated heard variations, trimmed with empty fragments dropped.
@@ -76,28 +109,28 @@ public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
     public func remove(id: UUID) { entries.removeAll { $0.id == id }; flushIfNeeded() }
     public func update(_ entry: DictionaryEntry) { if let i = entries.firstIndex(where: { $0.id == entry.id }) { entries[i] = entry } }
 
-    /// Adds a spelling, merges new heard variations into an existing entry for the same word,
+    /// Adds a spelling or snippet, merges new heard variations into an existing spelling entry for the same word,
     /// or updates an entry whose `heard` matches ignoring case. Returns false when `heard` has no variations.
     @discardableResult
-    public func upsert(heard: String, replacement: String, caseSensitive: Bool = false) -> Bool {
+    public func upsert(heard: String, replacement: String, caseSensitive: Bool = false, kind: DictionaryEntry.Kind = .spelling) -> Bool {
         let variations = DictionaryEntry.parseVariations(heard)
-        let replacement = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+        let replacement = kind == .snippet ? replacement : replacement.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !variations.isEmpty else { return false }
         let normalizedHeard = variations.joined(separator: ", ")
-        if !replacement.isEmpty,
-           var existing = entries.first(where: { $0.replacement.caseInsensitiveCompare(replacement) == .orderedSame }) {
+        if kind == .spelling, !replacement.isEmpty,
+           var existing = entries.first(where: { $0.kind == .spelling && $0.replacement.caseInsensitiveCompare(replacement) == .orderedSame }) {
             existing.mergeVariations(from: normalizedHeard)
             existing.replacement = replacement
             existing.caseSensitive = caseSensitive
             existing.enabled = true
             update(existing)
             flush()
-        } else if var existing = entries.first(where: { $0.heard.caseInsensitiveCompare(normalizedHeard) == .orderedSame }) {
+        } else if var existing = entries.first(where: { $0.kind == kind && $0.heard.caseInsensitiveCompare(normalizedHeard) == .orderedSame }) {
             existing.replacement = replacement; existing.caseSensitive = caseSensitive; existing.enabled = true
             update(existing)
             flush()
         } else {
-            add(DictionaryEntry(heard: normalizedHeard, replacement: replacement, caseSensitive: caseSensitive))
+            add(DictionaryEntry(heard: normalizedHeard, replacement: replacement, caseSensitive: caseSensitive, kind: kind))
         }
         return true
     }
@@ -117,8 +150,8 @@ public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
         batching {
             for entry in incoming {
                 guard !entry.heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                if var existing = entries.first(where: { $0.heard.caseInsensitiveCompare(entry.heard) == .orderedSame }) {
-                    existing.replacement = entry.replacement; existing.caseSensitive = entry.caseSensitive; existing.enabled = entry.enabled
+                if var existing = entries.first(where: { $0.heard.caseInsensitiveCompare(entry.heard) == .orderedSame && $0.kind == entry.kind }) {
+                    existing.replacement = entry.replacement; existing.caseSensitive = entry.caseSensitive; existing.enabled = entry.enabled; existing.kind = entry.kind
                     update(existing)
                 } else {
                     add(entry)
@@ -218,8 +251,15 @@ private extension JSONEncoder { static var pretty: JSONEncoder { let e = JSONEnc
 
 public enum DictionaryReplacer {
     /// Matches against the original input once, so replacements never cascade.
-    /// Each entry's `heard` field may contain multiple comma-separated variations.
-    public static func apply(_ text: String, entries: [DictionaryEntry]) -> String {
+    /// Exact matches (including snippets and multi-word phrases) take priority over phonetic fuzzy matching.
+    public static func apply(
+        _ text: String,
+        entries: [DictionaryEntry],
+        fuzzyMatching: Bool = true,
+        date: Date = Date(),
+        locale: Locale = .current,
+        timeZone: TimeZone = .current
+    ) -> String {
         let candidates: [(entryIndex: Int, varIndex: Int, heard: String, entry: DictionaryEntry)] = entries
             .enumerated()
             .filter { $0.element.enabled }
@@ -238,7 +278,16 @@ public enum DictionaryReplacer {
             guard let regex = RegexCache.shared.regex(for: candidate.heard, caseSensitive: candidate.entry.caseSensitive) else { continue }
             for result in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
                 guard !overlaps(matches, result.range) else { continue }
-                insert((result.range, candidate.entry.replacement), into: &matches)
+                let resolved = candidate.entry.isSnippet
+                    ? SnippetExpander.expand(candidate.entry.replacement, date: date, locale: locale, timeZone: timeZone)
+                    : candidate.entry.replacement
+                insert((result.range, resolved), into: &matches)
+            }
+        }
+        if fuzzyMatching {
+            let fuzzy = PhoneticMatcher.fuzzyMatches(in: text, entries: entries, occupied: matches)
+            for match in fuzzy where !overlaps(matches, match.range) {
+                insert(match, into: &matches)
             }
         }
         let output = NSMutableString(string: text)

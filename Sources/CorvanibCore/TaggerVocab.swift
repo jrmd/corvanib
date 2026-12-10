@@ -28,7 +28,7 @@ enum TaggerVocab {
         let base = applyExplicitReplacements ? DictionaryReplacer.apply(text, entries: dictionary) : text
         var seen = Set<String>()
         let terms = dictionary
-            .filter { $0.enabled && !$0.replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .filter { $0.enabled && !$0.isSnippet && !$0.replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .map { $0.replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
             .sorted { $0.count > $1.count }
             .filter { seen.insert($0.lowercased()).inserted }

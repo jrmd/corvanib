@@ -20,7 +20,7 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }.tag(0)
             ModelsSettings(controller: controller)
                 .tabItem { Label("Models", systemImage: "cpu") }.tag(1)
-            DictionarySettings(store: controller.dictionary)
+            DictionarySettings(store: controller.dictionary, fuzzyMatching: $controller.fuzzyDictionaryMatching)
                 .tabItem { Label("Dictionary", systemImage: "character.book.closed") }.tag(2)
             AboutSettings(updates: updates)
                 .tabItem { Label("About", systemImage: "info.circle") }.tag(3)
@@ -810,21 +810,35 @@ private struct ModelLine: View {
 // MARK: - Dictionary
 
 private struct DictionarySettings: View {
+    private struct SnippetSheetTarget: Identifiable {
+        let id = UUID()
+        let entry: DictionaryEntry?
+    }
+
     @ObservedObject var store: DictionaryStore
+    @Binding var fuzzyMatching: Bool
     @State private var search = ""
+    @State private var filter: DictionaryEntryFilter = .all
     @State private var selection: UUID?
+    @State private var snippetSheet: SnippetSheetTarget?
     @FocusState private var focused: UUID?
 
     private var filtered: [DictionaryEntry] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? store.entries : store.entries.filter { $0.heard.lowercased().contains(q) || $0.replacement.lowercased().contains(q) }
+        return store.entries.filter { entry in
+            guard filter.matches(entry) else { return false }
+            return q.isEmpty || entry.heard.lowercased().contains(q) || entry.replacement.lowercased().contains(q)
+        }
     }
+
+    private var wordCount: Int { store.entries.filter { !$0.isSnippet }.count }
+    private var snippetCount: Int { store.entries.filter(\.isSnippet).count }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let error = store.persistenceError { persistenceBanner(error) }
             HStack(alignment: .top) {
-                Text("Fix names and jargon Corvanib mishears.\nReplacements run on your Mac before text is pasted.")
+                Text("Fix names and jargon Corvanib mishears, or expand spoken triggers into snippets.\nEverything runs on your Mac before text is pasted.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 HStack(spacing: 6) {
@@ -834,6 +848,7 @@ private struct DictionarySettings: View {
                 .padding(.horizontal, 10).frame(width: 180, height: 26)
                 .background(.primary.opacity(0.06), in: .capsule)
             }
+            DictionaryFilterBar(filter: $filter) { openNewSnippet() }
             VStack(spacing: 0) {
                 if store.entries.isEmpty { emptyState } else { table }
                 Divider().opacity(0.5)
@@ -842,11 +857,23 @@ private struct DictionarySettings: View {
             .onDeleteCommand { if focused == nil { removeSelected() } }
             .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(OB.cardStroke, lineWidth: 1))
-            Text("Separate multiple heard variations with commas. Match case keeps your capitals exactly. Use ••• to import a list (CSV or JSON) or export it as CSV.")
+            FuzzyMatchingToggleRow(isOn: $fuzzyMatching)
+            Text("Separate multiple heard variations with commas. Snippets support multi-line text and {{date}}, {{time}}, {{datetime}}, {{weekday}} tokens. Use ••• to import or export CSV/JSON.")
                 .font(.caption).foregroundStyle(.tertiary)
         }
         .padding(20)
-        .frame(height: 540)
+        .frame(height: 580)
+        .sheet(item: $snippetSheet) { target in
+            SnippetEditorSheet(existing: target.entry) { saved in
+                if target.entry != nil {
+                    store.update(saved)
+                    store.flush()
+                } else {
+                    store.add(saved)
+                }
+                selection = saved.id
+            }
+        }
     }
 
     /// A dictionary that could not be read or written stays visible until the next successful save.
@@ -865,9 +892,9 @@ private struct DictionarySettings: View {
     private var table: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("Word").frame(width: 170, alignment: .leading)
+                Text(filter == .snippets ? "Snippet" : "Word / Snippet").frame(width: 170, alignment: .leading)
                 Color.clear.frame(width: 16)
-                Text("Heard as").frame(maxWidth: .infinity, alignment: .leading)
+                Text(filter == .snippets ? "Trigger" : "Heard as").frame(maxWidth: .infinity, alignment: .leading)
                 Text("Match case").frame(width: 82)
                 Text("On").frame(width: 36)
             }
@@ -876,7 +903,23 @@ private struct DictionarySettings: View {
             Divider().opacity(0.5)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(filtered) { entry in row(entry) }
+                    ForEach(filtered) { entry in
+                        if entry.isSnippet {
+                            DictionarySnippetRow(
+                                entry: entry,
+                                selected: selection == entry.id,
+                                heard: bind(entry, \.heard),
+                                caseSensitive: bind(entry, \.caseSensitive),
+                                enabled: bind(entry, \.enabled),
+                                focused: $focused,
+                                onSelect: { selection = entry.id },
+                                onEdit: { snippetSheet = SnippetSheetTarget(entry: entry) }
+                            )
+                            .onChange(of: focused) { _, id in if id == entry.id { selection = entry.id } }
+                        } else {
+                            row(entry)
+                        }
+                    }
                     if filtered.isEmpty { Text("No matches").font(.callout).foregroundStyle(.tertiary).padding(24) }
                 }
             }
@@ -923,6 +966,7 @@ private struct DictionarySettings: View {
             }.padding(.top, 2)
             HStack(spacing: 8) {
                 PrimaryButton(title: "Add Word", symbol: "plus") { addWord() }.scaleEffect(0.9)
+                Button("Add Snippet…") { openNewSnippet() }.buttonStyle(GlassCapsuleStyle(small: true))
                 Button("Import…") { importList() }.buttonStyle(GlassCapsuleStyle(small: true))
             }.padding(.top, 4)
         }
@@ -942,18 +986,22 @@ private struct DictionarySettings: View {
 
     private var toolbar: some View {
         HStack(spacing: 2) {
-            Button { addWord() } label: { Image(systemName: "plus").frame(width: 28, height: 24).contentShape(Rectangle()) }
-                .accessibilityLabel("Add word").help("Add word")
+            Button { if filter == .snippets { openNewSnippet() } else { addWord() } } label: { Image(systemName: "plus").frame(width: 28, height: 24).contentShape(Rectangle()) }
+                .accessibilityLabel(filter == .snippets ? "Add snippet" : "Add word").help(filter == .snippets ? "Add snippet" : "Add word")
             Button { removeSelected() } label: { Image(systemName: "minus").frame(width: 28, height: 24).contentShape(Rectangle()) }
-                .accessibilityLabel("Remove selected word").help("Remove selected word").disabled(selection == nil)
+                .accessibilityLabel("Remove selected entry").help("Remove selected entry").disabled(selection == nil)
             Menu {
+                Button("Add Word") { addWord() }
+                Button("Add Snippet…") { openNewSnippet() }
+                Divider()
                 Button("Import…") { importList() }
                 Button("Export…") { exportList() }.disabled(store.entries.isEmpty)
             } label: { Image(systemName: "ellipsis").frame(width: 28, height: 24).contentShape(Rectangle()) }
                 .menuStyle(.button).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Import or export").help("Import or export")
+                .accessibilityLabel("More actions").help("More actions")
             Spacer()
-            Text("\(store.entries.count) words").font(.caption).foregroundStyle(.tertiary).monospacedDigit()
+            Text(snippetCount > 0 ? "\(wordCount) words · \(snippetCount) snippets" : "\(wordCount) words")
+                .font(.caption).foregroundStyle(.tertiary).monospacedDigit()
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
         .padding(.horizontal, 10).frame(height: 30)
@@ -973,10 +1021,17 @@ private struct DictionarySettings: View {
 
     private func addWord() {
         search = ""
+        if filter == .snippets { filter = .all }
         let entry = DictionaryEntry(heard: "", replacement: "")
         store.add(entry)
         selection = entry.id
         DispatchQueue.main.async { focused = entry.id }
+    }
+
+    private func openNewSnippet() {
+        search = ""
+        if filter == .words { filter = .all }
+        snippetSheet = SnippetSheetTarget(entry: nil)
     }
 
     private func removeSelected() {
