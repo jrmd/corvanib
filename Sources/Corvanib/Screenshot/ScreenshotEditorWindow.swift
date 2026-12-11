@@ -5,7 +5,7 @@ import SwiftUI
 
 @MainActor
 final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
-    private static let minimumSize = NSSize(width: 840, height: 540)
+    private static let minimumSize = NSSize(width: 900, height: 540)
     private static let topHeaderHeight: CGFloat = 52
     private static let stageHorizontalChrome: CGFloat = 128
     private static let stageVerticalChrome: CGFloat = 160

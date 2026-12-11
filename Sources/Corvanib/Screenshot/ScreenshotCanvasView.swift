@@ -157,6 +157,14 @@ struct ScreenshotCanvasView: View {
             .animation(.easeOut(duration: 0.16), value: state.toast?.id)
         }
         .clipped()
+        .onChange(of: state.selectedTool) { _, _ in
+            activeDraft = nil
+            activeTransform = nil
+            activeCropDrag = nil
+            dragStartLayout = nil
+            isGestureActive = false
+            liveCanvasRect = nil
+        }
     }
 
     private func makeLiveDocument(
