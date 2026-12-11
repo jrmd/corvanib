@@ -512,12 +512,19 @@ struct DictationIsland: View {
                 case .listening:
                     VStack(spacing: 0) {
                         HStack(spacing: 6) {
+                            NotchCorvidCompanion(
+                                phase: .listening,
+                                audioLevel: controller.audioLevel,
+                                species: controller.corvidSpecies,
+                                size: 30
+                            )
                             DitheredAudioWave(controller: controller, dotPitch: 2.0)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 26)
                             CompactWarningTimer(start: controller.listeningStartedAt, limit: controller.activeMaximumDuration)
                         }
-                        .padding(.horizontal, 14)
+                        .padding(.leading, 10)
+                        .padding(.trailing, 14)
                         .frame(height: 36)
                         if model.hasLivePreview {
                             LivePreviewLine(text: model.livePreview, fontSize: 11.5)
@@ -527,27 +534,32 @@ struct DictationIsland: View {
                     }
                 case .working(let label):
                     HStack(spacing: 7) {
-                        IslandSpinner(leadingPadding: 0)
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.corvanibBone)
+                        NotchCorvidCompanion(
+                            phase: model.phase,
+                            audioLevel: 0,
+                            species: controller.corvidSpecies,
+                            size: 28
+                        )
                         ShimmerText(text: label)
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .frame(height: 34)
                 case .pasted(let preview, _, let seconds, _):
                     HStack(spacing: 8) {
-                        ZStack {
-                            Circle().fill(LinearGradient(colors: [Color.corvanibBone, Color.corvanibAsh], startPoint: .top, endPoint: .bottom))
-                            Image(systemName: "checkmark").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Color.black)
-                        }.frame(width: 16, height: 16)
+                        NotchCorvidCompanion(
+                            phase: model.phase,
+                            audioLevel: 0,
+                            species: controller.corvidSpecies,
+                            size: 30
+                        )
                         Text(preview).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 4)
                         if let seconds {
                             Text(String(format: "%.1f s", seconds)).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.45))
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.leading, 10)
+                    .padding(.trailing, 14)
                     .frame(height: 40)
                 case .error(let title, let message, let action):
                     VStack(alignment: .leading, spacing: 4) {
@@ -587,7 +599,12 @@ struct DictationIsland: View {
             case .listening:
                 VStack(spacing: 0) {
                     row(height: h, notch: notch) {
-                        IslandMark()
+                        NotchCorvidCompanion(
+                            phase: .listening,
+                            audioLevel: controller.audioLevel,
+                            species: controller.corvidSpecies,
+                            size: min(34, h)
+                        )
                         Text("Listening").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                     } right: {
                         DitheredAudioWave(controller: controller, dotPitch: 2.0)
@@ -602,15 +619,25 @@ struct DictationIsland: View {
                 }
             case .working(let label):
                 row(height: h, notch: notch) {
-                    IslandSpinner()
+                    NotchCorvidCompanion(
+                        phase: model.phase,
+                        audioLevel: 0,
+                        species: controller.corvidSpecies,
+                        size: min(34, h)
+                    )
+                    IslandSpinner(leadingPadding: 2)
                 } right: {
-                    Image(systemName: "sparkles").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.corvanibBone)
                     ShimmerText(text: label)
                 }
             case .pasted(let preview, let app, let seconds, let verb):
                 VStack(spacing: 0) {
                     row(height: h, notch: notch) {
-                        IslandMark()
+                        NotchCorvidCompanion(
+                            phase: model.phase,
+                            audioLevel: 0,
+                            species: controller.corvidSpecies,
+                            size: min(34, h)
+                        )
                     } right: {
                         Text(app.map { "\(verb) · \($0)" } ?? verb).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                     }
@@ -631,7 +658,13 @@ struct DictationIsland: View {
                         Image(systemName: "mic.slash").font(.system(size: 12, weight: .semibold)).foregroundStyle(islandRed)
                         Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(islandRed).lineLimit(1)
                     } right: {
-                        Text("Corvanib").font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.45))
+                        NotchCorvidCompanion(
+                            phase: model.phase,
+                            audioLevel: 0,
+                            species: controller.corvidSpecies,
+                            size: min(32, h),
+                            facingLeft: true
+                        )
                     }
                     HStack(spacing: 10) {
                         Text(message).font(.system(size: 13.5)).foregroundStyle(.white).lineLimit(2).fixedSize(horizontal: false, vertical: true)
@@ -677,12 +710,42 @@ private extension IslandPhase {
     }
 }
 
-struct IslandMark: View {
-    var size: CGFloat = 22
+private struct NotchCorvidCompanion: View {
+    let phase: IslandPhase
+    let audioLevel: Float
+    let species: CorvidSpecies
+    var size: CGFloat = 32
+    var facingLeft: Bool = false
+
     var body: some View {
-        Image("CorvanibBrandMark").resizable().interpolation(.high)
-            .frame(width: size, height: size)
-            .shadow(color: Color.corvanibBone.opacity(0.35), radius: 4)
+        LivingPixelCrow(
+            phase: phase,
+            isHovered: false,
+            isDragging: false,
+            isCelebratingPaste: false,
+            audioLevel: audioLevel,
+            facingLeft: facingLeft,
+            size: size,
+            species: species,
+            showGroundShadow: false,
+            needsSetup: false
+        )
+        // Subtle moonlight lift so dark corvids (Carrion Crow, Raven, Rook) stay crisp against pure #000 notch black.
+        .shadow(color: Color.corvanibBone.opacity(0.24), radius: 2, x: 0, y: 0)
+        .overlay {
+            CrowPizazzOverlay(
+                phase: phase,
+                isHovered: false,
+                isDragging: false,
+                isCelebratingPaste: false,
+                audioLevel: audioLevel,
+                crowOriginOffset: CGPoint(x: 0, y: 4),
+                species: species
+            )
+            .frame(width: size + 24, height: size + 16)
+            .allowsHitTesting(false)
+        }
+        .frame(width: size, height: size)
     }
 }
 
