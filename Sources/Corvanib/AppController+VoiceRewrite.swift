@@ -117,7 +117,8 @@ extension AppController {
             return
         }
         do {
-            try await pipeline.start()
+            disableLiveStreamForRewrite()
+            try await pipeline.start(liveStreaming: false)
             guard !Task.isCancelled else { pendingRewriteSelection = nil; resetTriggerSessions(); return }
             if !rewriteTriggerMachine.isSessionActive {
                 DiagnosticLog.log(.app, "rewrite shortcut released while the microphone was opening")

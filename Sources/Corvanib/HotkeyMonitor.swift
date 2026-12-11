@@ -14,6 +14,8 @@ import CorvanibCore
 /// are read and written there without locking.
 final class HotkeyMonitor {
     private static let escapeKeyCode = 53
+    /// Quick taps of the Fn/Globe key also emit a plain keyDown/keyUp with this code; ignore it for user-activity bailout.
+    private static let globeKeyCode = 179
     /// Marker placed on Corvanib's own synthetic key events (such as ⌘C for reading selections) so the tap
     /// passes them through without altering held-modifier tracking.
     static let syntheticEventTag: Int64 = 0x4352564E
@@ -22,6 +24,7 @@ final class HotkeyMonitor {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var monitors: [Any] = []
+    private var userActivityMonitors: [Any] = []
     private var tracker = ShortcutTracker()
     /// Keys and buttons whose press was consumed, so their repeats, drags and release are consumed too and the app
     /// never sees half a click.
@@ -41,6 +44,11 @@ final class HotkeyMonitor {
     /// Called instead of `handler` when held state is dropped synthetically (e.g. event tap disabled or
     /// shortcut capture started), so callers can stop active holds without treating it as a quick tap.
     var onForceRelease: (() -> Void)?
+    /// Optional callback invoked when the user clicks or presses a non-shortcut key while live in-field streaming is active.
+    /// Setting this to non-nil temporarily monitors mouse clicks; clearing it to nil removes all overhead.
+    var onUserInputActivity: (() -> Void)? {
+        didSet { updateUserActivityMonitors() }
+    }
 
     var isUsingEventTap: Bool { tap != nil }
 
@@ -54,6 +62,7 @@ final class HotkeyMonitor {
     deinit {
         stopEventTap()
         stopMonitors()
+        stopUserActivityMonitors()
     }
 
     /// Upgrades from passive NSEvent monitors to an active event tap once Accessibility permission is granted.
@@ -159,6 +168,9 @@ final class HotkeyMonitor {
             if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return swallowedKeys.contains(keyCode) ? nil : pass }
             keyDown(keyCode, flags: flags)
             if isSwallowed(key: keyCode) { swallowedKeys.insert(keyCode); return nil }
+            if keyCode != Self.escapeKeyCode && keyCode != Self.globeKeyCode {
+                onUserInputActivity?()
+            }
             return pass
         case .keyUp:
             update(.keyUp(keyCode, flags: flags))
@@ -206,6 +218,32 @@ final class HotkeyMonitor {
         monitors.removeAll()
     }
 
+    private func updateUserActivityMonitors() {
+        stopUserActivityMonitors()
+        guard onUserInputActivity != nil else { return }
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
+            self?.onUserInputActivity?()
+        }) {
+            userActivityMonitors.append(global)
+        }
+        // Ignore clicks on floating/status-level Corvanib overlays (e.g. clicking Stop on the Floating Pill),
+        // while still bailing out if the user clicks inside a normal Corvanib window.
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            if event.window?.level == .normal {
+                self?.onUserInputActivity?()
+            }
+            return event
+        }) {
+            userActivityMonitors.append(local)
+        }
+    }
+
+    private func stopUserActivityMonitors() {
+        for monitor in userActivityMonitors { NSEvent.removeMonitor(monitor) }
+        userActivityMonitors.removeAll()
+    }
+
     private func handle(_ event: NSEvent) {
         // Without a tap nothing can be consumed, but a recording must still not trigger the shortcuts.
         guard !isCapturing else { return }
@@ -213,7 +251,11 @@ final class HotkeyMonitor {
         switch event.type {
         case .keyDown:
             guard !event.isARepeat else { return }
-            keyDown(Int(event.keyCode), flags: flags)
+            let code = Int(event.keyCode)
+            keyDown(code, flags: flags)
+            if code != Self.escapeKeyCode && code != Self.globeKeyCode && !isSwallowed(key: code) {
+                onUserInputActivity?()
+            }
         case .keyUp: update(.keyUp(Int(event.keyCode), flags: flags))
         case .flagsChanged: update(.flagsChanged(Int(event.keyCode), flags: flags))
         case .otherMouseDown: update(.buttonDown(event.buttonNumber, flags: flags))

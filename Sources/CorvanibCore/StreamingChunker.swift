@@ -172,6 +172,10 @@ public struct StreamingChunker: Sendable {
     private var nextChunkIndex = 0
 
     public var bufferedSampleCount: Int { pendingSamples.count }
+    public var hasSpeechBuffered: Bool { hasSpeechInPending }
+    public var speechBufferedSampleCount: Int { hasSpeechInPending ? max(0, analyzedUpTo - trailingSilenceSamples) : 0 }
+    public var trailingSilenceSampleCount: Int { trailingSilenceSamples }
+    public func snapshotPendingSamples() -> [Float] { pendingSamples }
     internal var hasAlignedFrameEnergies: Bool { analyzedUpTo == frameEnergies.count * config.frameSamples }
 
     public init(config: Config = .default) {

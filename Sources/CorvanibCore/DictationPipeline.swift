@@ -204,6 +204,8 @@ private final class Capture: @unchecked Sendable {
     private let levels: Broadcast<Float>
     private let onLimit: @Sendable () -> Void
     private let onChunk: (@Sendable (AudioChunk) -> Void)?
+    private let onSamples: (@Sendable ([Float]) -> Void)?
+    private let shortFallbackLimit: Int
     private let preferredDeviceUID: String?
     private let voiceIsolationEnabled: Bool
     private let sampleCap: Int
@@ -213,15 +215,20 @@ private final class Capture: @unchecked Sendable {
         voiceIsolationEnabled: Bool = false,
         streaming: Bool = false,
         onChunk: (@Sendable (AudioChunk) -> Void)? = nil,
+        onSamples: (@Sendable ([Float]) -> Void)? = nil,
         onLimit: @escaping @Sendable () -> Void
     ) {
         self.levels = levels
         self.preferredDeviceUID = preferredDeviceUID
         self.voiceIsolationEnabled = voiceIsolationEnabled
         self.onChunk = onChunk
+        self.onSamples = onSamples
+        self.shortFallbackLimit = 3 * PipelineRules.sampleRate
         self.onLimit = onLimit
-        self.sampleCap = PipelineRules.maximumSamples(streaming: streaming)
-        if streaming {
+        self.sampleCap = PipelineRules.maximumSamples(streaming: streaming || onSamples != nil)
+        if onSamples != nil {
+            self.samples.reserveCapacity(self.shortFallbackLimit)
+        } else if streaming {
             self.chunker = StreamingChunker()
         } else {
             self.samples.reserveCapacity(PipelineRules.sampleRate * 10)
@@ -270,7 +277,7 @@ private final class Capture: @unchecked Sendable {
         do {
             isolationStatus = try MicrophoneInput.start(
                 engine,
-                bufferSize: 4096,
+                bufferSize: onSamples != nil ? 1024 : 4096,
                 preferredDeviceUID: preferredDeviceUID,
                 voiceIsolation: tryVoiceIsolation
             ) { [weak self] buffer, _ in
@@ -327,7 +334,16 @@ private final class Capture: @unchecked Sendable {
                 if room > 0 {
                     let accepted = data.count <= room ? data : Array(data.prefix(room))
                     self.totalSamplesCaptured += accepted.count
-                    if self.chunker != nil {
+                    if let onSamples = self.onSamples {
+                        // Forward while holding `lock` so no sample buffer can ever race past `Capture.stop()`.
+                        onSamples(accepted)
+                        // Retain a tiny bounded prefix (<= 3 s) for batch fallback if sliding-window returns empty on ultra-short clips.
+                        if self.totalSamplesCaptured <= self.shortFallbackLimit {
+                            self.samples.append(contentsOf: accepted)
+                        } else if !self.samples.isEmpty {
+                            self.samples.removeAll(keepingCapacity: false)
+                        }
+                    } else if self.chunker != nil {
                         // Enqueue while holding `lock` so no live chunk can ever race past `Capture.stop()`'s `finalChunk`.
                         for chunk in self.chunker!.append(accepted) {
                             self.onChunk?(chunk)
@@ -443,9 +459,10 @@ public actor DictationPipeline {
     private let stateEvents = Broadcast<DictationState>(.idle)
     private let pipelineEvents = Broadcast<PipelineEvent>()
     private let partialTranscriptEvents = Broadcast<String>("")
+    private let liveTranscriptEvents = Broadcast<LiveTranscriptUpdate>(.empty)
     var currentState: DictationState = .idle
     private enum SpeechEngine: Sendable {
-        case parakeet(AsrManager)
+        case parakeet(AsrManager, AsrModels)
         case cohere(CoherePipeline, CoherePipeline.LoadedModels)
     }
     private var speechEngine: SpeechEngine?
@@ -454,6 +471,7 @@ public actor DictationPipeline {
     private var capture: Capture?
     private var pendingCapture: Capture?
     private var streamingSession: StreamingTranscriptionSession?
+    private var liveRollingSession: LiveRollingTranscriptionSession?
     private var tidier: any TextTidying
     /// At most one secondary tidier kept warm for custom multilingual fallback or on-demand re-clean.
     var auxiliaryTidier: (model: CleanupModel, tidier: any TextTidying, prepared: Bool)?
@@ -482,6 +500,7 @@ public actor DictationPipeline {
     private var preferredInputDeviceUID: String?
     private var voiceIsolationEnabled = false
     private var streamingEnabled = true
+    private var liveInFieldStreaming = false
     private var activeCohereTranscriptMode: SpeechTranscriptMode?
     var speechModel = SpeechModel.parakeetV3
     private var transcriptMode = SpeechTranscriptMode.verbatim
@@ -574,8 +593,11 @@ public actor DictationPipeline {
     public func setVoiceIsolationEnabled(_ enabled: Bool) { voiceIsolationEnabled = enabled }
     /// Enables or disables VAD-chunked background streaming transcription. Takes effect from the next recording.
     public func setStreamingEnabled(_ enabled: Bool) { streamingEnabled = enabled }
+    /// Enables or disables low-latency live in-field streaming (rolling-tail ASR hypotheses + live `TaggerTidier` cleanup).
+    /// Takes effect from the next recording unless overridden per call in `start(liveStreaming:)`.
+    public func setLiveInFieldStreaming(_ enabled: Bool) { liveInFieldStreaming = enabled }
     /// Current recording duration ceiling based on whether streaming chunking is active.
-    public var activeMaximumDuration: TimeInterval { streamingEnabled ? Self.streamingMaximumDuration : Self.maximumDuration }
+    public var activeMaximumDuration: TimeInterval { (streamingEnabled || liveInFieldStreaming) ? Self.streamingMaximumDuration : Self.maximumDuration }
     /// Choosing a different speech model unloads the current one; call `prepare()` to load it.
     public func setSpeechModel(_ model: SpeechModel) { if model != speechModel { speechModel = model; speechEngine = nil; speechReady = false; modelGeneration &+= 1 } }
     /// Choosing a different clean-up model unloads the current one; call `prepare()` to download and load the new one.
@@ -644,6 +666,8 @@ public actor DictationPipeline {
     public var events: AsyncStream<PipelineEvent> { pipelineEvents.stream() }
     /// Live stitched partial transcript emitted as VAD chunks finish transcribing during recording.
     public var partialTranscriptStream: AsyncStream<String> { partialTranscriptEvents.stream() }
+    /// Structured live transcript updates (committed prefix + volatile tail + refined full text) emitted during active recording.
+    public var liveTranscriptStream: AsyncStream<LiveTranscriptUpdate> { liveTranscriptEvents.stream() }
     func setState(_ value: DictationState) {
         currentState = value; stateEvents.send(value)
         if case .error(let error) = value { DiagnosticLog.log(.pipeline, "state error · \(error.kind): \(error.message)") }
@@ -679,7 +703,7 @@ public actor DictationPipeline {
                     DiagnosticLog.log(.models, "speech model files ready after \(took()) · \(DiagnosticLog.memory())")
                     let manager = AsrManager(config: .default); try await manager.loadModels(models)
                     try ensureCurrent(generation)
-                    self.speechEngine = .parakeet(manager)
+                    self.speechEngine = .parakeet(manager, models)
                     speechReady = true
                     DiagnosticLog.log(.models, "speech model loaded after \(took()) · \(DiagnosticLog.memory())")
                 } else if let cohereModel = speech.cohereModel {
@@ -765,7 +789,7 @@ public actor DictationPipeline {
         guard generation == modelGeneration else { throw DictationError(.modelChanged, "The model changed while it was loading.") }
     }
     var isError: Bool { if case .error = currentState { return true }; return false }
-    public func start() async throws {
+    public func start(liveStreaming: Bool? = nil) async throws {
         guard (currentState == .idle || isError), speechEngine != nil else { throw DictationError(.modelsNotReady, "Prepare models before recording, and wait for any current dictation to finish.") }
         startToken &+= 1
         let token = startToken
@@ -781,10 +805,14 @@ public actor DictationPipeline {
             guard granted else { throw DictationError(.microphoneDenied, "Microphone access was denied.") }
             guard let activeEngine = speechEngine else { throw DictationError(.modelsNotReady, "The speech model was unloaded before recording started.") }
             partialTranscriptEvents.send("")
+            liveTranscriptEvents.send(.empty)
             let events = pipelineEvents
             let partials = partialTranscriptEvents
+            let liveUpdates = liveTranscriptEvents
             let effectiveCohereMode = currentEffectiveCohereMode()
-            let liveEntries: [DictionaryEntry] = if streamingEnabled, let selectedStore = dictionary {
+            let useLiveInField = liveStreaming ?? liveInFieldStreaming
+            let needsLiveDictionary = streamingEnabled || useLiveInField
+            let liveEntries: [DictionaryEntry] = if needsLiveDictionary, let selectedStore = dictionary {
                 await MainActor.run { selectedStore.entries }
             } else {
                 []
@@ -793,12 +821,61 @@ public actor DictationPipeline {
                 DiagnosticLog.log(.pipeline, "start overtaken while loading dictionary for streaming")
                 return
             }
-            let session: StreamingTranscriptionSession?
-            if streamingEnabled {
+
+            var session: StreamingTranscriptionSession?
+            var liveSession: LiveRollingTranscriptionSession?
+            var onChunk: (@Sendable (AudioChunk) -> Void)?
+            var onSamples: (@Sendable ([Float]) -> Void)?
+
+            if useLiveInField {
                 let model = speechModel
                 let mode = effectiveCohereMode
                 let language = speechLanguage
-                session = StreamingTranscriptionSession(
+                let activeTidier = self.tidier
+                let canUseTagger = cleanupEnabled && cleanupModel.isTagger && tidierPrepared
+                let tidyHandler: LiveTranscriptRefiner.TidyHandler?
+                if canUseTagger {
+                    tidyHandler = { @Sendable (text: String, dict: [DictionaryEntry], level: CleanupLevel) async throws -> String in
+                        try await activeTidier.tidy(text, dictionary: dict, level: level)
+                    }
+                } else {
+                    tidyHandler = nil
+                }
+                let refiner = LiveTranscriptRefiner(
+                    dictionary: liveEntries,
+                    fuzzyDictionaryMatching: fuzzyDictionaryMatching,
+                    cleanupEnabled: cleanupEnabled,
+                    cleanupModel: cleanupModel,
+                    cleanupLevel: cleanupLevel,
+                    tidierPrepared: tidierPrepared,
+                    speechModel: model,
+                    speechLanguage: language,
+                    autoRouteCleanupByLanguage: autoRouteCleanupByLanguage,
+                    languageDetector: languageDetector,
+                    tidyHandler: tidyHandler
+                )
+                let rollingConfig = LiveRollingConfig.forSpeechModel(model)
+                let startedLive = LiveRollingTranscriptionSession(
+                    config: rollingConfig,
+                    dictionary: liveEntries,
+                    preserveLeadingCase: language == .german,
+                    refiner: refiner,
+                    transcribe: { chunkSamples in
+                        try await Self.transcribeSamples(chunkSamples, using: activeEngine, model: model, mode: mode, language: language)
+                    },
+                    onUpdate: { update in
+                        partials.send(update.fullText)
+                        liveUpdates.send(update)
+                    }
+                )
+                liveSession = startedLive
+                onSamples = { @Sendable samples in startedLive.enqueue(samples) }
+                DiagnosticLog.log(.pipeline, "live rolling streaming active · model \(model.shortName) · min \(rollingConfig.minimumHypothesisSamples) samples · step \(rollingConfig.hypothesisStepSamples) samples · tagger live: \(canUseTagger)")
+            } else if streamingEnabled {
+                let model = speechModel
+                let mode = effectiveCohereMode
+                let language = speechLanguage
+                let chunkSession = StreamingTranscriptionSession(
                     minimumSamples: PipelineRules.minimumSamples,
                     dictionary: liveEntries,
                     preserveLeadingCase: language == .german,
@@ -807,20 +884,20 @@ public actor DictationPipeline {
                     },
                     onPartialTranscript: { text in
                         partials.send(text)
+                        liveUpdates.send(LiveTranscriptUpdate(committed: text, volatile: "", fullText: text, isFinal: false))
                     }
                 )
-            } else {
-                session = nil
+                session = chunkSession
+                onChunk = { @Sendable chunk in chunkSession.enqueue(chunk) }
             }
-            let onChunk: (@Sendable (AudioChunk) -> Void)? = session.map { activeSession in
-                { @Sendable chunk in activeSession.enqueue(chunk) }
-            }
+
             let capture = Capture(
                 levels: levelEvents,
                 preferredDeviceUID: preferredInputDeviceUID,
                 voiceIsolationEnabled: voiceIsolationEnabled,
-                streaming: streamingEnabled,
+                streaming: session != nil,
                 onChunk: onChunk,
+                onSamples: onSamples,
                 onLimit: { events.send(.maxDurationReached) }
             )
             pendingCapture = capture
@@ -829,6 +906,7 @@ public actor DictationPipeline {
             } catch {
                 if pendingCapture === capture { pendingCapture = nil }
                 session?.cancel()
+                liveSession?.cancel()
                 throw error
             }
             if pendingCapture === capture { pendingCapture = nil }
@@ -836,10 +914,12 @@ public actor DictationPipeline {
             guard PipelineRules.isCurrent(start: token, current: startToken) else {
                 DiagnosticLog.log(.pipeline, "start overtaken while microphone was opening")
                 session?.cancel()
+                liveSession?.cancel()
                 _ = try? await capture.stop()
                 return
             }
             self.streamingSession = session
+            self.liveRollingSession = liveSession
             self.activeCohereTranscriptMode = effectiveCohereMode
             self.capture = capture
         } catch let error as CancellationError {
@@ -949,9 +1029,13 @@ public actor DictationPipeline {
             pendingCapture = nil
             let pendingSession = self.streamingSession
             self.streamingSession = nil
+            let pendingLiveSession = self.liveRollingSession
+            self.liveRollingSession = nil
             self.activeCohereTranscriptMode = nil
             pendingSession?.cancel()
+            pendingLiveSession?.cancel()
             partialTranscriptEvents.send("")
+            liveTranscriptEvents.send(.empty)
             if let pending { _ = try? await pending.stop() }
             setState(.idle)
             return nil
@@ -959,17 +1043,22 @@ public actor DictationPipeline {
         setState(.transcribing); self.capture = nil
         let session = self.streamingSession
         self.streamingSession = nil
+        let liveSession = self.liveRollingSession
+        self.liveRollingSession = nil
         let effectiveCohereMode = self.activeCohereTranscriptMode ?? currentEffectiveCohereMode()
         self.activeCohereTranscriptMode = nil
         defer {
             session?.cancel()
+            liveSession?.cancel()
             partialTranscriptEvents.send("")
+            liveTranscriptEvents.send(.empty)
         }
         let captured = try await capture.stop()
         try Task.checkCancellation()
         // An accidental tap of the hotkey is not an error, it is just nothing to transcribe.
         guard PipelineRules.isTranscribable(captured.totalSamples) else {
             session?.cancel()
+            liveSession?.cancel()
             DiagnosticLog.log(.pipeline, "recording too short to transcribe (\(captured.totalSamples) samples)")
             setState(.idle)
             return nil
@@ -977,7 +1066,23 @@ public actor DictationPipeline {
         let transcribeStart = Date()
         let raw: String
         let chunks: [TranscribedChunk]
-        if let session {
+        if let liveSession {
+            DiagnosticLog.log(.pipeline, "finishing live rolling streaming · \(captured.totalSamples) total samples · \(DiagnosticLog.memory())")
+            let result = try await withTaskCancellationHandler {
+                try await liveSession.finishWithChunks()
+            } onCancel: {
+                liveSession.cancel()
+            }
+            if result.text.isEmpty, !captured.samples.isEmpty, let speechEngine {
+                DiagnosticLog.log(.pipeline, "live rolling stream returned empty on short clip (\(captured.samples.count) samples); falling back to batch transcribe")
+                raw = try await Self.transcribeSamples(captured.samples, using: speechEngine, model: speechModel, mode: effectiveCohereMode, language: speechLanguage)
+                chunks = []
+            } else {
+                raw = result.text
+                chunks = result.chunks
+            }
+            DiagnosticLog.log(.pipeline, "live rolling streaming finished in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(liveSession.chunksTranscribed) chunk(s) · \(raw.count) characters · \(DiagnosticLog.memory())")
+        } else if let session {
             if let finalChunk = captured.finalChunk {
                 session.enqueue(finalChunk)
             }
@@ -1031,7 +1136,7 @@ public actor DictationPipeline {
         language: SpeechLanguage
     ) async throws -> String {
         switch speechEngine {
-        case .parakeet(let manager):
+        case .parakeet(let manager, _):
             var decoderState = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
             return try await manager.transcribe(samples, decoderState: &decoderState).text.trimmingCharacters(in: .whitespacesAndNewlines)
         case .cohere(let coherePipeline, let models):
@@ -1143,9 +1248,13 @@ public actor DictationPipeline {
         pendingCapture = nil
         let session = streamingSession
         streamingSession = nil
+        let liveSession = liveRollingSession
+        liveRollingSession = nil
         activeCohereTranscriptMode = nil
         session?.cancel()
+        liveSession?.cancel()
         partialTranscriptEvents.send("")
+        liveTranscriptEvents.send(.empty)
         if let active { _ = try? await active.stop() }
         if currentState == .listening { setState(.idle) }
     }

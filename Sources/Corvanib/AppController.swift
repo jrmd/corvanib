@@ -103,6 +103,17 @@ final class AppController: ObservableObject {
     @Published var smartSpacingAndCasing = UserDefaults.standard.object(forKey: "smartSpacingAndCasing") as? Bool ?? true {
         didSet { UserDefaults.standard.set(smartSpacingAndCasing, forKey: "smartSpacingAndCasing") }
     }
+    /// Opt-in Beta: streams raw words live into the focused input box and visibly reworks them as you speak.
+    @Published var liveTextStreamingEnabled = UserDefaults.standard.bool(forKey: "liveTextStreamingEnabled") {
+        didSet {
+            guard liveTextStreamingEnabled != oldValue else { return }
+            UserDefaults.standard.set(liveTextStreamingEnabled, forKey: "liveTextStreamingEnabled")
+            DiagnosticLog.log(.settings, "live text streaming \(liveTextStreamingEnabled ? "on" : "off")")
+            Task { [pipeline, liveTextStreamingEnabled] in
+                await pipeline.setLiveInFieldStreaming(liveTextStreamingEnabled)
+            }
+        }
+    }
     /// The pinned microphone's UID; nil follows the system default. Keeping Bluetooth headsets out of their phone-quality mode is the usual reason to pin one.
     @Published var preferredInputDeviceUID = UserDefaults.standard.string(forKey: "preferredInputDeviceUID") {
         didSet {
@@ -313,8 +324,10 @@ final class AppController: ObservableObject {
     private var muteTask: Task<Void, Never>?
     private var levelTask: Task<Void, Never>?
     private var partialTranscriptTask: Task<Void, Never>?
+    private var liveTranscriptTask: Task<Void, Never>?
     private var progressTask: Task<Void, Never>?
     private var eventsTask: Task<Void, Never>?
+    private let liveStreamSession = LiveTextStreamSession()
     /// The one chain every recording step runs on, so a release can never overtake a press.
     private var flowTask: Task<Void, Never>?
     private var prepareTask: Task<Void, Error>?
@@ -498,6 +511,9 @@ final class AppController: ObservableObject {
             self?.handleForcedHotkeyRelease()
         }
         subscribeToPipeline()
+        if liveTextStreamingEnabled {
+            Task { [pipeline] in await pipeline.setLiveInFieldStreaming(true) }
+        }
         observeMemoryPressure()
         BrandAssets.applyDockIcon()
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { _, _ in Task { @MainActor in BrandAssets.applyDockIcon() } }
@@ -512,9 +528,8 @@ final class AppController: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] note in
-            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
-            Task { @MainActor in self?.lastTargetApplication = app }
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            Task { @MainActor in self?.handleActivatedApplication(app) }
         }
         activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.refreshPermissions() }
@@ -576,7 +591,7 @@ final class AppController: ObservableObject {
     /// The choices that change which code paths dictation takes; none of them identify the user.
     private func logSettings() {
         let speechSummary = speechModel.isCohere ? "\(speechModel.shortName) (\(speechTranscriptMode.rawValue), \(speechLanguage.rawValue))" : speechModel.shortName
-        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · smart context \(smartSpacingAndCasing) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · alternate shortcut \(!alternateHotkey.isEmpty) · rewrite shortcut \(!rewriteHotkey.isEmpty) · sounds \(playSounds)")
+        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · smart context \(smartSpacingAndCasing) · live stream \(liveTextStreamingEnabled) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · alternate shortcut \(!alternateHotkey.isEmpty) · rewrite shortcut \(!rewriteHotkey.isEmpty) · sounds \(playSounds)")
         DiagnosticLog.log(.settings, "models on disk: speech \(speechModel.isInstalled) · clean-up \(cleanupModel.isInstalled) · flagged ready \(modelsReady) · launch at login \(launchAtLogin)")
         DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
     }
@@ -884,10 +899,43 @@ final class AppController: ObservableObject {
             isPracticing = false
             return
         }
+        let shouldAttemptLiveStream = liveTextStreamingEnabled
+            && outputMode == .paste
+            && !isPracticing
+            && pendingRewriteSelection == nil
+        if shouldAttemptLiveStream && (isSelfFrontmost || NSApp.isActive) && !hasFocusedOwnTextInput {
+            await restoreTargetApplicationIfNeeded()
+            guard !Task.isCancelled, dictationTriggerMachine.isSessionActive else {
+                isPracticing = false
+                return
+            }
+        }
+        _ = liveStreamSession.begin(
+            enabled: shouldAttemptLiveStream,
+            outputMode: outputMode,
+            isVoiceRewrite: pendingRewriteSelection != nil,
+            isPracticing: isPracticing,
+            smartSpacingAndCasing: smartSpacingAndCasing,
+            hasFocusedOwnTextInput: hasFocusedOwnTextInput,
+            onBailOut: { [weak self] in
+                self?.hotkeyMonitor?.onUserInputActivity = nil
+            }
+        )
+        let useLiveStreaming = liveStreamSession.isActivelyStreaming
+        if useLiveStreaming {
+            hotkeyMonitor?.onUserInputActivity = { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.liveStreamSession.bailOut(reason: "user input")
+                }
+            }
+        } else {
+            hotkeyMonitor?.onUserInputActivity = nil
+        }
         do {
-            try await pipeline.start()
+            try await pipeline.start(liveStreaming: useLiveStreaming)
             guard !Task.isCancelled else {
                 isPracticing = false
+                detachAndResetLiveStream()
                 resetTriggerSessions()
                 return
             }
@@ -898,10 +946,12 @@ final class AppController: ObservableObject {
             }
         } catch is CancellationError {
             isPracticing = false
+            detachAndResetLiveStream()
             resetTriggerSessions()
             DiagnosticLog.log(.app, "begin cancelled")
         } catch {
             isPracticing = false
+            detachAndResetLiveStream()
             resetTriggerSessions()
             DiagnosticLog.log(.app, "begin failed: \(DiagnosticLog.describe(error))")
             errorMessage = AppController.localizedMessage(for: error)
@@ -915,17 +965,26 @@ final class AppController: ObservableObject {
             return
         }
         lastError = nil
+        liveStreamSession.pausePendingLiveUpdates()
         let speakingDuration = currentSpeakingDuration()
         do {
             let result = try await pipeline.stop()
+            hotkeyMonitor?.onUserInputActivity = nil
             errorMessage = nil
             cleanupNotice = result.cleanupFailure
             languageRoutingNotice = AppController.localizedRoutingNotice(for: result)
             // A tap or a no-op produces an empty result: nothing to paste, nothing to report, and the practice stays open.
-            guard !result.final.isEmpty else { DiagnosticLog.log(.app, "finish: nothing to insert"); return }
+            guard !result.final.isEmpty else {
+                liveStreamSession.cancel()
+                DiagnosticLog.log(.app, "finish: nothing to insert")
+                return
+            }
             lastResult = result
             cleanupDuration = result.cleanupDuration
-            if isPracticing { isPracticing = false } else {
+            if isPracticing {
+                isPracticing = false
+                liveStreamSession.reset()
+            } else {
                 history.record(
                     result.final,
                     raw: result.raw,
@@ -934,12 +993,38 @@ final class AppController: ObservableObject {
                     cleanupSkippedReason: result.cleanupSkippedReason
                 )
                 recordDictationStats(text: result.final, speakingDuration: speakingDuration)
-                deliver(result.final, seconds: result.cleanupDuration)
+                let outcome = liveStreamSession.finish(finalText: result.final, dictionary: dictionary.entries)
+                switch outcome {
+                case .appliedInPlace(let appName):
+                    lastInserted = result.final
+                    OverlayPresenter.shared.showPasted(
+                        text: result.final,
+                        appName: appName,
+                        seconds: result.cleanupDuration,
+                        verb: String(localized: "Typed", comment: "Overlay label after a dictation was live-streamed directly into the frontmost app.")
+                    )
+                case .useStandardInsertion:
+                    deliver(result.final, seconds: result.cleanupDuration)
+                case .bailedOutCopyFallback(let reason):
+                    DiagnosticLog.log(.insert, "live stream finished with clipboard fallback (\(reason))")
+                    lastInserted = result.final
+                    TextInserter.copyOnly(result.final)
+                    let message = String(localized: "Live typing paused — full text copied", comment: "Overlay notice shown when live in-field streaming paused after focus change or user input and copied the complete transcript to the clipboard.")
+                    notice = message
+                    OverlayPresenter.shared.showPasted(
+                        text: result.final,
+                        appName: nil,
+                        seconds: result.cleanupDuration,
+                        verb: message
+                    )
+                }
             }
         } catch is CancellationError {
             isPracticing = false
+            detachAndResetLiveStream()
             DiagnosticLog.log(.app, "finish cancelled")
         } catch {
+            detachAndResetLiveStream()
             DiagnosticLog.log(.app, "finish failed: \(DiagnosticLog.describe(error))")
             errorMessage = AppController.localizedMessage(for: error)
             status = .error
@@ -953,6 +1038,12 @@ final class AppController: ObservableObject {
         DiagnosticLog.log(.app, "manual stop requested while \(status)")
         isPracticing = false
         pendingRewriteSelection = nil
+        hotkeyMonitor?.onUserInputActivity = nil
+        if wasListening {
+            liveStreamSession.cancel()
+        } else {
+            liveStreamSession.reset()
+        }
         hotkeyMonitor?.reset()
         hotkeyTrigger.reset()
         alternateTrigger.reset()
@@ -1081,6 +1172,8 @@ final class AppController: ObservableObject {
         DiagnosticLog.log(.app, "Esc pressed while listening")
         isPracticing = false
         pendingRewriteSelection = nil
+        hotkeyMonitor?.onUserInputActivity = nil
+        liveStreamSession.cancel()
         resetTriggerSessions()
         await pipeline.cancel()
         OverlayPresenter.shared.dismiss()
@@ -1176,6 +1269,26 @@ final class AppController: ObservableObject {
     }
 
     // MARK: Voice Rewrite bridge helpers
+
+    func disableLiveStreamForRewrite() {
+        detachAndResetLiveStream()
+    }
+
+    private func detachAndResetLiveStream() {
+        hotkeyMonitor?.onUserInputActivity = nil
+        liveStreamSession.reset()
+    }
+
+    private func handleActivatedApplication(_ app: NSRunningApplication) {
+        if app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            lastTargetApplication = app
+        }
+        if liveStreamSession.isActivelyStreaming,
+           let targetPID = liveStreamSession.targetPID,
+           app.processIdentifier != targetPID {
+            liveStreamSession.bailOut(reason: "switched application")
+        }
+    }
 
     func clearTransientMessages() { errorMessage = nil; lastError = nil; notice = nil; languageRoutingNotice = nil }
     func clearLastError() { lastError = nil }
@@ -1488,6 +1601,7 @@ final class AppController: ObservableObject {
                         ignoreNextPipelineError = false
                         status = .idle
                     } else {
+                        detachAndResetLiveStream()
                         resetTriggerSessions()
                         lastError = error
                         errorMessage = AppController.localizedMessage(for: error)
@@ -1503,6 +1617,13 @@ final class AppController: ObservableObject {
         partialTranscriptTask = Task {
             let stream = await pipeline.partialTranscriptStream
             for await partial in stream { liveTranscript = partial }
+        }
+        liveTranscriptTask = Task {
+            let stream = await pipeline.liveTranscriptStream
+            for await update in stream {
+                guard status == .listening, pendingRewriteSelection == nil else { continue }
+                liveStreamSession.apply(update, dictionary: dictionary.entries)
+            }
         }
         progressTask = Task {
             let stream = await pipeline.progress

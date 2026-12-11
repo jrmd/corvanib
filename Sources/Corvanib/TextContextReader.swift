@@ -18,6 +18,18 @@ enum TextContextReader {
         guard AXIsProcessTrusted(), let element = focusedElement() else { return nil }
         guard !isSecureElement(element) else { return nil }
         guard let range = selectedRange(of: element) else { return nil }
+        return readContext(for: element, range: range, beforeLimit: beforeLimit, afterLimit: afterLimit)
+    }
+
+    /// Reads surrounding characters for an already-resolved non-secure AX element and selection range,
+    /// avoiding redundant AX IPC roundtrips when the caller already probed focus and selection.
+    static func readContext(
+        for element: AXUIElement,
+        range: CFRange,
+        beforeLimit: Int = defaultBeforeLimit,
+        afterLimit: Int = defaultAfterLimit
+    ) -> TextContext? {
+        guard beforeLimit >= 0, afterLimit >= 0 else { return nil }
 
         // Prefer parameterized range lookup so large documents do not copy their entire buffer over IPC.
         if let context = readContextParameterized(element: element, range: range, beforeLimit: beforeLimit, afterLimit: afterLimit) {
@@ -72,14 +84,14 @@ enum TextContextReader {
 
     // MARK: Accessibility helpers
 
-    private static func focusedElement() -> AXUIElement? {
+    static func focusedElement() -> AXUIElement? {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &ref) == .success,
               let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
         return (ref as! AXUIElement)
     }
 
-    private static func isSecureElement(_ element: AXUIElement) -> Bool {
+    static func isSecureElement(_ element: AXUIElement) -> Bool {
         if let subrole = copyStringAttribute(element, kAXSubroleAttribute as CFString),
            subrole == (kAXSecureTextFieldSubrole as String) {
             return true
@@ -91,20 +103,20 @@ enum TextContextReader {
         return false
     }
 
-    private static func copyStringAttribute(_ element: AXUIElement, _ attribute: CFString) -> String? {
+    static func copyStringAttribute(_ element: AXUIElement, _ attribute: CFString) -> String? {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute, &ref) == .success else { return nil }
         return ref as? String
     }
 
-    private static func copyIntAttribute(_ element: AXUIElement, _ attribute: CFString) -> Int? {
+    static func copyIntAttribute(_ element: AXUIElement, _ attribute: CFString) -> Int? {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute, &ref) == .success,
               let number = ref as? NSNumber else { return nil }
         return number.intValue
     }
 
-    private static func selectedRange(of element: AXUIElement) -> CFRange? {
+    static func selectedRange(of element: AXUIElement) -> CFRange? {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &ref) == .success,
               let ref, CFGetTypeID(ref) == AXValueGetTypeID() else { return nil }
@@ -119,7 +131,7 @@ enum TextContextReader {
         return range
     }
 
-    private static func stringForRange(_ element: AXUIElement, location: Int, length: Int) -> String? {
+    static func stringForRange(_ element: AXUIElement, location: Int, length: Int) -> String? {
         guard location >= 0, length >= 0 else { return nil }
         if length == 0 { return "" }
         var cfRange = CFRange(location: location, length: length)

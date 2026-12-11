@@ -297,6 +297,13 @@ private struct GeneralSettings: View {
             Section("Output") {
                 Toggle(isOn: $controller.cleanupEnabled) { SettingLabel(title: "Clean up dictation", subtitle: "Removes filler words and fixes punctuation, on your Mac.") }
                 Toggle(isOn: $controller.smartSpacingAndCasing) { SettingLabel(title: "Smart spacing and casing", subtitle: "Matches surrounding text when pasting mid-sentence.") }
+                Toggle(isOn: $controller.liveTextStreamingEnabled) {
+                    SettingLabel(
+                        title: "Live type into focused field (Beta)",
+                        subtitle: "Streams words directly into the active text box and visibly fixes them as you speak. Works in native apps, browsers and Electron; terminals and password fields use standard paste."
+                    )
+                }
+                .disabled(controller.outputMode == .copy)
                 LabeledContent("After dictating") {
                     Picker("After dictating", selection: $controller.outputMode) {
                         Text("Paste into the active app").tag(OutputMode.paste)
