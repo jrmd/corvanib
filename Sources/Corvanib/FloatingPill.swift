@@ -381,6 +381,7 @@ final class FloaterModel: ObservableObject {
 private final class NonActivatingFloaterPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 private final class FloaterHostingView<Content: View>: NSHostingView<Content>, NSMenuDelegate {
@@ -440,7 +441,7 @@ private final class FloaterHostingView<Content: View>: NSHostingView<Content>, N
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        guard event.trackingArea === pillTrackingArea else { return }
+        // `event.trackingArea` is only valid on mouseEntered/mouseExited/cursorUpdate; calling it on mouseMoved throws NSInternalInconsistencyException.
         let local = convert(event.locationInWindow, from: nil)
         onHoverChange(viewRect(fromWindowRect: trackingRectProvider()).contains(local))
     }
@@ -820,28 +821,49 @@ final class FloatingPillController: NSObject {
         let (h, v) = FloaterPosition.anchors(for: badgeOrigin, badgeSize: model.badgeSize, on: screen)
         model.availableSpaceBelowCrow = max(0, badgeOrigin.y - screen.frame.minY)
         if h != model.horizontalAnchor || v != model.verticalAnchor {
+            // Preserve the crow's current screen position while switching internal panel anchors so the slide is seamless.
+            let oldRect = FloaterModel.restingBadgeRectInPanel(
+                badgeSize: model.badgeSize,
+                horizontal: model.horizontalAnchor,
+                vertical: model.verticalAnchor
+            )
+            let currentBadgeOrigin = NSPoint(
+                x: panel.frame.origin.x + oldRect.origin.x,
+                y: panel.frame.origin.y + oldRect.origin.y
+            )
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             var tx = Transaction()
             tx.disablesAnimations = true
             withTransaction(tx) {
                 model.horizontalAnchor = h
                 model.verticalAnchor = v
             }
+            if animated {
+                panel.setFrameOrigin(panelOrigin(for: currentBadgeOrigin, horizontal: h, vertical: v))
+            }
+            CATransaction.commit()
         }
         let targetOrigin = panelOrigin(for: badgeOrigin, horizontal: h, vertical: v)
         if animated {
             animatePanelOrigin(to: targetOrigin)
         } else {
             panel.setFrameOrigin(targetOrigin)
+            hostingView?.refreshTrackingArea()
         }
-        hostingView?.refreshTrackingArea()
     }
 
     private func animatePanelOrigin(to origin: NSPoint) {
         guard let panel else { return }
+        let targetFrame = NSRect(origin: origin, size: panel.frame.size)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.20
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().setFrameOrigin(origin)
+            panel.animator().setFrame(targetFrame, display: true)
+        } completionHandler: { [weak self] in
+            Task { @MainActor in
+                self?.hostingView?.refreshTrackingArea()
+            }
         }
     }
 
