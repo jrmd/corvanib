@@ -732,7 +732,8 @@ struct MurderModeLiveStudioView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                .frame(minWidth: 74, maxWidth: 124, alignment: .leading)
+                .frame(minWidth: 96, maxWidth: 148, alignment: .leading)
+                .layoutPriority(1)
 
                 DualChannelDitherWave(
                     level: controller.micLevel,
@@ -740,7 +741,7 @@ struct MurderModeLiveStudioView: View {
                     isInactive: controller.isMicMuted || isPaused || isFinalizing,
                     debugChannel: 0
                 )
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: 80, maxWidth: .infinity)
                 .frame(height: 30)
             }
             .padding(.horizontal, 14)

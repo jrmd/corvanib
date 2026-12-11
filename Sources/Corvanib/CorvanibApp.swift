@@ -2,8 +2,18 @@ import AppKit
 import SwiftUI
 import CorvanibCore
 
+@MainActor
+final class CorvanibAppDelegate: NSObject, NSApplicationDelegate {
+    static weak var activeController: AppController?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Self.activeController?.handleApplicationShouldTerminate(sender) ?? .terminateNow
+    }
+}
+
 @main
 struct CorvanibApp: App {
+    @NSApplicationDelegateAdaptor(CorvanibAppDelegate.self) private var appDelegate
     @StateObject private var controller: AppController
     @StateObject private var updates: UpdateController
 
@@ -12,7 +22,11 @@ struct CorvanibApp: App {
         if case .migratedAndRelaunched = bundleMigration {
             exit(0)
         }
-        _controller = StateObject(wrappedValue: AppController(bundleMigration: bundleMigration))
+        _controller = StateObject(wrappedValue: {
+            let appController = AppController(bundleMigration: bundleMigration)
+            CorvanibAppDelegate.activeController = appController
+            return appController
+        }())
         _updates = StateObject(wrappedValue: UpdateController())
     }
 

@@ -355,6 +355,7 @@ final class AppController: ObservableObject {
     private var resumeSetupAfterInputGrant = false
     private var activationObserver: NSObjectProtocol?
     private var terminationObserver: NSObjectProtocol?
+    private var isTerminatingAfterMeetingSave = false
 
     /// The saved shortcut, or the one older versions stored as a key code plus modifier flags, or the default.
     private static func storedShortcut(_ key: String, legacyKeyCode: String, legacyModifiers: String, fallback: Shortcut) -> Shortcut {
@@ -1228,12 +1229,15 @@ final class AppController: ObservableObject {
         scheduleIdleUnload()
     }
 
-    /// Prompts before quitting if a Murder Mode meeting is currently recording so nothing is lost.
+    /// Routes menu-bar Quit through `NSApplication.terminate` so `applicationShouldTerminate` guards active recordings.
     func requestQuit() {
-        guard murderMode.isRecording else {
-            NSApplication.shared.terminate(nil)
-            return
-        }
+        NSApplication.shared.terminate(nil)
+    }
+
+    /// Prompts before quitting (whether via ⌘Q, Dock menu, App menu, or Menu Bar) if a Murder Mode meeting is recording.
+    func handleApplicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard murderMode.isRecording else { return .terminateNow }
+        guard !isTerminatingAfterMeetingSave else { return .terminateLater }
         closeMenuBarWindowIfOpen()
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
@@ -1244,11 +1248,14 @@ final class AppController: ObservableObject {
         alert.addButton(withTitle: String(localized: "Cancel", comment: "Button to cancel quitting and keep recording."))
         let response = alert.runModal()
         if response == .alertFirstButtonReturn {
+            isTerminatingAfterMeetingSave = true
             Task { @MainActor in
                 await self.murderMode.stopAndSaveForTermination()
-                NSApplication.shared.terminate(nil)
+                sender.reply(toApplicationShouldTerminate: true)
             }
+            return .terminateLater
         }
+        return .terminateCancel
     }
 
     private func cancelListening() async {

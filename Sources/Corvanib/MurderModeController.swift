@@ -688,7 +688,8 @@ final class MurderModeController: ObservableObject {
         diarizerGeneration &+= 1
         let generation = diarizerGeneration
 
-        diarizerTask = Task {
+        let pipeline = self.pipeline
+        diarizerTask = Task { [weak self] in
             do {
                 try await pipeline.prepareDiarizer(model: model) { [weak self] fraction in
                     Task { @MainActor [weak self] in
@@ -696,22 +697,22 @@ final class MurderModeController: ObservableObject {
                         self.diarizerDownloadProgress = max(0, min(1, fraction))
                     }
                 }
-                guard diarizerGeneration == generation else { return }
-                diarizationModel = model
-                diarizerDownloadProgress = 1.0
-                diarizerStorageRevision += 1
-                appController?.bumpStorageRevision()
+                guard let self, self.diarizerGeneration == generation else { return }
+                self.diarizationModel = model
+                self.diarizerDownloadProgress = 1.0
+                self.diarizerStorageRevision += 1
+                self.appController?.bumpStorageRevision()
             } catch is CancellationError {
                 // Cancelled by user.
             } catch {
-                guard diarizerGeneration == generation else { return }
-                diarizerErrorMessage = error.localizedDescription
+                guard let self, self.diarizerGeneration == generation else { return }
+                self.diarizerErrorMessage = error.localizedDescription
             }
-            guard diarizerGeneration == generation else { return }
-            isPreparingDiarizer = false
-            preparingDiarizerModel = nil
-            diarizerDownloadProgress = nil
-            diarizerTask = nil
+            guard let self, self.diarizerGeneration == generation else { return }
+            self.isPreparingDiarizer = false
+            self.preparingDiarizerModel = nil
+            self.diarizerDownloadProgress = nil
+            self.diarizerTask = nil
         }
     }
 
