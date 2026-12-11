@@ -35,6 +35,7 @@ struct MenuContent: View {
                 Rule()
             }
             MurderModeMenuSection(controller: controller, murderMode: controller.murderMode)
+            ScreenshotMenuRow(controller: controller)
             Rule()
             MenuToggleRow(symbol: "sparkles", title: "Clean-up", isOn: $controller.cleanupEnabled)
                 .disabled(!controller.modelsReady).opacity(controller.modelsReady ? 1 : 0.45)
@@ -274,6 +275,74 @@ private struct MurderModeMenuSection: View {
             }
             .keyboardShortcut("m")
         }
+    }
+}
+
+private struct ScreenshotMenuRow: View {
+    @ObservedObject var controller: AppController
+    @State private var hovering = false
+
+    private var shortcutHint: String? {
+        controller.screenshotHotkey.isEmpty ? nil : ShortcutLabel.name(of: controller.screenshotHotkey)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button {
+                controller.triggerScreenshotCapture(mode: .region)
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "camera.viewfinder")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18)
+                        .padding(.top, 1)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Take Screenshot…")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(.primary)
+                        Text("Capture & annotate with voice")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    Spacer(minLength: 8)
+                    if let shortcutHint {
+                        Text(shortcutHint)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.tertiary)
+                            .padding(.top, 1)
+                    }
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, 4)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                Button("Capture Region") { controller.triggerScreenshotCapture(mode: .region) }
+                Button("Capture Window") { controller.triggerScreenshotCapture(mode: .window) }
+                Button("Capture Full Screen") { controller.triggerScreenshotCapture(mode: .fullScreen) }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .padding(.trailing, 4)
+            .help("Choose screenshot capture mode")
+            .accessibilityLabel("Screenshot capture mode")
+        }
+        .background(hovering ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onHover { hovering = $0 }
     }
 }
 
