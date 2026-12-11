@@ -25,7 +25,33 @@ enum TaggerVocab {
         applyExplicitReplacements: Bool = true,
         useFuzzy: Bool = true
     ) -> (text: String, protected: Set<String>) {
-        let base = applyExplicitReplacements ? DictionaryReplacer.apply(text, entries: dictionary) : text
+        let res = applyMappingOffsets(
+            text,
+            dictionary: dictionary,
+            applyExplicitReplacements: applyExplicitReplacements,
+            useFuzzy: useFuzzy,
+            utf16Offsets: []
+        )
+        return (res.text, res.protected)
+    }
+
+    static func applyMappingOffsets(
+        _ text: String,
+        dictionary: [DictionaryEntry],
+        applyExplicitReplacements: Bool = true,
+        useFuzzy: Bool = true,
+        utf16Offsets: [Int]
+    ) -> (text: String, protected: Set<String>, utf16Offsets: [Int]) {
+        let base: String
+        let baseOffsets: [Int]
+        if applyExplicitReplacements {
+            let replaced = DictionaryReplacer.applyMappingOffsets(text, entries: dictionary, utf16Offsets: utf16Offsets)
+            base = replaced.text
+            baseOffsets = replaced.utf16Offsets
+        } else {
+            base = text
+            baseOffsets = utf16Offsets
+        }
         var seen = Set<String>()
         let terms = dictionary
             .filter { $0.enabled && !$0.isSnippet && !$0.replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -33,7 +59,7 @@ enum TaggerVocab {
             .sorted { $0.count > $1.count }
             .filter { seen.insert($0.lowercased()).inserted }
 
-        guard !terms.isEmpty else { return (base, []) }
+        guard !terms.isEmpty else { return (base, [], baseOffsets) }
 
         var exactByNorm: [String: String] = [:]
         var phonByKey: [String: [(norm: String, canon: String)]] = [:]
@@ -57,23 +83,35 @@ enum TaggerVocab {
             let core: String
             let trail: String
             let ws: String
+            let utf16Start: Int
+            let utf16End: Int
         }
 
         var toks: [Token] = []
         let chars = Array(base)
         let total = chars.count
         var idx = 0
+        var utf16Cursor = 0
         var leadingWS = ""
         while idx < total && chars[idx].isWhitespace {
-            leadingWS.append(chars[idx])
+            let ch = chars[idx]
+            leadingWS.append(ch)
+            utf16Cursor += ch.utf16.count
             idx += 1
         }
         while idx < total {
+            let tokUTF16Start = utf16Cursor
             let start = idx
-            while idx < total && !chars[idx].isWhitespace { idx += 1 }
+            while idx < total && !chars[idx].isWhitespace {
+                utf16Cursor += chars[idx].utf16.count
+                idx += 1
+            }
             let chunk = Array(chars[start..<idx])
             let wsStart = idx
-            while idx < total && chars[idx].isWhitespace { idx += 1 }
+            while idx < total && chars[idx].isWhitespace {
+                utf16Cursor += chars[idx].utf16.count
+                idx += 1
+            }
             let ws = String(chars[wsStart..<idx])
 
             var li = 0
@@ -84,13 +122,37 @@ enum TaggerVocab {
                 lead: String(chunk[0..<li]),
                 core: String(chunk[li..<ti]),
                 trail: String(chunk[ti..<chunk.count]),
-                ws: ws
+                ws: ws,
+                utf16Start: tokUTF16Start,
+                utf16End: utf16Cursor
             ))
         }
 
-        guard !toks.isEmpty else { return (base, protected) }
+        guard !toks.isEmpty else { return (base, protected, baseOffsets) }
 
         var out = leadingWS
+        var outUTF16Len = (leadingWS as NSString).length
+        let sortedOffsets = baseOffsets.sorted()
+        var nextOffsetIdx = 0
+        var mappedOffsets: [Int] = []
+        mappedOffsets.reserveCapacity(sortedOffsets.count)
+        while nextOffsetIdx < sortedOffsets.count && sortedOffsets[nextOffsetIdx] <= outUTF16Len {
+            mappedOffsets.append(sortedOffsets[nextOffsetIdx])
+            nextOffsetIdx += 1
+        }
+
+        func appendEmitted(content: String, ws: String, spanEndUTF16: Int) {
+            let contentLen = (content as NSString).length
+            let wsLen = (ws as NSString).length
+            let outContentEnd = outUTF16Len + contentLen
+            while nextOffsetIdx < sortedOffsets.count && sortedOffsets[nextOffsetIdx] <= spanEndUTF16 {
+                mappedOffsets.append(outContentEnd)
+                nextOffsetIdx += 1
+            }
+            out += content + ws
+            outUTF16Len = outContentEnd + wsLen
+        }
+
         var i = 0
         let n = toks.count
         while i < n {
@@ -127,7 +189,11 @@ enum TaggerVocab {
                     if spanLen == 1 && commonGuard.contains(cores[0].lowercased()) && cores[0].lowercased() != canon.lowercased() {
                         continue
                     }
-                    out += toks[i].lead + canon + poss + toks[i + spanLen - 1].trail + toks[i + spanLen - 1].ws
+                    appendEmitted(
+                        content: toks[i].lead + canon + poss + toks[i + spanLen - 1].trail,
+                        ws: toks[i + spanLen - 1].ws,
+                        spanEndUTF16: toks[i + spanLen - 1].utf16End
+                    )
                     i += spanLen
                     matched = true
                     break
@@ -155,7 +221,11 @@ enum TaggerVocab {
                         }
                     }
                     if let canon = candCanon {
-                        out += toks[i].lead + canon + poss + toks[i + spanLen - 1].trail + toks[i + spanLen - 1].ws
+                        appendEmitted(
+                            content: toks[i].lead + canon + poss + toks[i + spanLen - 1].trail,
+                            ws: toks[i + spanLen - 1].ws,
+                            spanEndUTF16: toks[i + spanLen - 1].utf16End
+                        )
                         i += spanLen
                         matched = true
                         break
@@ -163,11 +233,19 @@ enum TaggerVocab {
                 }
             }
             if !matched {
-                out += toks[i].lead + toks[i].core + toks[i].trail + toks[i].ws
+                appendEmitted(
+                    content: toks[i].lead + toks[i].core + toks[i].trail,
+                    ws: toks[i].ws,
+                    spanEndUTF16: toks[i].utf16End
+                )
                 i += 1
             }
         }
-        return (out, protected)
+        while nextOffsetIdx < sortedOffsets.count {
+            mappedOffsets.append(outUTF16Len)
+            nextOffsetIdx += 1
+        }
+        return (out, protected, mappedOffsets)
     }
 
     private static func normKey(_ s: String) -> String {

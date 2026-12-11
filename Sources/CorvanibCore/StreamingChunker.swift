@@ -2,16 +2,70 @@ import Foundation
 
 /// A self-contained 16 kHz mono audio segment emitted by `StreamingChunker` for background transcription.
 public struct AudioChunk: Sendable, Equatable {
+    /// Why the chunker cut the audio at the end of this segment.
+    public enum SplitReason: Sendable, Equatable {
+        /// Emitted on a genuine speech pause (`>= pauseDuration` or `>= longPauseDuration`).
+        case pause
+        /// Emitted on a shorter micro-pause once the chunk passed `softSplitStartDuration`.
+        case softPause
+        /// Forced split at `maxChunkDuration` during continuous speech.
+        case maxDuration
+        /// Final tail flushed when recording stops.
+        case final
+    }
+
     public let index: Int
     public let samples: [Float]
     public let startSampleOffset: Int
     public let isFinal: Bool
+    public let splitReason: SplitReason
 
-    public init(index: Int, samples: [Float], startSampleOffset: Int, isFinal: Bool) {
+    public init(
+        index: Int,
+        samples: [Float],
+        startSampleOffset: Int,
+        isFinal: Bool,
+        splitReason: SplitReason? = nil
+    ) {
         self.index = index
         self.samples = samples
         self.startSampleOffset = startSampleOffset
         self.isFinal = isFinal
+        self.splitReason = splitReason ?? (isFinal ? .final : .pause)
+    }
+}
+
+/// A transcribed audio chunk paired with how the chunker ended it.
+public struct TranscribedChunk: Sendable, Equatable {
+    public let text: String
+    public let splitReason: AudioChunk.SplitReason
+
+    public init(text: String, splitReason: AudioChunk.SplitReason) {
+        self.text = text
+        self.splitReason = splitReason
+    }
+}
+
+/// Stitched multi-chunk transcript along with UTF-16 offsets of chunk seams where artificial ASR boundary
+/// punctuation or capitalization was softened for downstream clean-up.
+public struct StitchedTranscript: Sendable, Equatable {
+    public let text: String
+    public let softenedSeamUTF16Offsets: [Int]
+
+    public init(text: String, softenedSeamUTF16Offsets: [Int] = []) {
+        self.text = text
+        self.softenedSeamUTF16Offsets = softenedSeamUTF16Offsets
+    }
+}
+
+/// Complete output of a `StreamingTranscriptionSession`, preserving per-chunk boundaries alongside stitched raw text.
+public struct StreamingTranscriptionResult: Sendable, Equatable {
+    public let text: String
+    public let chunks: [TranscribedChunk]
+
+    public init(text: String, chunks: [TranscribedChunk]) {
+        self.text = text
+        self.chunks = chunks
     }
 }
 
@@ -24,6 +78,7 @@ public struct StreamingChunker: Sendable {
         public let frameSamples: Int
         public let minChunkDuration: TimeInterval
         public let pauseDuration: TimeInterval
+        public let longPauseDuration: TimeInterval
         public let softSplitStartDuration: TimeInterval
         public let softPauseDuration: TimeInterval
         public let maxChunkDuration: TimeInterval
@@ -43,10 +98,11 @@ public struct StreamingChunker: Sendable {
         public init(
             sampleRate: Int = 16_000,
             frameSamples: Int = 320,
-            minChunkDuration: TimeInterval = 2.0,
-            pauseDuration: TimeInterval = 0.65,
+            minChunkDuration: TimeInterval = 5.0,
+            pauseDuration: TimeInterval = 1.25,
+            longPauseDuration: TimeInterval = 3.0,
             softSplitStartDuration: TimeInterval = 18.0,
-            softPauseDuration: TimeInterval = 0.30,
+            softPauseDuration: TimeInterval = 0.45,
             maxChunkDuration: TimeInterval = 25.0,
             preSpeechPaddingDuration: TimeInterval = 0.25,
             trailingSilenceDuration: TimeInterval = 0.20,
@@ -65,6 +121,7 @@ public struct StreamingChunker: Sendable {
             self.frameSamples = max(16, frameSamples)
             self.minChunkDuration = max(0.3, minChunkDuration)
             self.pauseDuration = max(0.1, pauseDuration)
+            self.longPauseDuration = max(self.pauseDuration, longPauseDuration)
             self.softSplitStartDuration = max(self.minChunkDuration, softSplitStartDuration)
             self.softPauseDuration = max(0.08, min(self.pauseDuration, softPauseDuration))
             self.maxChunkDuration = max(self.softSplitStartDuration + 1.0, maxChunkDuration)
@@ -91,6 +148,7 @@ public struct StreamingChunker: Sendable {
 
         var minChunkSamples: Int { alignToFrame(Int(minChunkDuration * Double(sampleRate))) }
         var pauseSamples: Int { alignToFrame(Int(pauseDuration * Double(sampleRate))) }
+        var longPauseSamples: Int { alignToFrame(Int(longPauseDuration * Double(sampleRate))) }
         var softSplitStartSamples: Int { alignToFrame(Int(softSplitStartDuration * Double(sampleRate))) }
         var softPauseSamples: Int { alignToFrame(Int(softPauseDuration * Double(sampleRate))) }
         var maxChunkSamples: Int { alignToFrame(Int(maxChunkDuration * Double(sampleRate))) }
@@ -181,13 +239,19 @@ public struct StreamingChunker: Sendable {
                 }
             }
 
-            // 1. Emit on a natural speech pause (or shorter micro-pause once chunk grows long).
-            let requiredPause = analyzedUpTo >= config.softSplitStartSamples ? config.softPauseSamples : config.pauseSamples
-            if hasSpeechInPending && analyzedUpTo >= config.minChunkSamples && trailingSilenceSamples >= requiredPause {
+            // 1. Emit on a genuine speech pause once enough speech has accumulated (or a shorter pause
+            //    once the chunk grows long, or an extended pause after a short phrase so silence doesn't pile up).
+            let speechRegionSamples = max(0, analyzedUpTo - trailingSilenceSamples)
+            let isSoftWindow = speechRegionSamples >= config.softSplitStartSamples
+            let requiredPause = isSoftWindow ? config.softPauseSamples : config.pauseSamples
+            let meetsNormalPause = speechRegionSamples >= config.minChunkSamples && trailingSilenceSamples >= requiredPause
+            let meetsLongPause = speechRegionSamples >= config.minimumFinalSamples && trailingSilenceSamples >= config.longPauseSamples
+            if hasSpeechInPending && (meetsNormalPause || meetsLongPause) {
                 let excessSilence = max(0, trailingSilenceSamples - config.trailingSilenceKeepSamples)
                 let splitIndex = max(config.minimumFinalSamples, analyzedUpTo - excessSilence)
                 let keepAfterSplit = max(splitIndex, analyzedUpTo - config.preSpeechSamples)
-                if let chunk = sliceAndFlush(emitEnd: splitIndex, discardEnd: keepAfterSplit, isFinal: false) {
+                let reason: AudioChunk.SplitReason = (meetsNormalPause && isSoftWindow) ? .softPause : .pause
+                if let chunk = sliceAndFlush(emitEnd: splitIndex, discardEnd: keepAfterSplit, isFinal: false, splitReason: reason) {
                     emitted.append(chunk)
                 }
                 continue
@@ -196,7 +260,7 @@ public struct StreamingChunker: Sendable {
             // 2. Hard ceiling during continuous speech: split at the quietest dip near the tail.
             if analyzedUpTo >= config.maxChunkSamples {
                 let splitIndex = chooseQuietSplitIndex()
-                if let chunk = sliceAndFlush(emitEnd: splitIndex, discardEnd: splitIndex, isFinal: false, preserveSpeechState: true) {
+                if let chunk = sliceAndFlush(emitEnd: splitIndex, discardEnd: splitIndex, isFinal: false, splitReason: .maxDuration, preserveSpeechState: true) {
                     emitted.append(chunk)
                 }
             }
@@ -226,7 +290,8 @@ public struct StreamingChunker: Sendable {
             index: nextChunkIndex,
             samples: pendingSamples,
             startSampleOffset: pendingStartOffset,
-            isFinal: true
+            isFinal: true,
+            splitReason: .final
         )
         nextChunkIndex += 1
         emittedChunkCount += 1
@@ -279,6 +344,7 @@ public struct StreamingChunker: Sendable {
         emitEnd: Int,
         discardEnd: Int,
         isFinal: Bool,
+        splitReason: AudioChunk.SplitReason,
         preserveSpeechState: Bool = false
     ) -> AudioChunk? {
         let frameSize = config.frameSamples
@@ -293,7 +359,8 @@ public struct StreamingChunker: Sendable {
             index: nextChunkIndex,
             samples: Array(pendingSamples[0..<clampedEmit]),
             startSampleOffset: pendingStartOffset,
-            isFinal: isFinal
+            isFinal: isFinal,
+            splitReason: splitReason
         )
         nextChunkIndex += 1
         emittedChunkCount += 1
@@ -331,7 +398,7 @@ public struct StreamingChunker: Sendable {
     }
 }
 
-/// Joins independently transcribed chunks cleanly across whitespace, punctuation, and CJK script boundaries.
+/// Joins independently transcribed chunks cleanly across whitespace, punctuation, capitalization, and CJK script boundaries.
 public enum TranscriptStitcher {
     private static let attachingLeadingCharacters: Set<Character> = [
         ".", ",", "!", "?", ";", ":", "…", ")", "]", "}", "”", "’", "'", "%",
@@ -342,12 +409,166 @@ public enum TranscriptStitcher {
         "(", "[", "{", "“", "‘", "「", "『", "（", "-", "—", "/"
     ]
 
+    private static let sentenceBreakCharacters: Set<Character> = [
+        ".", "!", "?", "…", ":", "。", "！", "？", "\n"
+    ]
+
+    private static let closingWrappers: Set<Character> = [
+        ")", "]", "}", "”", "’", "\"", "'"
+    ]
+
+    private static let leadingWrappers: Set<Character> = [
+        "(", "[", "{", "“", "‘", "\"", "'"
+    ]
+
+    /// Standard abbreviations whose trailing period belongs to the word rather than ending a sentence.
+    private static let abbreviations: Set<String> = [
+        "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc",
+        "inc", "ltd", "corp", "no", "fig", "approx", "est", "dept", "gov",
+        "gen", "col", "lt", "sgt", "rev", "jan", "feb", "mar", "apr",
+        "aug", "sep", "sept", "oct", "nov", "dec"
+    ]
+
+    /// English determiners, conjunctions, and prepositions that cannot grammatically end a sentence,
+    /// so a period after them at a chunk boundary is unambiguously an ASR chunk-end artifact.
+    private static let danglingContinuationWords: Set<String> = [
+        "a", "an", "the", "my", "our", "your", "their", "its",
+        "and", "or", "but", "nor", "because", "although", "unless", "until", "whether", "than",
+        "per", "via", "among", "despite", "during", "toward", "towards"
+    ]
+
     public static func append(_ segment: String, to accumulated: String) -> String {
         let next = segment.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !next.isEmpty else { return accumulated }
         let base = accumulated.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !base.isEmpty else { return next }
+        return joinTrimmed(base, next)
+    }
 
+    public static func join(_ segments: [String]) -> String {
+        segments.reduce("") { append($1, to: $0) }
+    }
+
+    /// Appends a live/raw chunk while fixing unambiguous chunk-boundary artifacts:
+    /// - lowercases artificial sentence-initial capitalization when the prior chunk did not end a sentence
+    /// - strips artificial trailing periods from forced max-duration splits or dangling continuation words
+    public static func append(
+        _ segment: String,
+        to accumulated: String,
+        previousSplitReason: AudioChunk.SplitReason?,
+        dictionary: [DictionaryEntry] = [],
+        preserveLeadingCase: Bool = false
+    ) -> String {
+        appendChunk(
+            segment,
+            to: accumulated,
+            previousSplitReason: previousSplitReason,
+            softenAllSentencePeriods: false,
+            dictionary: dictionary,
+            preserveLeadingCase: preserveLeadingCase
+        ).text
+    }
+
+    /// Stitches chunks for raw output (live preview, `DictationResult.raw`, or when clean-up is off/skipped).
+    public static func stitchRaw(
+        _ chunks: [TranscribedChunk],
+        dictionary: [DictionaryEntry] = [],
+        preserveLeadingCase: Bool = false
+    ) -> String {
+        var accumulated = ""
+        var previousSplitReason: AudioChunk.SplitReason?
+        for chunk in chunks {
+            let trimmed = chunk.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            accumulated = append(
+                trimmed,
+                to: accumulated,
+                previousSplitReason: previousSplitReason,
+                dictionary: dictionary,
+                preserveLeadingCase: preserveLeadingCase
+            )
+            previousSplitReason = chunk.splitReason
+        }
+        return accumulated
+    }
+
+    /// Stitches chunks for downstream clean-up (Tagger or LLM), softening artificial chunk-boundary plain periods
+    /// and leading capitalization so the clean-up model can decide punctuation and casing from full cross-chunk context.
+    /// Strong terminal marks (`?`, `!`, `…`), ellipses, and abbreviations are preserved.
+    public static func stitchForCleanup(
+        _ chunks: [TranscribedChunk],
+        dictionary: [DictionaryEntry] = [],
+        preserveLeadingCase: Bool = false
+    ) -> StitchedTranscript {
+        var accumulated = ""
+        var previousSplitReason: AudioChunk.SplitReason?
+        var seamOffsets: [Int] = []
+        for chunk in chunks {
+            let trimmed = chunk.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let step = appendChunk(
+                trimmed,
+                to: accumulated,
+                previousSplitReason: previousSplitReason,
+                softenAllSentencePeriods: true,
+                dictionary: dictionary,
+                preserveLeadingCase: preserveLeadingCase
+            )
+            accumulated = step.text
+            if let seamOffset = step.softenedSeamUTF16Offset {
+                seamOffsets.append(seamOffset)
+            }
+            previousSplitReason = chunk.splitReason
+        }
+        return StitchedTranscript(text: accumulated, softenedSeamUTF16Offsets: seamOffsets)
+    }
+
+    private static func appendChunk(
+        _ segment: String,
+        to accumulated: String,
+        previousSplitReason: AudioChunk.SplitReason?,
+        softenAllSentencePeriods: Bool,
+        dictionary: [DictionaryEntry],
+        preserveLeadingCase: Bool
+    ) -> (text: String, softenedSeamUTF16Offset: Int?) {
+        let next = segment.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !next.isEmpty else { return (accumulated, nil) }
+        let base = accumulated.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else { return (next, nil) }
+
+        if let lastChar = base.last, let firstChar = next.first,
+           attachingLeadingCharacters.contains(firstChar) || attachingTrailingCharacters.contains(lastChar) {
+            return (base + next, nil)
+        }
+
+        var adjustedBase = base
+        var adjustedNext = next
+        var softened = false
+
+        if isStripSafeTrailingPeriod(adjustedBase) {
+            let shouldStrip = softenAllSentencePeriods
+                || previousSplitReason == .maxDuration
+                || endsWithDanglingContinuationWord(adjustedBase)
+            if shouldStrip {
+                adjustedBase = String(adjustedBase.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !preserveLeadingCase {
+                    adjustedNext = TextContextAdjuster.lowercaseLeadingLetterIfAppropriate(adjustedNext, dictionary: dictionary)
+                }
+                softened = true
+            }
+        } else if !endsWithSentenceBreak(adjustedBase) {
+            if !preserveLeadingCase {
+                adjustedNext = TextContextAdjuster.lowercaseLeadingLetterIfAppropriate(adjustedNext, dictionary: dictionary)
+            }
+            softened = true
+        }
+
+        guard !adjustedBase.isEmpty else { return (adjustedNext, nil) }
+        let seamOffset = softened ? (adjustedBase as NSString).length : nil
+        return (joinTrimmed(adjustedBase, adjustedNext), seamOffset)
+    }
+
+    private static func joinTrimmed(_ base: String, _ next: String) -> String {
         guard let lastChar = base.last, let firstChar = next.first else {
             return base + " " + next
         }
@@ -360,8 +581,43 @@ public enum TranscriptStitcher {
         return base + " " + next
     }
 
-    public static func join(_ segments: [String]) -> String {
-        segments.reduce("") { append($1, to: $0) }
+    /// True when `text` ends with a single plain period (`.` or `。`) that is not an ellipsis or abbreviation.
+    private static func isStripSafeTrailingPeriod(_ text: String) -> Bool {
+        guard let last = text.last, last == "." || last == "。" else { return false }
+        let beforePeriod = text.dropLast()
+        guard let prev = beforePeriod.last, prev != ".", prev != "。" else { return false }
+        if last == "。" { return true }
+
+        let lastToken = text.split(whereSeparator: \.isWhitespace).last.map(String.init) ?? text
+        var body = String(lastToken.dropLast())
+        while let first = body.first, leadingWrappers.contains(first) { body.removeFirst() }
+        guard !body.isEmpty else { return false }
+
+        // Dotted abbreviations like `e.g.`, `i.e.`, `U.S.`, `a.m.`, `Ph.D.` end with a letter after an inner `.`.
+        if body.contains("."), let lastBodyChar = body.last, lastBodyChar.isLetter {
+            return false
+        }
+        if abbreviations.contains(body.lowercased()) {
+            return false
+        }
+        return true
+    }
+
+    private static func endsWithDanglingContinuationWord(_ text: String) -> Bool {
+        guard text.last == "." else { return false }
+        let lastToken = text.split(whereSeparator: \.isWhitespace).last.map(String.init) ?? text
+        var body = String(lastToken.dropLast())
+        while let first = body.first, leadingWrappers.contains(first) { body.removeFirst() }
+        return danglingContinuationWords.contains(body.lowercased())
+    }
+
+    private static func endsWithSentenceBreak(_ text: String) -> Bool {
+        var slice = text[...]
+        while let last = slice.last, closingWrappers.contains(last) {
+            slice = slice.dropLast()
+        }
+        guard let inner = slice.last else { return false }
+        return sentenceBreakCharacters.contains(inner)
     }
 
     private static func isNoSpaceScript(_ character: Character) -> Bool {
@@ -390,7 +646,7 @@ public final class StreamingTranscriptionSession: @unchecked Sendable {
     }
 
     private let continuation: AsyncStream<AudioChunk>.Continuation
-    private let workerTask: Task<String, Error>
+    private let workerTask: Task<StreamingTranscriptionResult, Error>
     private let counter = Counter()
 
     public var chunksTranscribed: Int { counter.value }
@@ -398,6 +654,8 @@ public final class StreamingTranscriptionSession: @unchecked Sendable {
     public init(
         minimumSamples: Int = 4_800,
         maxBufferedChunks: Int = 64,
+        dictionary: [DictionaryEntry] = [],
+        preserveLeadingCase: Bool = false,
         transcribe: @escaping @Sendable ([Float]) async throws -> String,
         onPartialTranscript: @escaping @Sendable (String) -> Void
     ) {
@@ -410,6 +668,7 @@ public final class StreamingTranscriptionSession: @unchecked Sendable {
         let counter = self.counter
         self.workerTask = Task {
             var accumulated = ""
+            var chunks: [TranscribedChunk] = []
             for await chunk in stream {
                 try Task.checkCancellation()
                 guard chunk.samples.count >= minimumSamples else { continue }
@@ -417,14 +676,25 @@ public final class StreamingTranscriptionSession: @unchecked Sendable {
                 let segment = try await transcribe(chunk.samples)
                 try Task.checkCancellation()
                 counter.increment()
-                let updated = TranscriptStitcher.append(segment, to: accumulated)
-                if updated != accumulated {
-                    accumulated = updated
-                    onPartialTranscript(accumulated)
+                let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    let previousSplitReason = chunks.last?.splitReason
+                    chunks.append(TranscribedChunk(text: trimmed, splitReason: chunk.splitReason))
+                    let updated = TranscriptStitcher.append(
+                        trimmed,
+                        to: accumulated,
+                        previousSplitReason: previousSplitReason,
+                        dictionary: dictionary,
+                        preserveLeadingCase: preserveLeadingCase
+                    )
+                    if updated != accumulated {
+                        accumulated = updated
+                        onPartialTranscript(accumulated)
+                    }
                 }
-                DiagnosticLog.log(.pipeline, "streaming chunk #\(chunk.index) (\(chunk.isFinal ? "final" : "live")) · \(chunk.samples.count) samples transcribed in \(String(format: "%.2f", Date().timeIntervalSince(started))) s · total \(accumulated.count) characters")
+                DiagnosticLog.log(.pipeline, "streaming chunk #\(chunk.index) (\(chunk.isFinal ? "final" : "live"), \(chunk.splitReason)) · \(chunk.samples.count) samples transcribed in \(String(format: "%.2f", Date().timeIntervalSince(started))) s · total \(accumulated.count) characters")
             }
-            return accumulated
+            return StreamingTranscriptionResult(text: accumulated, chunks: chunks)
         }
     }
 
@@ -437,6 +707,10 @@ public final class StreamingTranscriptionSession: @unchecked Sendable {
     }
 
     public func finish() async throws -> String {
+        try await finishWithChunks().text
+    }
+
+    public func finishWithChunks() async throws -> StreamingTranscriptionResult {
         continuation.finish()
         return try await workerTask.value
     }

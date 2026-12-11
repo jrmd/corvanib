@@ -784,6 +784,15 @@ public actor DictationPipeline {
             let events = pipelineEvents
             let partials = partialTranscriptEvents
             let effectiveCohereMode = currentEffectiveCohereMode()
+            let liveEntries: [DictionaryEntry] = if streamingEnabled, let selectedStore = dictionary {
+                await MainActor.run { selectedStore.entries }
+            } else {
+                []
+            }
+            guard PipelineRules.isCurrent(start: token, current: startToken) else {
+                DiagnosticLog.log(.pipeline, "start overtaken while loading dictionary for streaming")
+                return
+            }
             let session: StreamingTranscriptionSession?
             if streamingEnabled {
                 let model = speechModel
@@ -791,6 +800,8 @@ public actor DictationPipeline {
                 let language = speechLanguage
                 session = StreamingTranscriptionSession(
                     minimumSamples: PipelineRules.minimumSamples,
+                    dictionary: liveEntries,
+                    preserveLeadingCase: language == .german,
                     transcribe: { chunkSamples in
                         try await Self.transcribeSamples(chunkSamples, using: activeEngine, model: model, mode: mode, language: language)
                     },
@@ -841,13 +852,23 @@ public actor DictationPipeline {
     }
     public func stop() async throws -> DictationResult {
         do {
-            guard let (raw, effectiveCohereMode) = try await transcribeActiveRecording() else { return Self.emptyResult }
+            guard let (transcribedRaw, chunks, effectiveCohereMode) = try await transcribeActiveRecording() else { return Self.emptyResult }
             let selectedStore = dictionary
             // A dictionary file that failed to load must not cost the user their dictation: carry on with what did load.
             let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
+            let preserveLeadingCase = chunks.count > 1 ? shouldPreserveLeadingCase(for: transcribedRaw) : false
+            let raw = chunks.count > 1
+                ? TranscriptStitcher.stitchRaw(chunks, dictionary: entries, preserveLeadingCase: preserveLeadingCase)
+                : transcribedRaw
             let corrected = DictionaryReplacer.apply(raw, entries: entries, fuzzyMatching: fuzzyDictionaryMatching)
             DiagnosticLog.log(.pipeline, "dictionary: \(entries.count) entries (fuzzy \(fuzzyDictionaryMatching ? "on" : "off")) · clean-up \(cleanupEnabled ? "on (\(cleanupLevel))" : "off")")
-            let pass = try await runCleanupPass(corrected: corrected, entries: entries, effectiveCohereMode: effectiveCohereMode)
+            let pass = try await runCleanupPass(
+                corrected: corrected,
+                chunks: chunks,
+                entries: entries,
+                effectiveCohereMode: effectiveCohereMode,
+                preserveLeadingCase: preserveLeadingCase
+            )
             let cleanupSummary: String
             if let failure = pass.failure { cleanupSummary = "failed: \(failure)" }
             else if let skipped = pass.skippedReason { cleanupSummary = "skipped (\(skipped))" }
@@ -872,7 +893,7 @@ public actor DictationPipeline {
     /// Stops recording, transcribes the spoken instruction, and rewrites `selectedText` on-device.
     public func stopAndRewrite(selectedText: String) async throws -> DictationResult {
         do {
-            guard let (rawInstruction, _) = try await transcribeActiveRecording() else { return Self.emptyResult }
+            guard let (rawInstruction, _, _) = try await transcribeActiveRecording() else { return Self.emptyResult }
             let selectedStore = dictionary
             let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
             let instruction = DictionaryReplacer.apply(rawInstruction, entries: entries, fuzzyMatching: fuzzyDictionaryMatching)
@@ -918,7 +939,7 @@ public actor DictationPipeline {
             setState(.error(Self.published(error))); throw error
         }
     }
-    private func transcribeActiveRecording() async throws -> (raw: String, effectiveCohereMode: SpeechTranscriptMode)? {
+    private func transcribeActiveRecording() async throws -> (raw: String, chunks: [TranscribedChunk], effectiveCohereMode: SpeechTranscriptMode)? {
         // A stop with nothing recording at all is a no-op, not an error.
         guard currentState == .listening else { return nil }
         // A stop can also arrive while start() is still waiting for the microphone; then there is nothing to transcribe.
@@ -955,21 +976,25 @@ public actor DictationPipeline {
         }
         let transcribeStart = Date()
         let raw: String
+        let chunks: [TranscribedChunk]
         if let session {
             if let finalChunk = captured.finalChunk {
                 session.enqueue(finalChunk)
             }
             DiagnosticLog.log(.pipeline, "finishing streaming transcription · \(captured.totalSamples) total samples · tail \(captured.finalChunk?.samples.count ?? 0) samples · \(DiagnosticLog.memory())")
-            raw = try await withTaskCancellationHandler {
-                try await session.finish()
+            let result = try await withTaskCancellationHandler {
+                try await session.finishWithChunks()
             } onCancel: {
                 session.cancel()
             }
+            raw = result.text
+            chunks = result.chunks
             DiagnosticLog.log(.pipeline, "streaming finished in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(session.chunksTranscribed) chunk(s) · \(raw.count) characters · \(DiagnosticLog.memory())")
         } else {
             guard let speechEngine else { throw DictationError(.modelsNotReady, "The speech model was unloaded during recording.") }
             DiagnosticLog.log(.pipeline, "transcribing \(captured.samples.count) samples · \(DiagnosticLog.memory())")
             raw = try await Self.transcribeSamples(captured.samples, using: speechEngine, model: speechModel, mode: effectiveCohereMode, language: speechLanguage)
+            chunks = []
             DiagnosticLog.log(.pipeline, "transcribed in \(String(format: "%.2f", Date().timeIntervalSince(transcribeStart))) s · \(raw.count) characters · \(DiagnosticLog.memory())")
         }
         try Task.checkCancellation()
@@ -977,7 +1002,15 @@ public actor DictationPipeline {
             setState(.idle)
             return nil
         }
-        return (raw, effectiveCohereMode)
+        return (raw, chunks, effectiveCohereMode)
+    }
+    private func shouldPreserveLeadingCase(for text: String) -> Bool {
+        if speechLanguage == .german { return true }
+        guard speechLanguage == .auto else { return false }
+        guard let code = LanguageRouter.detectLanguage(in: text, explicitLanguage: .auto, detect: languageDetector)?.code.lowercased() else {
+            return false
+        }
+        return code == "de" || code.hasPrefix("de-") || code.hasPrefix("de_")
     }
     private func currentEffectiveCohereMode() -> SpeechTranscriptMode {
         LanguageRouter.effectiveCohereTranscriptMode(
@@ -1117,7 +1150,12 @@ public actor DictationPipeline {
         if currentState == .listening { setState(.idle) }
     }
     /// Ensures the clean-up model is prepared before tidying; a failed load or tidy still falls back to `text`.
-    func tidyPrepared(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> (text: String, failure: String?, duration: TimeInterval) {
+    func tidyPrepared(
+        _ text: String,
+        dictionary: [DictionaryEntry],
+        level: CleanupLevel,
+        chunkSeamUTF16Offsets: [Int] = []
+    ) async throws -> (text: String, failure: String?, duration: TimeInterval) {
         if !tidierPrepared {
             let started = Date()
             let cleanup = cleanupModel
@@ -1133,12 +1171,32 @@ public actor DictationPipeline {
                 return (text, error.localizedDescription, Date().timeIntervalSince(started))
             }
         }
-        return try await Self.tidy(text, using: tidier, dictionary: dictionary, level: level)
+        return try await Self.tidy(
+            text,
+            using: tidier,
+            dictionary: dictionary,
+            level: level,
+            chunkSeamUTF16Offsets: chunkSeamUTF16Offsets
+        )
     }
     /// A failed clean-up must never lose the dictation: fall back to the transcript and say why.
-    static func tidy(_ text: String, using tidier: any TextTidying, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> (text: String, failure: String?, duration: TimeInterval) {
+    static func tidy(
+        _ text: String,
+        using tidier: any TextTidying,
+        dictionary: [DictionaryEntry],
+        level: CleanupLevel,
+        chunkSeamUTF16Offsets: [Int] = []
+    ) async throws -> (text: String, failure: String?, duration: TimeInterval) {
         let started = Date()
-        do { return (try await tidier.tidy(text, dictionary: dictionary, level: level), nil, Date().timeIntervalSince(started)) }
+        do {
+            let cleaned = try await tidier.tidy(
+                text,
+                dictionary: dictionary,
+                level: level,
+                chunkSeamUTF16Offsets: chunkSeamUTF16Offsets
+            )
+            return (cleaned, nil, Date().timeIntervalSince(started))
+        }
         catch is CancellationError { throw CancellationError() }
         catch { return (text, error.localizedDescription, Date().timeIntervalSince(started)) }
     }

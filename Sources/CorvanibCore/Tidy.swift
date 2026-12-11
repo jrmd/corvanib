@@ -8,6 +8,8 @@ public protocol TextTidying: Sendable {
     /// Downloads and verifies the model file on disk without loading it into memory.
     func download(progress: @escaping @Sendable (Double) -> Void) async throws
     func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String
+    /// Cleans up `text` with optional UTF-16 offsets marking softened streaming chunk boundaries.
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int]) async throws -> String
     /// Frees the model's memory (used before its file is removed).
     func unload() async
 }
@@ -18,6 +20,9 @@ public extension TextTidying {
     func prepare(progress: @escaping @Sendable (Double) -> Void) async throws { try await prepare() }
     func download(progress: @escaping @Sendable (Double) -> Void) async throws { try await prepare(progress: progress) }
     func tidy(_ text: String, dictionary: [DictionaryEntry]) async throws -> String { try await tidy(text, dictionary: dictionary, level: .balanced) }
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int]) async throws -> String {
+        try await tidy(text, dictionary: dictionary, level: level)
+    }
     func unload() async {}
 }
 

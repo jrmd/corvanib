@@ -82,6 +82,108 @@ final class TaggerTests: XCTestCase {
         XCTAssertEqual(fixedSmall, [0, 0, 0, 0, 0])
     }
 
+    func testChunkSeamMappingThroughVocabAndAtomizer() {
+        let dict = [DictionaryEntry(heard: "", replacement: "Tailscale")]
+        let input = "We checked tail scale pauses cause capitalization in logs."
+        let inputSeam = ("We checked tail scale pauses cause" as NSString).length
+
+        let vocabRes = TaggerVocab.applyMappingOffsets(
+            input,
+            dictionary: dict,
+            applyExplicitReplacements: true,
+            useFuzzy: true,
+            utf16Offsets: [inputSeam]
+        )
+        XCTAssertEqual(vocabRes.text, "We checked Tailscale pauses cause capitalization in logs.")
+        XCTAssertEqual(vocabRes.utf16Offsets, [("We checked Tailscale pauses cause" as NSString).length])
+
+        let (atoms, chunkSeamAtoms) = TaggerSchema.atomizeMappingSeams(vocabRes.text, seamUTF16Offsets: vocabRes.utf16Offsets)
+        XCTAssertEqual(atoms.map(\.core), ["We", "checked", "Tailscale", "pauses", "cause", "capitalization", "in", "logs."])
+        XCTAssertEqual(chunkSeamAtoms, [4]) // atom 4 == "cause"
+    }
+
+    func testChunkSeamExemptsBoundaryFromCleanSurfacePunctAndCaseVeto() {
+        // Surface looks clean (starts with uppercase "We", ends with "?", no hesitations, all kept),
+        // so non-seam positions stay protected by the 0.92 clean-surface veto while the chunk seam is free.
+        let text = "We shipped the fix yesterday can you test it today?"
+        let seamOffset = ("We shipped the fix yesterday" as NSString).length
+        let (atoms, chunkSeamAtoms) = TaggerSchema.atomizeMappingSeams(text, seamUTF16Offsets: [seamOffset])
+        XCTAssertEqual(chunkSeamAtoms, [4]) // "yesterday"
+
+        let n = atoms.count
+        let keep = Array(repeating: true, count: n)
+        let survSpans = (0..<n).map { (first: $0, last: $0) }
+
+        // Helper logits where `winner` has ~0.82 softmax probability (high enough to win, below 0.92 clean-surface veto).
+        func moderateLogits(count: Int, winner: Int) -> [Double] {
+            var v = [Double](repeating: 0.0, count: count)
+            v[winner] = 4.2 // exp(4.2) / (exp(4.2) + count - 1) ~ 0.80–0.90 depending on count
+            return v
+        }
+        func keepRawLogits(count: Int) -> [Double] {
+            var v = [Double](repeating: 0.0, count: count)
+            v[0] = 6.0
+            return v
+        }
+
+        // 1. Punctuation test: moderate-confidence punctPeriod at BOTH non-seam atom 1 ("shipped") and seam atom 4 ("yesterday").
+        var punctLogits = Array(repeating: keepRawLogits(count: TaggerSchema.numPuncts), count: n)
+        punctLogits[1] = moderateLogits(count: TaggerSchema.numPuncts, winner: TaggerSchema.punctPeriod) // ~0.81
+        punctLogits[4] = moderateLogits(count: TaggerSchema.numPuncts, winner: TaggerSchema.punctPeriod) // ~0.81
+        let caseLogits = Array(repeating: keepRawLogits(count: TaggerSchema.numCases), count: n)
+
+        // Without chunkSeamAtoms, clean-surface veto blocks BOTH atom 1 and atom 4.
+        let withoutSeam = TaggerSchema.applyPunctCaseSafety(
+            atoms: atoms,
+            keep: keep,
+            survSpans: survSpans,
+            punctLogitsList: punctLogits,
+            caseLogits: caseLogits,
+            protected: []
+        )
+        XCTAssertEqual(withoutSeam.punctIDs[1], TaggerSchema.punctKeepRaw)
+        XCTAssertEqual(withoutSeam.punctIDs[4], TaggerSchema.punctKeepRaw)
+
+        // With chunkSeamAtoms = [4], non-seam atom 1 stays vetoed, while seam atom 4 restores "." and capitalizes atom 5 ("Can").
+        let withSeam = TaggerSchema.applyPunctCaseSafety(
+            atoms: atoms,
+            keep: keep,
+            survSpans: survSpans,
+            punctLogitsList: punctLogits,
+            caseLogits: caseLogits,
+            protected: [],
+            chunkSeamAtoms: chunkSeamAtoms
+        )
+        XCTAssertEqual(withSeam.punctIDs[1], TaggerSchema.punctKeepRaw)
+        XCTAssertEqual(withSeam.punctIDs[4], TaggerSchema.punctPeriod)
+        XCTAssertEqual(withSeam.caseIDs[5], TaggerSchema.caseCapFirst)
+
+        // 2. Proper-noun casing test: when seam stays punctNone, moderate-confidence caseCapFirst (~0.80) at atom 5
+        //    is allowed at the chunk seam while a non-seam word stays vetoed.
+        let midText = "Let's meet on monday morning."
+        let midSeam = ("Let's meet on" as NSString).length
+        let (midAtoms, midSeamAtoms) = TaggerSchema.atomizeMappingSeams(midText, seamUTF16Offsets: [midSeam])
+        XCTAssertEqual(midSeamAtoms, [2]) // "on"
+        let midN = midAtoms.count
+        let midPunct = Array(repeating: keepRawLogits(count: TaggerSchema.numPuncts), count: midN)
+        var midCase = Array(repeating: keepRawLogits(count: TaggerSchema.numCases), count: midN)
+        // exp(2.5) / (exp(2.5) + 3) ~= 0.80 (< 0.92)
+        midCase[1][TaggerSchema.caseCapFirst] = 2.5; midCase[1][0] = 0.0 // non-seam "meet"
+        midCase[3][TaggerSchema.caseCapFirst] = 2.5; midCase[3][0] = 0.0 // post-seam "monday"
+
+        let midResult = TaggerSchema.applyPunctCaseSafety(
+            atoms: midAtoms,
+            keep: Array(repeating: true, count: midN),
+            survSpans: (0..<midN).map { ($0, $0) },
+            punctLogitsList: midPunct,
+            caseLogits: midCase,
+            protected: [],
+            chunkSeamAtoms: midSeamAtoms
+        )
+        XCTAssertEqual(midResult.caseIDs[1], TaggerSchema.caseKeepRaw, "Non-seam moderate casing change must remain vetoed on clean surface")
+        XCTAssertEqual(midResult.caseIDs[3], TaggerSchema.caseCapFirst, "Post-seam proper noun casing must not be vetoed")
+    }
+
     /// Runs the real Core ML tagger bundles when installed locally on this Mac (or when CORVANIB_LIVE=1).
     func testLiveCoreMLTaggerIfInstalled() async throws {
         let models = [CleanupModel.corvanibTagger68M, .corvanibTagger32M].filter(\.isInstalled)

@@ -18,18 +18,19 @@ final class StreamingChunkerTests: XCTestCase {
 
     func testNaturalPauseEmitsChunkAndFlushesBuffer() {
         var chunker = StreamingChunker()
-        // 3.0s speech -> no chunk yet
-        let duringSpeech = chunker.append(speech(seconds: 3.0))
+        // 5.5s speech (> 5.0s default minChunkDuration) -> no chunk yet
+        let duringSpeech = chunker.append(speech(seconds: 5.5))
         XCTAssertTrue(duringSpeech.isEmpty)
         XCTAssertTrue(chunker.isSpeechActive)
 
-        // 0.8s pause (> 0.65s default pauseDuration) -> emits chunk 0 and flushes buffer
-        let afterPause = chunker.append(silence(seconds: 0.8))
+        // 1.4s pause (> 1.25s default pauseDuration) -> emits chunk 0 and flushes buffer
+        let afterPause = chunker.append(silence(seconds: 1.4))
         XCTAssertEqual(afterPause.count, 1)
         XCTAssertEqual(afterPause[0].index, 0)
         XCTAssertFalse(afterPause[0].isFinal)
-        XCTAssertGreaterThanOrEqual(afterPause[0].samples.count, 3 * sampleRate)
-        XCTAssertLessThan(afterPause[0].samples.count, Int(3.5 * Double(sampleRate)))
+        XCTAssertEqual(afterPause[0].splitReason, .pause)
+        XCTAssertGreaterThanOrEqual(afterPause[0].samples.count, 5 * sampleRate)
+        XCTAssertLessThan(afterPause[0].samples.count, Int(6.2 * Double(sampleRate)))
 
         // Buffer flushed down to pre-speech context
         XCTAssertLessThanOrEqual(chunker.bufferedSampleCount, Int(chunker.config.preSpeechPaddingDuration * Double(sampleRate)) + chunker.config.frameSamples)
@@ -40,8 +41,8 @@ final class StreamingChunkerTests: XCTestCase {
         var emitted: [AudioChunk] = []
 
         for _ in 0..<3 {
-            emitted.append(contentsOf: chunker.append(speech(seconds: 2.5)))
-            emitted.append(contentsOf: chunker.append(silence(seconds: 0.8)))
+            emitted.append(contentsOf: chunker.append(speech(seconds: 5.5)))
+            emitted.append(contentsOf: chunker.append(silence(seconds: 1.4)))
         }
         // Final short tail (1.2s speech) without trailing pause
         emitted.append(contentsOf: chunker.append(speech(seconds: 1.2)))
@@ -52,44 +53,65 @@ final class StreamingChunkerTests: XCTestCase {
         XCTAssertEqual(emitted.count, 4)
         XCTAssertEqual(emitted.map(\.index), [0, 1, 2, 3])
         XCTAssertEqual(emitted.map(\.isFinal), [false, false, false, true])
+        XCTAssertEqual(emitted.map(\.splitReason), [.pause, .pause, .pause, .final])
         for i in 1..<emitted.count {
             XCTAssertGreaterThan(emitted[i].startSampleOffset, emitted[i - 1].startSampleOffset)
         }
     }
 
-    func testShortBreathPauseDoesNotSplitChunkPrematurely() {
+    func testMidSentenceThinkingPauseDoesNotSplitChunkPrematurely() {
         var chunker = StreamingChunker()
-        XCTAssertTrue(chunker.append(speech(seconds: 2.2)).isEmpty)
-        // 0.25s breath pause is shorter than 0.65s pauseDuration
-        XCTAssertTrue(chunker.append(silence(seconds: 0.25)).isEmpty)
-        XCTAssertTrue(chunker.append(speech(seconds: 1.5)).isEmpty)
+        // Short opening phrase + 0.8s thinking pause (previously split at 2.0s / 0.65s!)
+        XCTAssertTrue(chunker.append(speech(seconds: 2.5)).isEmpty)
+        XCTAssertTrue(chunker.append(silence(seconds: 0.8)).isEmpty)
+        // Continues speaking for another 3.0s, then another 1.0s thinking pause (< 1.25s)
+        XCTAssertTrue(chunker.append(speech(seconds: 3.0)).isEmpty)
+        XCTAssertTrue(chunker.append(silence(seconds: 1.0)).isEmpty)
+        XCTAssertTrue(chunker.append(speech(seconds: 2.0)).isEmpty)
 
-        // Real pause emits a single combined chunk
-        let emitted = chunker.append(silence(seconds: 0.8))
+        // Genuine 1.4s end-of-thought pause emits a single cohesive chunk
+        let emitted = chunker.append(silence(seconds: 1.4))
         XCTAssertEqual(emitted.count, 1)
-        XCTAssertGreaterThan(emitted[0].samples.count, Int(3.5 * Double(sampleRate)))
+        XCTAssertEqual(emitted[0].splitReason, .pause)
+        XCTAssertGreaterThan(emitted[0].samples.count, Int(8.5 * Double(sampleRate)))
     }
 
-    func testBriefSpeechBelowMinChunkDurationWaitsBeforeEmitting() {
+    func testBriefSpeechBelowMinChunkDurationWaitsUntilLongPauseOrFinish() {
         var chunker = StreamingChunker()
-        // 0.8s speech + 0.8s silence = 1.6s < minChunkDuration (2.0s)
-        XCTAssertTrue(chunker.append(speech(seconds: 0.8)).isEmpty)
-        XCTAssertTrue(chunker.append(silence(seconds: 0.8)).isEmpty)
+        // 1.5s speech + 1.5s pause -> speech region < 5.0s and pause < 3.0s longPauseDuration
+        XCTAssertTrue(chunker.append(speech(seconds: 1.5)).isEmpty)
+        XCTAssertTrue(chunker.append(silence(seconds: 1.5)).isEmpty)
 
         // Calling finish() flushes the short phrase cleanly
         let finalChunk = chunker.finish()
         XCTAssertNotNil(finalChunk)
         XCTAssertEqual(finalChunk?.isFinal, true)
+        XCTAssertEqual(finalChunk?.splitReason, .final)
+    }
+
+    func testExtendedSilenceFlushesShortPhraseWithoutBufferingDeadSilence() {
+        var chunker = StreamingChunker()
+        XCTAssertTrue(chunker.append(speech(seconds: 1.5)).isEmpty)
+        // 3.1s continuous silence (>= 3.0s longPauseDuration) flushes the short phrase cleanly
+        let emitted = chunker.append(silence(seconds: 3.1))
+        XCTAssertEqual(emitted.count, 1)
+        XCTAssertEqual(emitted[0].splitReason, .pause)
+        // Excess trailing silence was trimmed down to ~0.20s
+        XCTAssertLessThan(emitted[0].samples.count, Int(2.2 * Double(sampleRate)))
     }
 
     func testSoftSplitTriggersOnMicroPauseAfterThreshold() {
         var chunker = StreamingChunker()
         // 18.5s continuous speech (> 18s softSplitStartDuration)
         XCTAssertTrue(chunker.append(speech(seconds: 18.5)).isEmpty)
-        // 0.35s micro-pause (> 0.30s softPauseDuration, < 0.65s normal pauseDuration) triggers split!
-        let emitted = chunker.append(silence(seconds: 0.35))
+        // 0.30s brief breath is still below 0.45s softPauseDuration
+        XCTAssertTrue(chunker.append(silence(seconds: 0.30)).isEmpty)
+        XCTAssertTrue(chunker.append(speech(seconds: 0.5)).isEmpty)
+        // 0.50s pause (> 0.45s softPauseDuration, < 1.25s normal pauseDuration) triggers soft split
+        let emitted = chunker.append(silence(seconds: 0.50))
         XCTAssertEqual(emitted.count, 1)
-        XCTAssertGreaterThanOrEqual(emitted[0].samples.count, 18 * sampleRate)
+        XCTAssertEqual(emitted[0].splitReason, .softPause)
+        XCTAssertGreaterThanOrEqual(emitted[0].samples.count, 19 * sampleRate)
     }
 
     func testContinuousSpeechWithoutPausesSplitsAtMaxChunkDurationPreferringQuietDip() {
@@ -101,6 +123,7 @@ final class StreamingChunkerTests: XCTestCase {
         emitted.append(contentsOf: chunker.append(speech(seconds: 2.0, amplitude: 0.20)))
 
         XCTAssertEqual(emitted.count, 1)
+        XCTAssertEqual(emitted[0].splitReason, .maxDuration)
         // Split should have occurred around the 23.5-23.7s quiet dip rather than at the 25.0s hard end
         let splitSeconds = Double(emitted[0].samples.count) / Double(sampleRate)
         XCTAssertGreaterThanOrEqual(splitSeconds, 23.0)
@@ -125,16 +148,19 @@ final class StreamingChunkerTests: XCTestCase {
         }
 
         // 1. Leading silence + natural pause split
-        let c1 = feed(silence(seconds: 2.2) + speech(seconds: 3.0) + silence(seconds: 0.9))
+        let c1 = feed(silence(seconds: 2.2) + speech(seconds: 5.5) + silence(seconds: 1.4))
         XCTAssertEqual(c1.count, 1)
+        XCTAssertEqual(c1[0].splitReason, .pause)
 
-        // 2. Soft micro-pause split (>18s speech + 0.35s pause)
-        let c2 = feed(speech(seconds: 18.5) + silence(seconds: 0.35))
+        // 2. Soft micro-pause split (>18s speech + 0.50s pause)
+        let c2 = feed(speech(seconds: 18.5) + silence(seconds: 0.50))
         XCTAssertEqual(c2.count, 1)
+        XCTAssertEqual(c2[0].splitReason, .softPause)
 
         // 3. Another natural pause split
-        let c3 = feed(speech(seconds: 2.5) + silence(seconds: 0.85))
+        let c3 = feed(speech(seconds: 5.5) + silence(seconds: 1.4))
         XCTAssertEqual(c3.count, 1)
+        XCTAssertEqual(c3[0].splitReason, .pause)
 
         // 4. Forced split at 25s with a clear quiet dip at 23.5s — verifies quiet-dip indexing is still exact!
         let c4 = feed(
@@ -143,6 +169,7 @@ final class StreamingChunkerTests: XCTestCase {
             + speech(seconds: 2.0, amplitude: 0.20)
         )
         XCTAssertEqual(c4.count, 1)
+        XCTAssertEqual(c4[0].splitReason, .maxDuration)
         let forcedSplitSeconds = Double(c4[0].samples.count) / Double(sampleRate)
         XCTAssertGreaterThanOrEqual(forcedSplitSeconds, 23.2)
         XCTAssertLessThanOrEqual(forcedSplitSeconds, 24.4)
@@ -155,8 +182,8 @@ final class StreamingChunkerTests: XCTestCase {
         var maxBuffered = 0
         let tapBlockSize = 1365 // ~85ms at 16 kHz, matching a 4096-frame 48 kHz tap
 
-        // Simulate 30 minutes (1800s): 180 utterances of 9s speech + 1s pause
-        let utterance = speech(seconds: 9.0) + silence(seconds: 1.0)
+        // Simulate 30 minutes (1800s): 180 utterances of 8.5s speech + 1.5s pause
+        let utterance = speech(seconds: 8.5) + silence(seconds: 1.5)
         for _ in 0..<180 {
             var offset = 0
             while offset < utterance.count {
@@ -185,7 +212,7 @@ final class StreamingChunkerTests: XCTestCase {
 
     func testFinishSuppressesTrailingSilenceAfterEmittedChunk() {
         var chunker = StreamingChunker()
-        let first = chunker.append(speech(seconds: 2.5) + silence(seconds: 0.8))
+        let first = chunker.append(speech(seconds: 5.5) + silence(seconds: 1.4))
         XCTAssertEqual(first.count, 1)
         // Extra 0.6s of dead silence before releasing key
         XCTAssertTrue(chunker.append(silence(seconds: 0.6)).isEmpty)
@@ -230,7 +257,7 @@ final class StreamingChunkerTests: XCTestCase {
 
     func testResetClearsAllChunkerState() {
         var chunker = StreamingChunker()
-        _ = chunker.append(speech(seconds: 2.5) + silence(seconds: 0.8))
+        _ = chunker.append(speech(seconds: 5.5) + silence(seconds: 1.4))
         XCTAssertEqual(chunker.emittedChunkCount, 1)
         chunker.reset()
         XCTAssertEqual(chunker.totalSamplesReceived, 0)
@@ -267,6 +294,214 @@ final class StreamingChunkerTests: XCTestCase {
         XCTAssertEqual(TranscriptStitcher.join(["今日は", "いい天気です。"]), "今日はいい天気です。")
         XCTAssertEqual(TranscriptStitcher.join(["こんにちは", "世界"]), "こんにちは世界")
         XCTAssertEqual(TranscriptStitcher.join(["今日は", "Swift", "を書く"]), "今日は Swift を書く")
+    }
+
+    func testStitchRawFixesCommaUnpunctuatedForcedAndDanglingChunkSeams() {
+        let dictionary = [
+            DictionaryEntry(heard: "", replacement: "Tailscale"),
+            DictionaryEntry(heard: "", replacement: "Corvanib"),
+        ]
+
+        // 1. Comma / unpunctuated chunk seams lowercase artificial ASR sentence-initial capitalization
+        XCTAssertEqual(
+            TranscriptStitcher.stitchRaw([
+                TranscribedChunk(text: "Now that we do chunking,", splitReason: .pause),
+                TranscribedChunk(text: "Pauses cause capitalization issues.", splitReason: .final),
+            ]),
+            "Now that we do chunking, pauses cause capitalization issues."
+        )
+        XCTAssertEqual(
+            TranscriptStitcher.stitchRaw([
+                TranscribedChunk(text: "pauses cause", splitReason: .pause),
+                TranscribedChunk(text: "Capitalization to appear randomly.", splitReason: .final),
+            ]),
+            "pauses cause capitalization to appear randomly."
+        )
+
+        // 2. Forced maxDuration splits strip artificial trailing periods and lowercase ordinary leading words
+        XCTAssertEqual(
+            TranscriptStitcher.stitchRaw([
+                TranscribedChunk(text: "Now that we do chunking pauses cause.", splitReason: .maxDuration),
+                TranscribedChunk(text: "Capitalization and punctuation in random places.", splitReason: .final),
+            ]),
+            "Now that we do chunking pauses cause capitalization and punctuation in random places."
+        )
+
+        // 3. Unambiguous dangling continuation words strip artificial trailing periods even on pause splits
+        XCTAssertEqual(
+            TranscriptStitcher.stitchRaw([
+                TranscribedChunk(text: "We need to check the.", splitReason: .pause),
+                TranscribedChunk(text: "Database logs tomorrow.", splitReason: .final),
+            ]),
+            "We need to check the database logs tomorrow."
+        )
+        XCTAssertEqual(
+            TranscriptStitcher.stitchRaw([
+                TranscribedChunk(text: "I stopped because.", splitReason: .pause),
+                TranscribedChunk(text: "The build failed.", splitReason: .final),
+            ]),
+            "I stopped because the build failed."
+        )
+
+        // 4. Genuine pause-separated sentences remain punctuated in raw output (including strandable words like "will." / "is.")
+        XCTAssertEqual(
+            TranscriptStitcher.stitchRaw([
+                TranscribedChunk(text: "I went to the store.", splitReason: .pause),
+                TranscribedChunk(text: "Then I came home.", splitReason: .final),
+            ]),
+            "I went to the store. Then I came home."
+        )
+        XCTAssertEqual(
+            TranscriptStitcher.stitchRaw([
+                TranscribedChunk(text: "Yes, I will.", splitReason: .pause),
+                TranscribedChunk(text: "Thanks for checking.", splitReason: .final),
+            ]),
+            "Yes, I will. Thanks for checking."
+        )
+
+        // 5. Preserves pronouns, acronyms, CamelCase, initialisms, and dictionary proper nouns
+        XCTAssertEqual(
+            TranscriptStitcher.stitchRaw([
+                TranscribedChunk(text: "When we pause,", splitReason: .pause),
+                TranscribedChunk(text: "I'm checking SwiftUI and", splitReason: .maxDuration),
+                TranscribedChunk(text: "Tailscale over the.", splitReason: .pause),
+                TranscribedChunk(text: "API in the U.S.", splitReason: .final),
+            ], dictionary: dictionary),
+            "When we pause, I'm checking SwiftUI and Tailscale over the API in the U.S."
+        )
+
+        // 6. Preserves leading capitalization when preserveLeadingCase is true (e.g. German nouns)
+        XCTAssertEqual(
+            TranscriptStitcher.stitchRaw([
+                TranscribedChunk(text: "Ich denke,", splitReason: .pause),
+                TranscribedChunk(text: "Pausen verursachen Probleme.", splitReason: .final),
+            ], preserveLeadingCase: true),
+            "Ich denke, Pausen verursachen Probleme."
+        )
+    }
+
+    func testStitchForCleanupSoftensArtificialSentencePeriodsAndRecordsExactSeams() {
+        let dictionary = [DictionaryEntry(heard: "", replacement: "Tailscale")]
+
+        // Exact reported regression: mid-sentence pause caused bogus ". Capitalization"
+        let midSentence = TranscriptStitcher.stitchForCleanup([
+            TranscribedChunk(text: "Now that we do chunking pauses cause.", splitReason: .pause),
+            TranscribedChunk(text: "Capitalization and punctuation to be added in strange and random places where it doesn't feel correct.", splitReason: .final),
+        ])
+        XCTAssertEqual(
+            midSentence.text,
+            "Now that we do chunking pauses cause capitalization and punctuation to be added in strange and random places where it doesn't feel correct."
+        )
+        XCTAssertEqual(midSentence.softenedSeamUTF16Offsets, [("Now that we do chunking pauses cause" as NSString).length])
+
+        // Two real sentences: softened so Tagger/LLM can decide with full cross-chunk context
+        let twoSentences = TranscriptStitcher.stitchForCleanup([
+            TranscribedChunk(text: "We shipped the fix yesterday.", splitReason: .pause),
+            TranscribedChunk(text: "Can you test it today?", splitReason: .final),
+        ])
+        XCTAssertEqual(twoSentences.text, "We shipped the fix yesterday can you test it today?")
+        XCTAssertEqual(twoSentences.softenedSeamUTF16Offsets, [("We shipped the fix yesterday" as NSString).length])
+
+        // Strong terminal punctuation (? / ! / …), ellipses, and abbreviations are preserved without softening
+        let preserved = TranscriptStitcher.stitchForCleanup([
+            TranscribedChunk(text: "Did you see Dr.", splitReason: .pause),
+            TranscribedChunk(text: "Smith in the U.S.", splitReason: .pause),
+            TranscribedChunk(text: "Wait...", splitReason: .pause),
+            TranscribedChunk(text: "Really?", splitReason: .pause),
+            TranscribedChunk(text: "Yes!", splitReason: .pause),
+            TranscribedChunk(text: "Tailscale worked.", splitReason: .final),
+        ], dictionary: dictionary)
+        XCTAssertEqual(preserved.text, "Did you see Dr. Smith in the U.S. Wait... Really? Yes! Tailscale worked.")
+        XCTAssertTrue(preserved.softenedSeamUTF16Offsets.isEmpty)
+
+        // First-person pronoun and dictionary terms keep their capitalization even when period is stripped
+        let keptCase = TranscriptStitcher.stitchForCleanup([
+            TranscribedChunk(text: "Yesterday morning.", splitReason: .pause),
+            TranscribedChunk(text: "I tested.", splitReason: .pause),
+            TranscribedChunk(text: "Tailscale locally.", splitReason: .final),
+        ], dictionary: dictionary)
+        XCTAssertEqual(keptCase.text, "Yesterday morning I tested Tailscale locally.")
+        XCTAssertEqual(
+            keptCase.softenedSeamUTF16Offsets,
+            [
+                ("Yesterday morning" as NSString).length,
+                ("Yesterday morning I tested" as NSString).length,
+            ]
+        )
+    }
+
+    func testDictionaryReplacerMapsUTF16SeamOffsetsAcrossReplacements() {
+        let entries = [
+            DictionaryEntry(heard: "tail scale", replacement: "Tailscale"),
+            DictionaryEntry(heard: "buddy and lola", replacement: "Buddy & Lola"),
+        ]
+        // Replacement before seam shifts seam left by 1 UTF-16 unit
+        let beforeText = "check tail scale pauses cause capitalization"
+        let beforeSeam = ("check tail scale pauses cause" as NSString).length
+        let res1 = DictionaryReplacer.applyMappingOffsets(beforeText, entries: entries, fuzzyMatching: false, utf16Offsets: [beforeSeam])
+        XCTAssertEqual(res1.text, "check Tailscale pauses cause capitalization")
+        XCTAssertEqual(res1.utf16Offsets, [("check Tailscale pauses cause" as NSString).length])
+
+        // Replacement straddling seam anchors seam at end of replacement
+        let spanText = "ask buddy and lola today"
+        let spanSeam = ("ask buddy and" as NSString).length
+        let res2 = DictionaryReplacer.applyMappingOffsets(spanText, entries: entries, fuzzyMatching: false, utf16Offsets: [spanSeam])
+        XCTAssertEqual(res2.text, "ask Buddy & Lola today")
+        XCTAssertEqual(res2.utf16Offsets, [("ask Buddy & Lola" as NSString).length])
+    }
+
+    func testPipelineMultiChunkCleanupPassesSoftenedSeamInputAndFallsBackToRawOnFailure() async throws {
+        final class RecordingTidier: TextTidying, @unchecked Sendable {
+            private let lock = NSLock()
+            var receivedText: String?
+            var receivedSeamOffsets: [Int]?
+            var shouldFail = false
+
+            func prepare() async throws {}
+            func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String {
+                try await tidy(text, dictionary: dictionary, level: level, chunkSeamUTF16Offsets: [])
+            }
+            func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int]) async throws -> String {
+                let fail = lock.withLock {
+                    receivedText = text
+                    receivedSeamOffsets = chunkSeamUTF16Offsets
+                    return shouldFail
+                }
+                if fail { throw NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "boom"]) }
+                return "Now that we do chunking, pauses cause capitalization and punctuation."
+            }
+        }
+
+        let tidier = RecordingTidier()
+        let pipeline = DictationPipeline(routingTidier: tidier, cleanupModel: .corvanibTagger68M)
+        let chunks = [
+            TranscribedChunk(text: "Now that we do chunking pauses cause.", splitReason: .pause),
+            TranscribedChunk(text: "Capitalization and punctuation.", splitReason: .final),
+        ]
+        let raw = TranscriptStitcher.stitchRaw(chunks)
+        XCTAssertEqual(raw, "Now that we do chunking pauses cause. Capitalization and punctuation.")
+
+        let success = try await pipeline.runCleanupPass(
+            corrected: raw,
+            chunks: chunks,
+            entries: [],
+            effectiveCohereMode: .verbatim
+        )
+        XCTAssertNil(success.failure)
+        XCTAssertEqual(success.final, "Now that we do chunking, pauses cause capitalization and punctuation.")
+        XCTAssertEqual(tidier.receivedText, "Now that we do chunking pauses cause capitalization and punctuation.")
+        XCTAssertEqual(tidier.receivedSeamOffsets, [("Now that we do chunking pauses cause" as NSString).length])
+
+        // When clean-up fails, fallback must be the raw-stitched text (not the softened cleanup input)
+        tidier.shouldFail = true
+        let failed = try await pipeline.runCleanupPass(
+            corrected: raw,
+            chunks: chunks,
+            entries: [],
+            effectiveCohereMode: .verbatim
+        )
+        XCTAssertNotNil(failed.failure)
+        XCTAssertEqual(failed.final, raw)
     }
 
     // MARK: - StreamingTranscriptionSession

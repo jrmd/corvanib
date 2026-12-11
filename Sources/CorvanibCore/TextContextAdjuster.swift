@@ -150,7 +150,7 @@ public enum TextContextAdjuster {
         return false
     }
 
-    private static func lowercaseLeadingLetterIfAppropriate(_ text: String, dictionary: [DictionaryEntry]) -> String {
+    internal static func lowercaseLeadingLetterIfAppropriate(_ text: String, dictionary: [DictionaryEntry]) -> String {
         guard let start = text.firstIndex(where: { !$0.isWhitespace && !$0.isNewline }) else { return text }
         let firstChar = text[start]
         guard firstChar.isUppercase else { return text }

@@ -94,17 +94,34 @@ enum TaggerSchema {
     // MARK: - Atomization
 
     static func atomize(_ text: String) -> [Atom] {
+        atomizeMappingSeams(text, seamUTF16Offsets: []).atoms
+    }
+
+    static func atomizeMappingSeams(_ text: String, seamUTF16Offsets: [Int]) -> (atoms: [Atom], chunkSeamAtoms: Set<Int>) {
         var atoms: [Atom] = []
+        var atomUTF16Ends: [Int] = []
         let chars = Array(text)
         let n = chars.count
         var i = 0
-        while i < n && chars[i].isWhitespace { i += 1 }
+        var utf16Cursor = 0
+        while i < n && chars[i].isWhitespace {
+            utf16Cursor += chars[i].utf16.count
+            i += 1
+        }
         while i < n {
             let start = i
-            while i < n && !chars[i].isWhitespace { i += 1 }
+            let chunkUTF16Start = utf16Cursor
+            while i < n && !chars[i].isWhitespace {
+                utf16Cursor += chars[i].utf16.count
+                i += 1
+            }
             let chunk = String(chars[start..<i])
             let wsStart = i
-            while i < n && chars[i].isWhitespace { i += 1 }
+            while i < n && chars[i].isWhitespace {
+                utf16Cursor += chars[i].utf16.count
+                i += 1
+            }
+            let chunkUTF16EndWithWS = utf16Cursor
             let wsRaw = String(chars[wsStart..<i])
             let normWS: String
             if wsRaw.contains("\n\n") { normWS = "\n\n" }
@@ -116,14 +133,19 @@ enum TaggerSchema {
                 let splitParts = splitOnDashes(chunk)
                 if splitParts.count > 1 {
                     var k = 0
+                    var subCursor = chunkUTF16Start
                     while k < splitParts.count {
                         let core = splitParts[k]
                         let dash = k + 1 < splitParts.count ? splitParts[k + 1] : ""
                         let isLast = (k + 2 >= splitParts.count)
+                        subCursor += (core as NSString).length + (dash as NSString).length
+                        let pieceEnd = isLast ? chunkUTF16EndWithWS : subCursor
                         if !core.isEmpty {
                             atoms.append(Atom(core: core, sep: isLast ? (dash + normWS) : dash))
+                            atomUTF16Ends.append(pieceEnd)
                         } else if !dash.isEmpty && !atoms.isEmpty {
                             atoms[atoms.count - 1].sep += dash + (isLast ? normWS : "")
+                            atomUTF16Ends[atomUTF16Ends.count - 1] = pieceEnd
                         }
                         k += 2
                     }
@@ -131,8 +153,24 @@ enum TaggerSchema {
                 }
             }
             atoms.append(Atom(core: chunk, sep: normWS))
+            atomUTF16Ends.append(chunkUTF16EndWithWS)
         }
-        return atoms
+
+        var chunkSeamAtoms = Set<Int>()
+        if !seamUTF16Offsets.isEmpty && atoms.count > 1 {
+            let sorted = seamUTF16Offsets.sorted()
+            var atomIdx = 0
+            for offset in sorted {
+                guard offset > 0 else { continue }
+                while atomIdx < atomUTF16Ends.count && atomUTF16Ends[atomIdx] < offset {
+                    atomIdx += 1
+                }
+                if atomIdx < atoms.count - 1 {
+                    chunkSeamAtoms.insert(atomIdx)
+                }
+            }
+        }
+        return (atoms, chunkSeamAtoms)
     }
 
     /// Splits a token on U+2014 (—), U+2013 (–), or internal `--`, alternating `[core, dash, core, ...]`.
@@ -612,6 +650,7 @@ enum TaggerSchema {
         punctLogitsList: [[Double]],
         caseLogits: [[Double]],
         protected: Set<String>,
+        chunkSeamAtoms: Set<Int> = [],
         cleanNonseamPunctThresh: Double = 0.92,
         cleanCaseThresh: Double = 0.92
     ) -> (punctIDs: [Int], caseIDs: [Int]) {
@@ -626,7 +665,7 @@ enum TaggerSchema {
             let nextS = si + 1 < survSpans.count ? survSpans[si + 1] : nil
             let lo = span.last + 1
             let hi = nextS?.first ?? n
-            let isSeam = lo < hi
+            let isSeam = lo < hi || chunkSeamAtoms.contains(span.last)
             if isCleanSurface && !isSeam && bestP != punctKeepRaw && probs[bestP] < cleanNonseamPunctThresh {
                 bestP = punctKeepRaw
             }
@@ -636,6 +675,7 @@ enum TaggerSchema {
         var caseIDs = caseLogits.map { argmax($0) }
         if isCleanSurface {
             for i in 0..<n {
+                if i > 0 && chunkSeamAtoms.contains(i - 1) { continue }
                 let probs = softmax(caseLogits[i])
                 let bestC = argmax(probs)
                 if bestC != caseKeepRaw && probs[bestC] < cleanCaseThresh {

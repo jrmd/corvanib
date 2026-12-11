@@ -66,14 +66,20 @@ private final class TaggerCoreMLRuntime: @unchecked Sendable {
         return compiledURL
     }
 
-    func tidy(_ text: String, dictionary: [DictionaryEntry]) throws -> String {
+    func tidy(_ text: String, dictionary: [DictionaryEntry], chunkSeamUTF16Offsets: [Int] = []) throws -> String {
         guard let mlModel, let tokenizer, let cfg = config else {
             throw CoreError.message("Tagger model is not prepared.")
         }
         // Pre-pass vocabulary injection (canonical/compound/phonetic; explicit DictionaryReplacer already ran in pipeline,
         // but running it here too keeps direct `tidier.tidy(...)` callers consistent).
-        let (prepped, protected) = TaggerVocab.apply(text, dictionary: dictionary, applyExplicitReplacements: true, useFuzzy: true)
-        let atoms = TaggerSchema.atomize(prepped)
+        let (prepped, protected, mappedSeamOffsets) = TaggerVocab.applyMappingOffsets(
+            text,
+            dictionary: dictionary,
+            applyExplicitReplacements: true,
+            useFuzzy: true,
+            utf16Offsets: chunkSeamUTF16Offsets
+        )
+        let (atoms, chunkSeamAtoms) = TaggerSchema.atomizeMappingSeams(prepped, seamUTF16Offsets: mappedSeamOffsets)
         guard !atoms.isEmpty else { return prepped }
 
         let (actE, leftP, rightP, caseE, spanE) = try inferAtoms(atoms, model: mlModel, tokenizer: tokenizer, maxSeqLen: cfg.max_seq_len)
@@ -155,7 +161,8 @@ private final class TaggerCoreMLRuntime: @unchecked Sendable {
             survSpans: survSpans,
             punctLogitsList: punctLogitsList,
             caseLogits: caseE,
-            protected: protected
+            protected: protected,
+            chunkSeamAtoms: chunkSeamAtoms
         )
 
         var rendered = TaggerSchema.render(
@@ -353,5 +360,9 @@ public actor TaggerTidier: TextTidying {
 
     public func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String {
         try await runOnWorker { try $0.tidy(text, dictionary: dictionary) }
+    }
+
+    public func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int]) async throws -> String {
+        try await runOnWorker { try $0.tidy(text, dictionary: dictionary, chunkSeamUTF16Offsets: chunkSeamUTF16Offsets) }
     }
 }

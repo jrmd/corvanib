@@ -43,8 +43,10 @@ extension DictationPipeline {
     /// Executes the clean-up stage for a dictation after personal dictionary replacements have been applied.
     func runCleanupPass(
         corrected: String,
+        chunks: [TranscribedChunk] = [],
         entries: [DictionaryEntry],
-        effectiveCohereMode: SpeechTranscriptMode
+        effectiveCohereMode: SpeechTranscriptMode,
+        preserveLeadingCase: Bool = false
     ) async throws -> CleanupPassOutcome {
         guard cleanupEnabled, !corrected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return CleanupPassOutcome(final: corrected, failure: nil, duration: nil, skippedReason: nil, routingOutcome: nil, modelUsed: nil)
@@ -61,12 +63,34 @@ extension DictationPipeline {
             detect: languageDetector
         )
 
+        func prepareCleanupInput(preserveLeadingCase overridePreserve: Bool) -> (text: String, seamOffsets: [Int]) {
+            guard chunks.count > 1 else { return (corrected, []) }
+            let stitched = TranscriptStitcher.stitchForCleanup(
+                chunks,
+                dictionary: entries,
+                preserveLeadingCase: overridePreserve
+            )
+            let mapped = DictionaryReplacer.applyMappingOffsets(
+                stitched.text,
+                entries: entries,
+                fuzzyMatching: fuzzyDictionaryMatching,
+                utf16Offsets: stitched.softenedSeamUTF16Offsets
+            )
+            return (mapped.text, mapped.utf16Offsets)
+        }
+
         switch outcome {
         case .usePrimary(let model):
             setState(.tidying)
-            let tidied = try await tidyPrepared(corrected, dictionary: entries, level: cleanupLevel)
+            let input = prepareCleanupInput(preserveLeadingCase: preserveLeadingCase)
+            let tidied = try await tidyPrepared(
+                input.text,
+                dictionary: entries,
+                level: cleanupLevel,
+                chunkSeamUTF16Offsets: input.seamOffsets
+            )
             return CleanupPassOutcome(
-                final: tidied.text,
+                final: tidied.failure == nil ? tidied.text : corrected,
                 failure: tidied.failure,
                 duration: tidied.duration,
                 skippedReason: nil,
@@ -77,9 +101,18 @@ extension DictationPipeline {
         case .routeToCustomFallback(let detected):
             DiagnosticLog.log(.cleanup, "language route: \(detected.code) (explicit: \(detected.isExplicit)) · routing to custom fallback")
             setState(.tidying)
-            let tidied = try await tidyWithAuxiliary(corrected, using: .custom, dictionary: entries, level: cleanupLevel)
+            let lowerCode = detected.code.lowercased()
+            let detectedGerman = lowerCode == "de" || lowerCode.hasPrefix("de-") || lowerCode.hasPrefix("de_")
+            let input = prepareCleanupInput(preserveLeadingCase: preserveLeadingCase || detectedGerman)
+            let tidied = try await tidyWithAuxiliary(
+                input.text,
+                using: .custom,
+                dictionary: entries,
+                level: cleanupLevel,
+                chunkSeamUTF16Offsets: input.seamOffsets
+            )
             return CleanupPassOutcome(
-                final: tidied.text,
+                final: tidied.failure == nil ? tidied.text : corrected,
                 failure: tidied.failure,
                 duration: tidied.duration,
                 skippedReason: nil,
@@ -171,7 +204,8 @@ extension DictationPipeline {
         _ text: String,
         using model: CleanupModel,
         dictionary: [DictionaryEntry],
-        level: CleanupLevel
+        level: CleanupLevel,
+        chunkSeamUTF16Offsets: [Int] = []
     ) async throws -> (text: String, failure: String?, duration: TimeInterval) {
         let started = Date()
         if let existing = auxiliaryTidier, existing.model != model {
@@ -212,6 +246,12 @@ extension DictationPipeline {
             }
         }
 
-        return try await Self.tidy(text, using: target, dictionary: dictionary, level: level)
+        return try await Self.tidy(
+            text,
+            using: target,
+            dictionary: dictionary,
+            level: level,
+            chunkSeamUTF16Offsets: chunkSeamUTF16Offsets
+        )
     }
 }

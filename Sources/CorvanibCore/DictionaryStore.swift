@@ -260,6 +260,28 @@ public enum DictionaryReplacer {
         locale: Locale = .current,
         timeZone: TimeZone = .current
     ) -> String {
+        applyMappingOffsets(
+            text,
+            entries: entries,
+            fuzzyMatching: fuzzyMatching,
+            utf16Offsets: [],
+            date: date,
+            locale: locale,
+            timeZone: timeZone
+        ).text
+    }
+
+    /// Applies dictionary replacements like `apply` and remaps a sorted list of UTF-16 offsets in `text`
+    /// onto the corresponding UTF-16 offsets in the returned string.
+    static func applyMappingOffsets(
+        _ text: String,
+        entries: [DictionaryEntry],
+        fuzzyMatching: Bool = true,
+        utf16Offsets: [Int],
+        date: Date = Date(),
+        locale: Locale = .current,
+        timeZone: TimeZone = .current
+    ) -> (text: String, utf16Offsets: [Int]) {
         let candidates: [(entryIndex: Int, varIndex: Int, heard: String, entry: DictionaryEntry)] = entries
             .enumerated()
             .filter { $0.element.enabled }
@@ -292,7 +314,30 @@ public enum DictionaryReplacer {
         }
         let output = NSMutableString(string: text)
         for match in matches.reversed() { output.replaceCharacters(in: match.range, with: match.replacement) }
-        return output as String
+        let remapped = mapUTF16Offsets(utf16Offsets, through: matches)
+        return (output as String, remapped)
+    }
+
+    private static func mapUTF16Offsets(
+        _ offsets: [Int],
+        through matches: [(range: NSRange, replacement: String)]
+    ) -> [Int] {
+        guard !offsets.isEmpty, !matches.isEmpty else { return offsets }
+        return offsets.map { pos in
+            var delta = 0
+            for match in matches {
+                let end = match.range.location + match.range.length
+                let replacementLen = (match.replacement as NSString).length
+                if end <= pos {
+                    delta += replacementLen - match.range.length
+                } else if match.range.location < pos {
+                    return match.range.location + delta + replacementLen
+                } else {
+                    break
+                }
+            }
+            return pos + delta
+        }
     }
 
     /// `matches` is sorted by location and never overlaps, so only the neighbours can collide.
