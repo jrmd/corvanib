@@ -4,7 +4,7 @@ import SwiftUI
 
 struct ScreenshotCanvasView: View {
     @ObservedObject var state: ScreenshotEditorState
-    @Binding var liveCanvasRect: CGRect?
+    @Environment(\.colorScheme) private var colorScheme
 
     @StateObject private var renderCache = CanvasRenderCache()
     @State private var activeDraft: DraftAnnotation?
@@ -44,13 +44,20 @@ struct ScreenshotCanvasView: View {
             )
 
             ZStack {
-                stageBackground
-
                 // 1a. Live studio canvas backdrop (grows smoothly in real time as annotations cross edges)
                 Rectangle()
                     .fill(state.document.expandedBackgroundColor.swiftUIColor)
                     .frame(width: max(1, liveViewRect.width), height: max(1, liveViewRect.height))
-                    .shadow(color: .black.opacity(0.52), radius: 26, y: 10)
+                    .shadow(
+                        color: .black.opacity(colorScheme == .dark ? 0.48 : 0.18),
+                        radius: 26,
+                        y: 10
+                    )
+                    .shadow(
+                        color: .black.opacity(colorScheme == .dark ? 0.30 : 0.09),
+                        radius: 4,
+                        y: 1
+                    )
                     .position(x: liveViewRect.midX, y: liveViewRect.midY)
                     .allowsHitTesting(false)
 
@@ -81,8 +88,8 @@ struct ScreenshotCanvasView: View {
                 // 1c. Crisp hairline canvas frame around liveEffectiveRect
                 Rectangle()
                     .strokeBorder(
-                        isLiveExpanded ? TalonUI.amberStroke.opacity(0.75) : Color.white.opacity(0.14),
-                        lineWidth: 0.85
+                        isLiveExpanded ? TalonUI.amberStroke.opacity(0.80) : TalonUI.hairlineStrong,
+                        lineWidth: 0.95
                     )
                     .frame(width: max(1, liveViewRect.width), height: max(1, liveViewRect.height))
                     .position(x: liveViewRect.midX, y: liveViewRect.midY)
@@ -163,7 +170,6 @@ struct ScreenshotCanvasView: View {
             activeCropDrag = nil
             dragStartLayout = nil
             isGestureActive = false
-            liveCanvasRect = nil
         }
     }
 
@@ -187,44 +193,6 @@ struct ScreenshotCanvasView: View {
             doc.items.append(previewItem)
         }
         return doc
-    }
-
-    private var stageBackground: some View {
-        ZStack {
-            TalonUI.stageBase
-
-            // Subtle radial studio vignette + warm Corvanib amber atmospheric bloom
-            RadialGradient(
-                colors: [TalonUI.stageVignetteCenter, Color.clear],
-                center: .center,
-                startRadius: 40,
-                endRadius: 680
-            )
-
-            RadialGradient(
-                colors: [TalonUI.stageAmbientAmber, Color.clear],
-                center: UnitPoint(x: 0.12, y: 0.08),
-                startRadius: 10,
-                endRadius: 460
-            )
-
-            // Fine studio dot-grid gives crisp depth around both dark and light screenshots.
-            Canvas { ctx, size in
-                let step: CGFloat = 20
-                var dots = Path()
-                var y: CGFloat = step * 0.5
-                while y < size.height {
-                    var x: CGFloat = step * 0.5
-                    while x < size.width {
-                        dots.addEllipse(in: CGRect(x: x - 0.7, y: y - 0.7, width: 1.4, height: 1.4))
-                        x += step
-                    }
-                    y += step
-                }
-                ctx.fill(dots, with: .color(Color.corvanibBone.opacity(0.055)))
-            }
-        }
-        .allowsHitTesting(false)
     }
 
     // MARK: - Gesture Handling
@@ -306,7 +274,6 @@ struct ScreenshotCanvasView: View {
                     state.dropVoiceCallout(at: startDoc)
                 }
             }
-            syncLiveCanvasRect()
             return
         }
 
@@ -319,14 +286,12 @@ struct ScreenshotCanvasView: View {
         if var transform = activeTransform {
             transform.update(currentDoc: currentDoc, shiftHeld: shiftHeld)
             activeTransform = transform
-            syncLiveCanvasRect()
             return
         }
 
         if var draft = activeDraft {
             draft.update(currentDoc: currentDoc, minStep: 1.5 / activeLayout.fitScale, shiftHeld: shiftHeld)
             activeDraft = draft
-            syncLiveCanvasRect()
         }
     }
 
@@ -335,7 +300,6 @@ struct ScreenshotCanvasView: View {
             isGestureActive = false
             activeCropDrag = nil
             dragStartLayout = nil
-            liveCanvasRect = nil
         }
 
         if let transform = activeTransform {
@@ -359,18 +323,6 @@ struct ScreenshotCanvasView: View {
             ) {
                 state.addItem(committed)
             }
-        }
-    }
-
-    private func syncLiveCanvasRect() {
-        guard activeTransform != nil || activeDraft != nil else {
-            if liveCanvasRect != nil { liveCanvasRect = nil }
-            return
-        }
-        let liveDoc = makeLiveDocument(activeDraft: activeDraft, activeTransform: activeTransform)
-        let nextRect = (state.selectedTool == .crop) ? liveDoc.contentBounds : liveDoc.effectiveRect
-        if liveCanvasRect != nextRect {
-            liveCanvasRect = nextRect
         }
     }
 
@@ -1095,7 +1047,7 @@ private struct InlineAnnotationTextEditor: View {
                 state.commitEditingText()
             }
 
-            // Compact mic + done micro-pill beside the inline text box
+            // Compact Liquid Glass mic + done micro-pill beside the inline text box
             HStack(spacing: 4) {
                 Button {
                     state.toggleVoiceDictationForItem(item.id)
@@ -1109,10 +1061,10 @@ private struct InlineAnnotationTextEditor: View {
                                 .font(.system(size: 11, weight: .semibold))
                         }
                     }
-                    .foregroundStyle(isRecordingThis ? .white : Color.corvanibBone)
+                    .foregroundStyle(isRecordingThis ? .white : TalonUI.text)
                     .frame(width: 24, height: 24)
                     .background(
-                        Circle().fill(isRecordingThis ? AnnotationColor.coralRed.swiftUIColor : Color.white.opacity(0.14))
+                        Circle().fill(isRecordingThis ? TalonUI.crimson : TalonUI.surfaceHover)
                     )
                 }
                 .buttonStyle(.plain)
@@ -1127,17 +1079,18 @@ private struct InlineAnnotationTextEditor: View {
                 } label: {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10.5, weight: .bold))
-                        .foregroundStyle(Color.corvanibBone)
+                        .foregroundStyle(TalonUI.text)
                         .frame(width: 24, height: 24)
-                        .background(Circle().fill(Color.white.opacity(0.14)))
+                        .background(Circle().fill(TalonUI.surfaceHover))
                 }
                 .buttonStyle(.plain)
                 .help(String(localized: "Done (Return)", comment: "Tooltip on inline text editor confirm button."))
             }
             .padding(3)
-            .background(Color(red: 0.09, green: 0.10, blue: 0.13, opacity: 0.92), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
-            .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
+            .glassEffect(.regular, in: .capsule)
+            .background(TalonUI.cardFill, in: .capsule)
+            .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.85))
+            .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
         }
         .fixedSize()
         .padding(.leading, min(max(anchorViewPoint.x, 12), max(12, layout.stageSize.width - min(boxWidth, 220) - 72)))
@@ -1177,26 +1130,27 @@ private struct VoiceAnnotationFloatingPill: View {
     let item: AnnotationItem
     let layout: CanvasLayout
     let stageSize: CGSize
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let anchorViewPoint = pillAnchorPoint()
-        let clampedX = min(max(anchorViewPoint.x, 175), max(175, stageSize.width - 175))
-        let preferredY = anchorViewPoint.y - 44
+        let clampedX = min(max(anchorViewPoint.x, 185), max(185, stageSize.width - 185))
+        let preferredY = anchorViewPoint.y - 46
         let maxSafeY = max(38, stageSize.height - 134)
         let clampedY: CGFloat = preferredY < 38 ? min(maxSafeY, anchorViewPoint.y + 48) : min(maxSafeY, preferredY)
 
         HStack(spacing: 10) {
             if state.voicePhase.isRecording {
-                MiniVoiceWaveBars(level: state.liveAudioLevel)
-                    .frame(width: 24, height: 16)
+                MiniDitheredVoiceWave(level: state.liveAudioLevel)
+                    .frame(width: 36, height: 18)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(String(localized: "Listening…", comment: "Headline inside the floating voice callout recording pill."))
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.corvanibBone)
+                        .foregroundStyle(TalonUI.text)
                     Text(String(localized: "Click or press Space/Enter to stop", comment: "Subtitle inside the floating voice callout recording pill."))
                         .font(.system(size: 10.5))
-                        .foregroundStyle(Color.corvanibAsh)
+                        .foregroundStyle(TalonUI.secondaryText)
                 }
 
                 Button {
@@ -1207,11 +1161,14 @@ private struct VoiceAnnotationFloatingPill: View {
                             .font(.system(size: 9, weight: .bold))
                         Text(String(localized: "Stop", comment: "Stop button inside the floating voice callout recording pill."))
                             .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 9)
+                    .padding(.horizontal, 10)
                     .frame(height: 24)
-                    .background(AnnotationColor.coralRed.swiftUIColor, in: Capsule())
+                    .background(TalonUI.crimson, in: Capsule())
+                    .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
 
@@ -1220,47 +1177,54 @@ private struct VoiceAnnotationFloatingPill: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.corvanibAsh)
+                        .foregroundStyle(TalonUI.secondaryText)
                         .frame(width: 22, height: 22)
-                        .background(.white.opacity(0.1), in: Circle())
+                        .background(TalonUI.surfaceHover, in: Circle())
+                        .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help(String(localized: "Cancel (Esc)", comment: "Cancel button tooltip on the floating voice annotation pill."))
             } else {
                 ProgressView()
                     .controlSize(.small)
-                    .colorScheme(.dark)
 
                 Text(String(localized: "Transcribing…", comment: "Status shown while transcribing a voice callout annotation."))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.corvanibBone)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(TalonUI.text)
 
                 Button {
                     state.cancelVoiceAnnotation()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.corvanibAsh)
+                        .foregroundStyle(TalonUI.secondaryText)
                         .frame(width: 22, height: 22)
-                        .background(.white.opacity(0.1), in: Circle())
+                        .background(TalonUI.surfaceHover, in: Circle())
+                        .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help(String(localized: "Cancel (Esc)", comment: "Cancel button tooltip while transcribing a voice annotation."))
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 13)
         .padding(.vertical, 8)
-        .background(Color(red: 0.08, green: 0.085, blue: 0.105, opacity: 0.94), in: Capsule())
+        .glassEffect(
+            state.voicePhase.isRecording
+                ? .regular.tint(TalonUI.crimson.opacity(0.14))
+                : .regular,
+            in: .capsule
+        )
+        .background(TalonUI.cardFill, in: .capsule)
         .overlay(
             Capsule()
                 .strokeBorder(
                     state.voicePhase.isRecording
-                        ? AnnotationColor.coralRed.swiftUIColor.opacity(0.6)
-                        : Color.white.opacity(0.16),
-                    lineWidth: 1
+                        ? TalonUI.crimson.opacity(0.52)
+                        : TalonUI.hairline,
+                    lineWidth: 0.95
                 )
         )
-        .shadow(color: .black.opacity(0.4), radius: 14, y: 5)
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.38 : 0.14), radius: 16, y: 6)
         .fixedSize()
         .position(x: clampedX, y: clampedY)
     }
@@ -1277,23 +1241,70 @@ private struct VoiceAnnotationFloatingPill: View {
     }
 }
 
-private struct MiniVoiceWaveBars: View {
+/// Compact 4x4 Bayer ordered-dither dot-matrix live voice visualizer matching `DitheredAudioWave`.
+private struct MiniDitheredVoiceWave: View {
     let level: Float
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let bayer4: [[Double]] = [
+        [ 0,  8,  2, 10],
+        [12,  4, 14,  6],
+        [ 3, 11,  1,  9],
+        [15,  7, 13,  5],
+    ].map { $0.map { ($0 + 0.5) / 16.0 } }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let boosted = min(1.0, pow(Double(max(0.02, level)) * 2.4, 0.65))
-            HStack(spacing: 2.5) {
-                ForEach(0..<5, id: \.self) { idx in
-                    let wave = 0.5 + 0.5 * sin(t * 9.0 + Double(idx) * 1.15)
-                    let height = max(3, (3.5 + 12.5 * boosted * (0.45 + 0.55 * wave)))
-                    Capsule()
-                        .fill(idx == 2 ? AnnotationColor.coralRed.swiftUIColor : Color.corvanibBone)
-                        .frame(width: 2.5, height: height)
+            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+            let amp = min(1.0, pow(Double(max(0.02, level)) * 2.4, 0.62))
+
+            Canvas(opaque: false, rendersAsynchronously: false) { canvas, size in
+                let pitch: CGFloat = 2.0
+                let cols = max(2, Int(floor(size.width / pitch)))
+                let rows = max(2, Int(floor(size.height / pitch)))
+                let originX = (size.width - CGFloat(cols) * pitch) * 0.5
+                let originY = (size.height - CGFloat(rows) * pitch) * 0.5
+
+                var dimDots = Path()
+                var midDots = Path()
+                var hotDots = Path()
+
+                let rDim = pitch * 0.25
+                let rMid = pitch * 0.32
+                let rHot = pitch * 0.38
+
+                for c in 0..<cols {
+                    let u = (Double(c) + 0.5) / Double(cols)
+                    let env = pow(sin(Double.pi * u), 0.85)
+                    let ribbon = env * (0.14 + amp * 0.84)
+                    let w1 = ribbon * sin(u * .pi * 3.4 - t * 6.5)
+                    let w2 = -ribbon * 0.78 * sin(u * .pi * 2.6 + t * 5.2 + 0.8)
+                    let cx = originX + (CGFloat(c) + 0.5) * pitch
+
+                    for r in 0..<rows {
+                        let v = ((Double(r) + 0.5) / Double(rows)) * 2.0 - 1.0
+                        let cy = originY + (CGFloat(r) + 0.5) * pitch
+                        let e1 = exp(-pow((v - w1) / 0.28, 2))
+                        let e2 = exp(-pow((v - w2) / 0.26, 2)) * 0.75
+                        let energy = min(1.5, e1 + e2)
+                        let threshold = Self.bayer4[r & 3][c & 3]
+
+                        if energy >= 1.02 {
+                            hotDots.addEllipse(in: CGRect(x: cx - rHot, y: cy - rHot, width: rHot * 2, height: rHot * 2))
+                        } else if energy >= 0.45 && (energy - 0.20) > threshold * 0.85 {
+                            midDots.addEllipse(in: CGRect(x: cx - rMid, y: cy - rMid, width: rMid * 2, height: rMid * 2))
+                        } else if energy >= 0.18 && (energy / 0.55) > threshold {
+                            dimDots.addEllipse(in: CGRect(x: cx - rDim, y: cy - rDim, width: rDim * 2, height: rDim * 2))
+                        }
+                    }
                 }
+
+                canvas.fill(dimDots, with: .color(TalonUI.text.opacity(0.24)))
+                canvas.fill(midDots, with: .color(TalonUI.text.opacity(0.74)))
+                canvas.fill(hotDots, with: .color(TalonUI.crimson))
             }
         }
+        .accessibilityHidden(true)
     }
 }
 
@@ -1318,23 +1329,25 @@ private struct VoiceAnchorPulseView: View {
 
 private struct EditorToastPill: View {
     let toast: EditorToast
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: toast.systemImage)
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(toast.isError ? TalonUI.amberText : Color.corvanibGreen)
+                .foregroundStyle(toast.isError ? TalonUI.amberText : OB.greenText)
             Text(toast.message)
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(TalonUI.boneText)
+                .foregroundStyle(TalonUI.text)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(TalonUI.inspectorFill, in: Capsule())
-        .overlay(Capsule().strokeBorder(TalonUI.hairlineStrong, lineWidth: 0.85))
-        .shadow(color: .black.opacity(0.42), radius: 14, y: 5)
+        .glassEffect(.regular, in: .capsule)
+        .background(TalonUI.cardFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.9))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.14), radius: 14, y: 5)
     }
 }
 

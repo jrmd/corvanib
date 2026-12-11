@@ -747,23 +747,17 @@ private struct CaptureModeHUDView: View {
     var body: some View {
         HStack(spacing: 4) {
             HStack(spacing: 6) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(TalonUI.amberFill)
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(TalonUI.amberStroke, lineWidth: 0.75)
-                    PixelTalonIcon(size: 16)
-                }
-                .frame(width: 22, height: 22)
+                PixelTalonIcon(size: 18)
+                    .shadow(color: .black.opacity(0.28), radius: 2, y: 1)
 
                 Text(String(localized: "Talon", comment: "Brand badge label in the Talon screenshot capture HUD."))
                     .font(.system(size: 12, weight: .bold))
                     .tracking(-0.2)
-                    .foregroundStyle(TalonUI.boneText)
+                    .foregroundStyle(TalonUI.text)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.leading, 4)
+            .padding(.leading, 6)
             .padding(.trailing, 2)
 
             Rectangle()
@@ -814,15 +808,13 @@ private struct CaptureModeHUDView: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
-        .background(
+        .glassEffect(.regular, in: .capsule)
+        .background(Color(red: 0.08, green: 0.084, blue: 0.10, opacity: 0.56), in: .capsule)
+        .overlay(
             Capsule(style: .continuous)
-                .fill(TalonUI.dockFill)
-                .overlay(
-                    Capsule(style: .continuous)
-                        .strokeBorder(TalonUI.hairlineStrong, lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.48), radius: 18, x: 0, y: 7)
+                .strokeBorder(TalonUI.hairlineStrong, lineWidth: 0.9)
         )
+        .shadow(color: .black.opacity(0.42), radius: 18, x: 0, y: 7)
         .environment(\.colorScheme, .dark)
         .fixedSize()
     }
@@ -845,24 +837,25 @@ private struct CaptureModeHUDView: View {
                 if let shortcut {
                     Text(shortcut)
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(isActive ? TalonUI.obsidianInk.opacity(0.72) : TalonUI.ashText.opacity(0.85))
+                        .foregroundStyle(isActive ? TalonUI.primaryForeground.opacity(0.72) : TalonUI.secondaryText)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(
-                            (isActive ? TalonUI.obsidianInk.opacity(0.14) : Color.white.opacity(0.10)),
+                            (isActive ? TalonUI.primaryForeground.opacity(0.14) : Color.white.opacity(0.10)),
                             in: RoundedRectangle(cornerRadius: 4, style: .continuous)
                         )
                 }
             }
-            .foregroundStyle(isActive ? TalonUI.obsidianInk : TalonUI.boneText.opacity(0.88))
+            .foregroundStyle(isActive ? TalonUI.primaryForeground : TalonUI.text.opacity(0.88))
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(
                 Capsule(style: .continuous)
                     .fill(isActive ? AnyShapeStyle(TalonUI.primaryGradient) : AnyShapeStyle(Color.clear))
             )
+            .clipShape(Capsule(style: .continuous))
             .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(.plain)

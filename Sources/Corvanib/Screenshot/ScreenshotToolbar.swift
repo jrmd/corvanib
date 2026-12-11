@@ -2,179 +2,115 @@ import AppKit
 import CorvanibCore
 import SwiftUI
 
-// MARK: - Talon Studio Design Tokens
+// MARK: - Talon Studio Design Tokens (Adaptive Light & Dark Liquid Glass)
 
 enum TalonUI {
-    static let stageBase = Color(red: 0.064, green: 0.066, blue: 0.078)
-    static let stageVignetteCenter = Color(red: 0.145, green: 0.138, blue: 0.158).opacity(0.42)
-    static let stageAmbientAmber = Color.corvanibAmber.opacity(0.06)
-
-    static let headerFill = Color(red: 0.078, green: 0.080, blue: 0.094).opacity(0.95)
-    static let dockFill = Color(red: 0.084, green: 0.087, blue: 0.104).opacity(0.93)
-    static let inspectorFill = Color(red: 0.088, green: 0.091, blue: 0.109).opacity(0.92)
-
-    static let surfacePill = Color.white.opacity(0.068)
-    static let surfacePillHover = Color.white.opacity(0.12)
-    static let surfaceRecessed = Color.black.opacity(0.28)
-    static let hairline = Color.white.opacity(0.11)
-    static let hairlineStrong = Color.white.opacity(0.18)
-
-    static let boneText = Color.corvanibBone
-    static let ashText = Color.corvanibAsh
-    static let mutedText = Color.corvanibAsh.opacity(0.70)
-    static let obsidianInk = Color(red: 0.055, green: 0.055, blue: 0.070)
-
-    static let amberFill = Color.corvanibAmber.opacity(0.16)
-    static let amberFillHover = Color.corvanibAmber.opacity(0.24)
-    static let amberStroke = Color.corvanibAmber.opacity(0.44)
-    static let amberText = Color(red: 0.945, green: 0.800, blue: 0.525)
-
-    static let crimson = Color(red: 0.96, green: 0.32, blue: 0.36)
-    static let selectionAccent = Color.corvanibAmber
-
-    static let primaryGradient = LinearGradient(
-        colors: [Color.corvanibBone, Color(red: 0.855, green: 0.835, blue: 0.812)],
-        startPoint: .top,
-        endPoint: .bottom
+    /// Whisper-subtle veil over `NSGlassEffectView` so desktop wallpaper refracts warmly while
+    /// screenshots and annotations retain studio-grade contrast in both Light and Dark mode.
+    static let stageBackdropTint = Color(
+        light: Color(red: 0.969, green: 0.961, blue: 0.949).opacity(0.30),
+        dark: Color.black.opacity(0.18)
     )
+
+    static let text = OB.text
+    static let secondaryText = OB.secondary
+    static let tertiaryText = OB.tertiary
+    static let primaryForeground = OB.primaryForeground
+    static let primaryGradient = OB.primaryGradient
+
+    static let cardFill = OB.cardFill
+    static let hairline = OB.cardStroke
+    static let hairlineStrong = Color(
+        light: Color.black.opacity(0.14),
+        dark: Color.white.opacity(0.18)
+    )
+    static let surfaceHover = Color(
+        light: Color.black.opacity(0.075),
+        dark: Color.white.opacity(0.12)
+    )
+    static let surfaceRecessed = Color(
+        light: Color.black.opacity(0.06),
+        dark: Color.white.opacity(0.08)
+    )
+
+    static let amberFill = Color(
+        light: Color.corvanibAmber.opacity(0.16),
+        dark: Color.corvanibAmber.opacity(0.18)
+    )
+    static let amberFillHover = Color(
+        light: Color.corvanibAmber.opacity(0.24),
+        dark: Color.corvanibAmber.opacity(0.28)
+    )
+    static let amberStroke = Color(
+        light: Color.corvanibAmber.opacity(0.45),
+        dark: Color.corvanibAmber.opacity(0.48)
+    )
+    static let amberText = OB.amberText
+
+    static let crimson = MurderUI.crimson
+    static let selectionAccent = Color.corvanibAmber
 }
 
 // MARK: - Top Studio Header Bar
 
 struct TalonTopBar: View {
     @ObservedObject var state: ScreenshotEditorState
-    let liveCanvasRect: CGRect?
     let onSaveAs: () -> Void
-
-    private var displayedRect: CGRect {
-        if state.selectedTool == .crop, let draft = state.draftCropRect {
-            return draft.standardized
-        }
-        return liveCanvasRect ?? state.document.effectiveRect
-    }
-
-    private var isCanvasExpanded: Bool {
-        if state.selectedTool == .crop {
-            return state.document.isExpanded
-        }
-        let rect = liveCanvasRect ?? state.document.effectiveRect
-        let base = state.document.baseRect
-        return rect.minX < base.minX - 0.5
-            || rect.minY < base.minY - 0.5
-            || rect.maxX > base.maxX + 0.5
-            || rect.maxY > base.maxY + 0.5
-    }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                // Reserve clean space for macOS traffic lights in the full-size content titlebar.
-                Color.clear
-                    .frame(width: 68, height: 1)
-
+            HStack(spacing: 12) {
                 brandCluster
 
-                canvasMetricsCluster
-
-                Spacer(minLength: 12)
+                Spacer(minLength: 16)
 
                 actionsCluster
             }
-            .padding(.horizontal, 14)
+            // Unified NSToolbar centers traffic lights at y=26pt with zoom button ending at x=79pt.
+            // A 94pt leading inset aligns the brand mark cleanly alongside the traffic lights on one centerline.
+            .padding(.leading, 94)
+            .padding(.trailing, 16)
             .frame(height: 52)
-            .background(
-                ZStack {
-                    TalonUI.headerFill
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.045), Color.clear],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                }
-            )
 
             Rectangle()
-                .fill(TalonUI.hairline)
+                .fill(TalonUI.hairline.opacity(0.75))
                 .frame(height: 1)
         }
     }
 
     private var brandCluster: some View {
         HStack(spacing: 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.corvanibAmber.opacity(0.20), Color.white.opacity(0.05)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(TalonUI.amberStroke, lineWidth: 0.75)
-                PixelTalonIcon(size: 22)
-            }
-            .frame(width: 30, height: 30)
+            PixelTalonIcon(size: 24)
+                .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
 
             Text(String(localized: "Talon", comment: "Brand title shown in the Talon screenshot editor header bar."))
                 .font(.system(size: 14.5, weight: .bold))
-                .tracking(-0.2)
-                .foregroundStyle(TalonUI.boneText)
+                .tracking(-0.3)
+                .foregroundStyle(TalonUI.text)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         }
-    }
-
-    private var canvasMetricsCluster: some View {
-        HStack(spacing: 6) {
-            let size = displayedRect.size
-            Text("\(Int(size.width.rounded())) × \(Int(size.height.rounded()))")
-                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(TalonUI.ashText)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 9)
-                .frame(height: 24)
-                .background(TalonUI.surfaceRecessed, in: Capsule())
-                .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.75))
-
-            if isCanvasExpanded {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 9.5, weight: .bold))
-                    Text(String(localized: "Expanded", comment: "Badge shown in Talon header when annotations expand the canvas beyond the original screenshot."))
-                        .font(.system(size: 11, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .foregroundStyle(TalonUI.amberText)
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(TalonUI.amberFill, in: Capsule())
-                .overlay(Capsule().strokeBorder(TalonUI.amberStroke, lineWidth: 0.75))
-                .transition(.scale(scale: 0.92).combined(with: .opacity))
-            }
-        }
-        .animation(.easeOut(duration: 0.16), value: isCanvasExpanded)
     }
 
     private var actionsCluster: some View {
-        HStack(spacing: 8) {
-            undoRedoCluster
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                undoRedoCluster
 
-            pinButton
+                pinButton
 
-            saveSplitButton
+                saveSplitButton
 
-            copyButton
+                copyButton
 
-            copyAndCloseButton
+                copyAndCloseButton
+            }
         }
         .layoutPriority(1)
     }
 
     private var undoRedoCluster: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             HeaderIconButton(
                 systemImage: "arrow.uturn.backward",
                 isEnabled: state.canUndo,
@@ -185,7 +121,7 @@ struct TalonTopBar: View {
 
             Rectangle()
                 .fill(TalonUI.hairline)
-                .frame(width: 1, height: 15)
+                .frame(width: 1, height: 14)
 
             HeaderIconButton(
                 systemImage: "arrow.uturn.forward",
@@ -195,15 +131,17 @@ struct TalonTopBar: View {
                 state.redo()
             }
         }
-        .background(TalonUI.surfacePill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(TalonUI.hairline, lineWidth: 0.75)
-        )
+        .padding(.horizontal, 3)
+        .frame(height: 30)
+        .glassEffect(.regular, in: .capsule)
+        .background(TalonUI.cardFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.85))
+        .clipShape(Capsule())
+        .contentShape(Capsule())
     }
 
     private var pinButton: some View {
-        TalonActionPillButton(
+        TalonGlassActionButton(
             title: String(localized: "Pin", comment: "Toggle button to float the Talon window above other windows."),
             systemImage: state.isPinned ? "pin.fill" : "pin",
             isHighlighted: state.isPinned,
@@ -223,7 +161,7 @@ struct TalonTopBar: View {
     }
 
     private var copyButton: some View {
-        TalonActionPillButton(
+        TalonGlassActionButton(
             title: String(localized: "Copy", comment: "Copy annotated screenshot to clipboard button."),
             systemImage: "doc.on.doc",
             isHighlighted: false,
@@ -245,28 +183,40 @@ struct TalonTopBar: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .foregroundStyle(TalonUI.obsidianInk)
-            .padding(.horizontal, 13)
-            .frame(height: 30)
-            .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(TalonUI.primaryGradient)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.32), lineWidth: 0.75)
-                            .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
-                    )
-            }
-            .shadow(color: .black.opacity(0.34), radius: 8, y: 3)
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TalonPrimaryCapsuleStyle())
         .fixedSize(horizontal: true, vertical: false)
         .help(String(localized: "Copy & Close (⌘↵)", comment: "Tooltip for copying the screenshot and closing the editor."))
     }
 }
 
 // MARK: - Header Button Subcomponents
+
+private struct TalonPrimaryCapsuleStyle: ButtonStyle {
+    var height: CGFloat = 30
+    var horizontalPadding: CGFloat = 14
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(TalonUI.primaryForeground)
+            .padding(.horizontal, horizontalPadding)
+            .frame(height: height)
+            .background {
+                Capsule()
+                    .fill(TalonUI.primaryGradient)
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(.white.opacity(0.24), lineWidth: 0.75)
+                            .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
+                    )
+            }
+            .shadow(color: .black.opacity(0.26), radius: 8, y: 3)
+            .contentShape(Capsule())
+            .brightness(configuration.isPressed ? -0.05 : 0)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
 
 private struct HeaderIconButton: View {
     let systemImage: String
@@ -280,20 +230,27 @@ private struct HeaderIconButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(TalonUI.boneText)
-                .frame(width: 29, height: 30)
-                .background(isHovered && isEnabled ? TalonUI.surfacePillHover : Color.clear)
-                .contentShape(Rectangle())
+                .foregroundStyle(TalonUI.text)
+                .frame(width: 28, height: 24)
+                .background {
+                    if isHovered && isEnabled {
+                        Capsule()
+                            .fill(TalonUI.surfaceHover)
+                    }
+                }
+                .clipShape(Capsule())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.34)
         .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
         .help(tooltip)
     }
 }
 
-private struct TalonActionPillButton: View {
+private struct TalonGlassActionButton: View {
     let title: String
     let systemImage: String
     let isHighlighted: Bool
@@ -308,30 +265,36 @@ private struct TalonActionPillButton: View {
                 Image(systemName: systemImage)
                     .font(.system(size: 11.5, weight: .semibold))
                 Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .foregroundStyle(isHighlighted ? TalonUI.amberText : TalonUI.boneText)
-            .padding(.horizontal, 10)
+            .foregroundStyle(isHighlighted ? TalonUI.amberText : TalonUI.text)
+            .padding(.horizontal, 12)
             .frame(height: 30)
+            .glassEffect(
+                isHighlighted
+                    ? .regular.tint(Color.corvanibAmber.opacity(0.24)).interactive()
+                    : .regular.interactive(),
+                in: .capsule
+            )
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(
-                        isHighlighted
-                            ? (isHovered ? TalonUI.amberFillHover : TalonUI.amberFill)
-                            : (isHovered ? TalonUI.surfacePillHover : TalonUI.surfacePill)
-                    )
+                isHighlighted
+                    ? (isHovered ? TalonUI.amberFillHover : TalonUI.amberFill)
+                    : (isHovered ? TalonUI.surfaceHover : TalonUI.cardFill),
+                in: .capsule
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(isHighlighted ? TalonUI.amberStroke : TalonUI.hairline, lineWidth: 0.75)
+                Capsule()
+                    .strokeBorder(isHighlighted ? TalonUI.amberStroke : TalonUI.hairline, lineWidth: 0.85)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: true, vertical: false)
         .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
         .help(tooltip)
     }
 }
@@ -341,33 +304,40 @@ private struct TalonSaveSplitControl: View {
     let onSaveAs: () -> Void
 
     @State private var isSaveHovered = false
+    @State private var isMenuHovered = false
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             Button(action: onQuickSave) {
                 HStack(spacing: 5.5) {
                     Image(systemName: "square.and.arrow.down")
                         .font(.system(size: 11.5, weight: .semibold))
                     Text(String(localized: "Save", comment: "Quick-save screenshot PNG button."))
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
-                .foregroundStyle(TalonUI.boneText)
-                .padding(.leading, 10)
-                .padding(.trailing, 8)
-                .frame(height: 30)
-                .background(isSaveHovered ? TalonUI.surfacePillHover : Color.clear)
-                .contentShape(Rectangle())
+                .foregroundStyle(TalonUI.text)
+                .padding(.leading, 9)
+                .padding(.trailing, 7)
+                .frame(height: 24)
+                .background {
+                    if isSaveHovered {
+                        Capsule().fill(TalonUI.surfaceHover)
+                    }
+                }
+                .clipShape(Capsule())
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .fixedSize(horizontal: true, vertical: false)
             .onHover { isSaveHovered = $0 }
+            .animation(.easeOut(duration: 0.12), value: isSaveHovered)
             .help(String(localized: "Save PNG (⌘S)", comment: "Tooltip for saving the screenshot directly to the screenshots folder."))
 
             Rectangle()
                 .fill(TalonUI.hairline)
-                .frame(width: 1, height: 15)
+                .frame(width: 1, height: 14)
 
             Menu {
                 Button(String(localized: "Save (⌘S)", comment: "Menu item to save screenshot to default folder.")) {
@@ -379,21 +349,30 @@ private struct TalonSaveSplitControl: View {
             } label: {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(TalonUI.ashText)
-                    .frame(width: 22, height: 30)
-                    .contentShape(Rectangle())
+                    .foregroundStyle(TalonUI.secondaryText)
+                    .frame(width: 22, height: 24)
+                    .background {
+                        if isMenuHovered {
+                            Capsule().fill(TalonUI.surfaceHover)
+                        }
+                    }
+                    .clipShape(Capsule())
+                    .contentShape(Capsule())
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .onHover { isMenuHovered = $0 }
+            .animation(.easeOut(duration: 0.12), value: isMenuHovered)
             .help(String(localized: "Save options (⇧⌘S for Save As…)", comment: "Tooltip for Save menu chevron."))
         }
-        .background(TalonUI.surfacePill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(TalonUI.hairline, lineWidth: 0.75)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, 3)
+        .frame(height: 30)
+        .glassEffect(.regular, in: .capsule)
+        .background(TalonUI.cardFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.85))
+        .clipShape(Capsule())
+        .contentShape(Capsule())
         .fixedSize(horizontal: true, vertical: false)
     }
 }
@@ -402,6 +381,7 @@ private struct TalonSaveSplitControl: View {
 
 struct TalonBottomDock: View {
     @ObservedObject var state: ScreenshotEditorState
+    @Environment(\.colorScheme) private var colorScheme
 
     private static let toolGroups: [[AnnotationTool]] = [
         [.select],
@@ -439,14 +419,16 @@ struct TalonBottomDock: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            contextualInspectorPill
+        GlassEffectContainer(spacing: 10) {
+            VStack(spacing: 8) {
+                contextualInspectorPill
 
-            toolDockBar
+                toolDockBar
+            }
         }
-        .animation(.easeOut(duration: 0.16), value: state.selectedTool)
-        .animation(.easeOut(duration: 0.16), value: state.selectedItemID)
-        .animation(.easeOut(duration: 0.16), value: state.voicePhase)
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.selectedTool)
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.selectedItemID)
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.voicePhase)
     }
 
     // MARK: - Contextual Inspector Pill
@@ -487,15 +469,10 @@ struct TalonBottomDock: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 38)
-        .background {
-            Capsule()
-                .fill(TalonUI.inspectorFill)
-                .overlay(
-                    Capsule()
-                        .strokeBorder(TalonUI.hairlineStrong, lineWidth: 0.85)
-                )
-        }
-        .shadow(color: .black.opacity(0.42), radius: 16, y: 6)
+        .glassEffect(.regular, in: .capsule)
+        .background(TalonUI.cardFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.9))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.12), radius: 16, y: 6)
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -508,7 +485,7 @@ struct TalonBottomDock: View {
 
             Text("\(Int(size.width.rounded())) × \(Int(size.height.rounded()))")
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(TalonUI.boneText)
+                .foregroundStyle(TalonUI.text)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
 
@@ -522,14 +499,16 @@ struct TalonBottomDock: View {
                     state.resetCrop()
                 } label: {
                     Text(String(localized: "Reset", comment: "Button to clear an existing non-destructive crop."))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(TalonUI.boneText)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(TalonUI.text)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
-                        .background(TalonUI.surfacePill, in: Capsule())
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .background(TalonUI.cardFill, in: .capsule)
                         .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.75))
+                        .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -538,14 +517,16 @@ struct TalonBottomDock: View {
                 state.cancelCrop()
             } label: {
                 Text(String(localized: "Cancel", comment: "Cancel crop mode button."))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(TalonUI.ashText)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(TalonUI.secondaryText)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 10)
                     .frame(height: 26)
-                    .background(TalonUI.surfacePill, in: Capsule())
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .background(TalonUI.cardFill, in: .capsule)
                     .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.75))
+                    .clipShape(Capsule())
             }
             .buttonStyle(.plain)
 
@@ -554,23 +535,17 @@ struct TalonBottomDock: View {
             } label: {
                 Text(String(localized: "Apply Crop", comment: "Confirm crop button."))
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(TalonUI.obsidianInk)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 12)
-                    .frame(height: 26)
-                    .background(TalonUI.primaryGradient, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TalonPrimaryCapsuleStyle(height: 26, horizontalPadding: 12))
         }
         .padding(.horizontal, 12)
         .frame(height: 40)
-        .background {
-            Capsule()
-                .fill(TalonUI.inspectorFill)
-                .overlay(Capsule().strokeBorder(TalonUI.amberStroke, lineWidth: 0.9))
-        }
-        .shadow(color: .black.opacity(0.45), radius: 18, y: 6)
+        .glassEffect(.regular.tint(Color.corvanibAmber.opacity(0.14)), in: .capsule)
+        .background(TalonUI.cardFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(TalonUI.amberStroke, lineWidth: 0.9))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.40 : 0.14), radius: 18, y: 6)
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -581,16 +556,17 @@ struct TalonBottomDock: View {
                 .frame(width: 8, height: 8)
                 .shadow(color: TalonUI.crimson.opacity(0.65), radius: 4)
             Text(String(localized: "Listening… click or press Space to stop", comment: "Dock hint shown while recording a voice annotation."))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(TalonUI.boneText)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(TalonUI.text)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 14)
         .frame(height: 34)
-        .background(TalonUI.inspectorFill, in: Capsule())
-        .overlay(Capsule().strokeBorder(TalonUI.crimson.opacity(0.5), lineWidth: 1))
-        .shadow(color: .black.opacity(0.42), radius: 16, y: 6)
+        .glassEffect(.regular.tint(TalonUI.crimson.opacity(0.18)), in: .capsule)
+        .background(TalonUI.cardFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(TalonUI.crimson.opacity(0.50), lineWidth: 1))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.38 : 0.14), radius: 16, y: 6)
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -606,7 +582,7 @@ struct TalonBottomDock: View {
                     : String(localized: "Click or press \(shortcut)", comment: "Compact hint showing dictation hotkey when Voice Callout tool is active.")
             )
             .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(TalonUI.ashText)
+            .foregroundStyle(TalonUI.secondaryText)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
         }
@@ -634,13 +610,14 @@ struct TalonBottomDock: View {
                     state.selectStrokeWidth(preset)
                 } label: {
                     Circle()
-                        .fill(isSelected ? TalonUI.obsidianInk : TalonUI.boneText.opacity(0.76))
+                        .fill(isSelected ? TalonUI.primaryForeground : TalonUI.text.opacity(0.76))
                         .frame(width: preset.dotDiameter, height: preset.dotDiameter)
                         .frame(width: 24, height: 24)
-                        .background(
-                            Circle()
-                                .fill(isSelected ? Color.corvanibBone : Color.clear)
-                        )
+                        .background {
+                            if isSelected {
+                                Circle().fill(TalonUI.primaryGradient)
+                            }
+                        }
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -675,24 +652,15 @@ struct TalonBottomDock: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(TalonUI.dockFill)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.22), Color.white.opacity(0.08)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 0.9
-                        )
-                )
-        }
-        .shadow(color: .black.opacity(0.52), radius: 24, y: 10)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
+        .background(TalonUI.cardFill, in: .capsule)
+        .overlay(
+            Capsule()
+                .strokeBorder(TalonUI.hairline, lineWidth: 0.9)
+        )
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.44 : 0.15), radius: 22, y: 8)
         .fixedSize(horizontal: true, vertical: false)
     }
 }
@@ -723,7 +691,7 @@ private struct ColorSwatchButton: View {
 
                 if isSelected {
                     Circle()
-                        .strokeBorder(Color.corvanibBone, lineWidth: 2)
+                        .strokeBorder(TalonUI.text, lineWidth: 2)
                         .frame(width: 23, height: 23)
                 }
             }
@@ -761,17 +729,22 @@ private struct TalonToolButton: View {
                 }
             }
             .foregroundStyle(foregroundColor)
-            .padding(.horizontal, isVoiceCallout ? 10 : 0)
-            .frame(minWidth: isVoiceCallout ? 72 : 34, minHeight: 32)
-            .background(backgroundShape)
-            .overlay(borderOverlay)
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, isVoiceCallout ? 11 : 0)
+            .frame(minWidth: isVoiceCallout ? 74 : 34, minHeight: 32)
+            .modifier(ToolCapsuleGlassModifier(
+                isSelected: isSelected,
+                isVoiceCallout: isVoiceCallout,
+                isVoiceActive: isVoiceActive,
+                isHovered: isHovered
+            ))
+            .clipShape(Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: true, vertical: false)
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovered)
-        .animation(.easeOut(duration: 0.14), value: isSelected)
+        .animation(.spring(response: 0.24, dampingFraction: 0.8), value: isSelected)
         .help("\(tool.displayName) (\(tool.shortcutKey))")
         .accessibilityLabel("\(tool.displayName), shortcut \(tool.shortcutKey)")
     }
@@ -781,48 +754,49 @@ private struct TalonToolButton: View {
             return .white
         }
         if isSelected {
-            return TalonUI.obsidianInk
+            return isVoiceCallout ? TalonUI.text : TalonUI.primaryForeground
         }
         if isVoiceCallout {
             return TalonUI.amberText
         }
-        return isHovered ? TalonUI.boneText : TalonUI.boneText.opacity(0.84)
+        return isHovered ? TalonUI.text : TalonUI.text.opacity(0.78)
     }
+}
 
-    @ViewBuilder
-    private var backgroundShape: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+private struct ToolCapsuleGlassModifier: ViewModifier {
+    let isSelected: Bool
+    let isVoiceCallout: Bool
+    let isVoiceActive: Bool
+    let isHovered: Bool
+
+    func body(content: Content) -> some View {
         if isVoiceActive {
-            shape.fill(TalonUI.crimson)
-                .shadow(color: TalonUI.crimson.opacity(0.45), radius: 8, y: 2)
+            content
+                .glassEffect(.regular.tint(TalonUI.crimson.opacity(0.70)).interactive(), in: .capsule)
+                .background(TalonUI.crimson.opacity(0.88), in: .capsule)
+                .shadow(color: TalonUI.crimson.opacity(0.40), radius: 8, y: 2)
         } else if isSelected {
             if isVoiceCallout {
-                shape.fill(
-                    LinearGradient(
-                        colors: [Color(red: 0.92, green: 0.76, blue: 0.48), Color.corvanibAmber],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .shadow(color: Color.corvanibAmber.opacity(0.35), radius: 8, y: 2)
+                content
+                    .glassEffect(.regular.tint(Color.corvanibAmber.opacity(0.32)).interactive(), in: .capsule)
+                    .background(Color.corvanibAmber.opacity(0.24), in: .capsule)
+                    .overlay(Capsule().strokeBorder(Color.corvanibAmber.opacity(0.70), lineWidth: 1))
             } else {
-                shape.fill(TalonUI.primaryGradient)
-                    .shadow(color: .black.opacity(0.30), radius: 6, y: 2)
+                content
+                    .glassEffect(.regular.tint(Color.corvanibAccent.opacity(0.24)).interactive(), in: .capsule)
+                    .background(TalonUI.primaryGradient, in: .capsule)
+                    .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
             }
         } else if isVoiceCallout {
-            shape.fill(isHovered ? TalonUI.amberFillHover : TalonUI.amberFill)
+            content
+                .glassEffect(.regular.tint(Color.corvanibAccent.opacity(0.24)).interactive(), in: .capsule)
+                .background(isHovered ? TalonUI.amberFillHover : TalonUI.amberFill, in: .capsule)
+                .overlay(Capsule().strokeBorder(TalonUI.amberStroke, lineWidth: 0.85))
         } else if isHovered {
-            shape.fill(TalonUI.surfacePillHover)
+            content
+                .background(TalonUI.surfaceHover, in: .capsule)
         } else {
-            shape.fill(Color.clear)
-        }
-    }
-
-    @ViewBuilder
-    private var borderOverlay: some View {
-        if isVoiceCallout && !isSelected && !isVoiceActive {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(TalonUI.amberStroke, lineWidth: 0.85)
+            content
         }
     }
 }

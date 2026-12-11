@@ -5,7 +5,7 @@ import SwiftUI
 
 @MainActor
 final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
-    private static let minimumSize = NSSize(width: 900, height: 540)
+    private static let minimumSize = NSSize(width: 820, height: 520)
     private static let topHeaderHeight: CGFloat = 52
     private static let stageHorizontalChrome: CGFloat = 128
     private static let stageVerticalChrome: CGFloat = 160
@@ -42,6 +42,9 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
             window = win
         }
 
+        #if DEBUG
+        applyDebugAppearance(to: win)
+        #endif
         applyPinnedState(state.isPinned, to: win)
         bindStateObservers()
         installKeyMonitorIfNeeded()
@@ -64,11 +67,12 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
             if let hostingView {
                 hostingView.rootView = root
             } else {
+                let bounds = window.contentView?.bounds ?? NSRect(origin: .zero, size: window.frame.size)
                 let hosting = NSHostingView(rootView: root)
                 hosting.sizingOptions = []
                 hosting.autoresizingMask = [.width, .height]
-                hosting.frame = window.contentView?.bounds ?? NSRect(origin: .zero, size: window.frame.size)
-                window.contentView = hosting
+                hosting.frame = bounds
+                window.contentView = makeGlassContainer(hosting: hosting, frame: bounds)
                 hostingView = hosting
             }
             let frame = Self.preferredWindowFrame(for: newState.screenshot)
@@ -119,28 +123,65 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
         win.titlebarSeparatorStyle = .none
+        win.isOpaque = false
+        win.backgroundColor = .clear
+        win.hasShadow = true
         win.isMovableByWindowBackground = false
         win.isReleasedWhenClosed = false
         win.minSize = Self.minimumSize
         win.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        win.appearance = NSAppearance(named: .darkAqua)
-        win.backgroundColor = NSColor(srgbRed: 0.064, green: 0.066, blue: 0.078, alpha: 1)
+
+        // Unified empty toolbar centers the macOS 26 traffic lights vertically inside the 52pt TalonTopBar.
+        let toolbar = NSToolbar(identifier: NSToolbar.Identifier("TalonToolbar"))
+        toolbar.allowsUserCustomization = false
+        toolbar.displayMode = .iconOnly
+        win.toolbar = toolbar
+        win.toolbarStyle = .unified
+
         win.delegate = self
 
+        let contentBounds = NSRect(origin: .zero, size: frame.size)
         let root = ScreenshotEditorRootView(state: state) { [weak self] in
             guard let self else { return }
             self.state.saveAs(relativeTo: self.window)
         }
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []
-        hosting.frame = NSRect(origin: .zero, size: frame.size)
+        hosting.frame = contentBounds
         hosting.autoresizingMask = [.width, .height]
         hostingView = hosting
 
-        win.contentView = hosting
+        win.contentView = makeGlassContainer(hosting: hosting, frame: contentBounds)
         win.setFrame(frame, display: true)
+        #if DEBUG
+        applyDebugAppearance(to: win)
+        #endif
         return win
     }
+
+    private func makeGlassContainer(hosting: NSView, frame: NSRect) -> NSGlassEffectView {
+        // Warm-tinted macOS 26 Liquid Glass surface matching Murder Mode across Light and Dark appearance.
+        let glass = NSGlassEffectView(frame: frame)
+        glass.cornerRadius = 0
+        glass.tintColor = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(red: 10 / 255, green: 10 / 255, blue: 14 / 255, alpha: 0.56)
+                : NSColor(red: 247 / 255, green: 245 / 255, blue: 242 / 255, alpha: 0.64)
+        }
+        glass.contentView = hosting
+        return glass
+    }
+
+    #if DEBUG
+    private func applyDebugAppearance(to window: NSWindow) {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-obLight") {
+            window.appearance = NSAppearance(named: .aqua)
+        } else if args.contains("-obDark") {
+            window.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+    #endif
 
     private static func preferredWindowFrame(for screenshot: CapturedScreenshot) -> NSRect {
         let targetScreen = ScreenshotGeometry.screen(mostIntersecting: screenshot.sourceScreenFrame)
@@ -351,36 +392,36 @@ private struct ScreenshotEditorRootView: View {
     @ObservedObject var state: ScreenshotEditorState
     let onSaveAs: () -> Void
 
-    @State private var liveCanvasRect: CGRect?
-
     var body: some View {
-        VStack(spacing: 0) {
-            TalonTopBar(
-                state: state,
-                liveCanvasRect: liveCanvasRect,
-                onSaveAs: onSaveAs
-            )
+        ZStack {
+            // Subtle adaptive veil + Corvanib's signature 4x4 Bayer ordered-dither nocturnal mist
+            // layered continuously across the Liquid Glass window surface.
+            TalonUI.stageBackdropTint
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
 
-            ZStack(alignment: .bottom) {
-                ScreenshotCanvasView(
+            DitheredBackdrop()
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                TalonTopBar(
                     state: state,
-                    liveCanvasRect: $liveCanvasRect
+                    onSaveAs: onSaveAs
                 )
-                .id(ObjectIdentifier(state))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                TalonBottomDock(state: state)
-                    .padding(.bottom, 16)
-                    .padding(.horizontal, 16)
+                ZStack(alignment: .bottom) {
+                    ScreenshotCanvasView(state: state)
+                        .id(ObjectIdentifier(state))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    TalonBottomDock(state: state)
+                        .padding(.bottom, 16)
+                        .padding(.horizontal, 16)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(TalonUI.stageBase)
         .ignoresSafeArea(.container, edges: .top)
-        .preferredColorScheme(.dark)
-        .tint(.corvanibAmber)
-        .onChange(of: state.selectedTool) { _, _ in
-            liveCanvasRect = nil
-        }
+        .tint(.corvanibAccent)
     }
 }
