@@ -139,6 +139,12 @@ struct MurderModeView: View {
             }
         }
         .background { keyboardShortcutBindings }
+        .overlay {
+            CorvidFlockTransitionOverlay(
+                triggerToken: controller.flockTransitionToken,
+                species: appController.corvidSpecies
+            )
+        }
         .alert("Rename Meeting", isPresented: Binding(
             get: { renamingSummary != nil },
             set: { if !$0 { renamingSummary = nil } }
@@ -209,6 +215,7 @@ struct MurderModeView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: controller.errorMessage)
+        .animation(.easeOut(duration: 0.18), value: controller.isViewingLiveSession)
     }
 
     private func errorToast(_ message: String) -> some View {
@@ -676,6 +683,13 @@ struct MurderModeSetupView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     StepHeader(
                         symbol: "waveform.and.person.filled",
+                        customIcon: AnyView(
+                            Image("MurderModeIcon")
+                                .resizable()
+                                .interpolation(.none)
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 44, height: 44)
+                        ),
                         eyebrow: "Murder Mode Setup",
                         title: "Ready for local meetings",
                         pill: overallPill
@@ -893,14 +907,12 @@ struct MurderModeEmptyView: View {
             VStack(spacing: 22) {
                 Spacer(minLength: 24)
 
-                ZStack {
-                    AppIconView()
-                        .frame(width: 44, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                }
-                .frame(width: 68, height: 68)
-                .obCard(radius: 20)
-                .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+                Image("MurderModeIcon")
+                    .resizable()
+                    .interpolation(.none)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 80, height: 80)
+                    .shadow(color: .black.opacity(0.26), radius: 10, y: 4)
 
                 VStack(spacing: 8) {
                     Text("Murder Mode")

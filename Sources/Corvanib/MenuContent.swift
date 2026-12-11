@@ -241,6 +241,7 @@ private struct MurderModeMenuSection: View {
                 : String(localized: "Recording · \(murderMode.formattedElapsed)", comment: "Subtitle in menu bar showing active Murder Mode recording elapsed time.")
             MenuRow(
                 symbol: "record.circle.fill",
+                assetIcon: "MurderModeIcon",
                 title: "Murder Mode…",
                 subtitle: statusSubtitle,
                 shortcut: "⌘M",
@@ -264,6 +265,7 @@ private struct MurderModeMenuSection: View {
         } else {
             MenuRow(
                 symbol: "waveform.and.person.filled",
+                assetIcon: "MurderModeIcon",
                 title: "Murder Mode…",
                 subtitle: String(localized: "On-device meeting transcription", comment: "Subtitle under Murder Mode menu bar item."),
                 shortcut: "⌘M"
@@ -311,6 +313,7 @@ private struct StatusBadge: View {
 
 private struct MenuRow: View {
     let symbol: String
+    var assetIcon: String? = nil
     let title: LocalizedStringKey
     /// Already-formatted text, such as the last dictation, shown verbatim.
     var subtitle: String?
@@ -322,19 +325,27 @@ private struct MenuRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: symbol).font(.system(size: 13))
-                    .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
-                    .frame(width: 18).padding(.top, 1)
+            HStack(alignment: assetIcon != nil ? .center : .top, spacing: assetIcon != nil ? 10 : 12) {
+                if let assetIcon {
+                    Image(assetIcon)
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 34, height: 34)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 13))
+                        .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+                        .frame(width: 18).padding(.top, 1)
+                }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 13.5))
+                    Text(title).font(.system(size: 13.5, weight: assetIcon != nil ? .medium : .regular))
                         .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
                     if let subtitle { Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail) }
                 }
                 Spacer(minLength: 8)
-                if let shortcut { Text(shortcut).font(.system(size: 12.5)).foregroundStyle(.tertiary).padding(.top, 1) }
+                if let shortcut { Text(shortcut).font(.system(size: 12.5)).foregroundStyle(.tertiary).padding(.top, assetIcon != nil ? 0 : 1) }
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, 10).padding(.vertical, assetIcon != nil ? 5 : 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(hovering && enabled ? (tint ?? Color.primary).opacity(tint == nil ? 0.08 : 0.12) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())

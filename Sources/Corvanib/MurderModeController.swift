@@ -71,6 +71,8 @@ final class MurderModeController: ObservableObject {
     @Published private(set) var meetingsFolderURL: URL
     @Published private(set) var isUsingCustomFolder: Bool
     @Published private(set) var diarizerStorageRevision: Int = 0
+    @Published private(set) var flockTransitionToken: Int = 0
+    @Published private(set) var holdingPreLiveView: Bool = false
 
     // MARK: - Dependencies
 
@@ -85,6 +87,7 @@ final class MurderModeController: ObservableObject {
     private var watcherTask: Task<Void, Never>?
     private var elapsedTimerTask: Task<Void, Never>?
     private var diarizerTask: Task<Void, Never>?
+    private var flockSwapTask: Task<Void, Never>?
     private var diarizerGeneration = 0
     private var fullTextCache: [UUID: String] = [:]
 
@@ -132,6 +135,7 @@ final class MurderModeController: ObservableObject {
         watcherTask?.cancel()
         elapsedTimerTask?.cancel()
         diarizerTask?.cancel()
+        flockSwapTask?.cancel()
     }
 
     // MARK: - Derived State
@@ -151,7 +155,7 @@ final class MurderModeController: ObservableObject {
 
     /// True when the Live Studio view should occupy the main workspace.
     var isViewingLiveSession: Bool {
-        isRecording && selectedMeetingID == nil && !showSetupView
+        isRecording && selectedMeetingID == nil && !showSetupView && !holdingPreLiveView
     }
 
     var isDiarizerInstalled: Bool {
@@ -281,6 +285,7 @@ final class MurderModeController: ObservableObject {
     }
 
     func selectMeeting(_ id: UUID?) {
+        cancelFlockHold()
         selectedMeetingID = id
         speakerFilter = nil
         transcriptSearchQuery = ""
@@ -311,8 +316,15 @@ final class MurderModeController: ObservableObject {
     }
 
     func returnToLiveMeeting() {
+        cancelFlockHold()
         selectedMeetingID = nil
         showSetupView = false
+    }
+
+    private func cancelFlockHold() {
+        flockSwapTask?.cancel()
+        flockSwapTask = nil
+        holdingPreLiveView = false
     }
 
     private func reloadDocument(at url: URL) {
@@ -329,7 +341,7 @@ final class MurderModeController: ObservableObject {
 
     func startMeeting() {
         errorMessage = nil
-        guard !isRecording else {
+        guard !isRecording && !holdingPreLiveView else {
             returnToLiveMeeting()
             return
         }
@@ -337,18 +349,51 @@ final class MurderModeController: ObservableObject {
             showSetupView = true
             return
         }
+
+        let animateFlock = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+        let switchToLiveWorkspace: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.holdingPreLiveView = false
+            self.showSetupView = false
+            self.selectedMeetingID = nil
+            self.activeDocument = nil
+            self.rawMarkdown = ""
+            self.speakerFilter = nil
+            self.transcriptSearchQuery = ""
+        }
+
         #if DEBUG
         if debugMode != nil {
-            applyDebugMode(.live)
+            if animateFlock {
+                holdingPreLiveView = true
+                flockTransitionToken += 1
+                flockSwapTask?.cancel()
+                flockSwapTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(CorvidFlockTransitionOverlay.screenSwapDelay))
+                    guard !Task.isCancelled, let self else { return }
+                    self.holdingPreLiveView = false
+                    self.applyDebugMode(.live)
+                }
+            } else {
+                applyDebugMode(.live)
+            }
             return
         }
         #endif
-        showSetupView = false
-        selectedMeetingID = nil
-        activeDocument = nil
-        rawMarkdown = ""
-        speakerFilter = nil
-        transcriptSearchQuery = ""
+
+        if animateFlock {
+            holdingPreLiveView = true
+            flockTransitionToken += 1
+            flockSwapTask?.cancel()
+            flockSwapTask = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(CorvidFlockTransitionOverlay.screenSwapDelay))
+                guard !Task.isCancelled else { return }
+                switchToLiveWorkspace()
+            }
+        } else {
+            switchToLiveWorkspace()
+        }
 
         let preferredMic = appController?.preferredInputDeviceUID
         let voiceIsolation = appController?.voiceIsolationEnabled ?? false
@@ -366,8 +411,9 @@ final class MurderModeController: ObservableObject {
                 )
                 markSystemAudioGranted()
             } catch is CancellationError {
-                // Cancelled cleanly by the user.
+                cancelFlockHold()
             } catch {
+                cancelFlockHold()
                 errorMessage = error.localizedDescription
                 if isSystemAudioError(error) {
                     systemAudioGranted = false
@@ -401,6 +447,7 @@ final class MurderModeController: ObservableObject {
     }
 
     func stopAndSave() {
+        cancelFlockHold()
         #if DEBUG
         if debugMode != nil {
             applyDebugMode(.reader)
@@ -434,6 +481,7 @@ final class MurderModeController: ObservableObject {
     }
 
     func cancelAndDiscard() {
+        cancelFlockHold()
         #if DEBUG
         if debugMode != nil {
             applyDebugMode(.empty)
