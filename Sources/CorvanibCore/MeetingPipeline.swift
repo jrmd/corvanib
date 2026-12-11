@@ -514,6 +514,7 @@ public actor MeetingPipeline {
         session.checkpointTask = nil
 
         let capturedElapsed = await session.capture.stop()
+        guard activeSession?.generation == generation else { throw CancellationError() }
         levelEvents.send(.zero)
         alertEvents.send(.cleared)
 
@@ -522,20 +523,28 @@ public actor MeetingPipeline {
         if let intakeTask = session.intakeTask {
             await intakeTask.value
         }
+        guard activeSession?.generation == generation else { throw CancellationError() }
         if let asrTask = session.asrTask {
             await asrTask.value
         }
+        guard activeSession?.generation == generation else { throw CancellationError() }
 
         let finalTimeline: DiarizationTimeline
         do {
-            finalTimeline = try await diarizer.finishSession()
-            session.currentTimeline = finalTimeline
+            let finished = try await diarizer.finishSession()
+            guard activeSession?.generation == generation else { throw CancellationError() }
+            session.currentTimeline = finished
+            finalTimeline = finished
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
+            guard activeSession?.generation == generation else { throw CancellationError() }
             DiagnosticLog.log(.meeting, "diarizer finish failed, using latest timeline: \(DiagnosticLog.describe(error))")
             finalTimeline = session.currentTimeline
         }
 
         let entries = await currentDictionaryEntries()
+        guard activeSession?.generation == generation else { throw CancellationError() }
 
         // Resolve all remaining tentative Parakeet chunks against the final timeline.
         resolvePendingParakeetChunks(in: session, timeline: finalTimeline, entries: entries, forceFinalize: true)
@@ -544,6 +553,7 @@ public actor MeetingPipeline {
         let remainingCohere = session.bufferedCohereChunks
         session.bufferedCohereChunks.removeAll(keepingCapacity: false)
         for chunk in remainingCohere {
+            guard activeSession?.generation == generation else { throw CancellationError() }
             await transcribeAndCommitCohereChunk(
                 chunk,
                 timeline: finalTimeline,
@@ -551,6 +561,7 @@ public actor MeetingPipeline {
                 session: session,
                 entries: entries
             )
+            guard activeSession?.generation == generation else { throw CancellationError() }
         }
 
         let mergedAligned = SpeakerAligner.mergeTurns(session.finalizedTurns)
@@ -606,8 +617,12 @@ public actor MeetingPipeline {
                 currentSnapshot = nil
                 isMicMuted = false
             }
-            await releaseExternalBusy()
-            setState(.idle)
+            if sessionGeneration == generation {
+                await releaseExternalBusy()
+                if sessionGeneration == generation {
+                    setState(.idle)
+                }
+            }
             DiagnosticLog.log(
                 .meeting,
                 "meeting saved · turns=\(saved.turns.count) · participants=\(saved.participants.count) · duration=\(String(format: "%.1f", saved.durationSeconds))s · \(DiagnosticLog.memory())"
@@ -620,8 +635,12 @@ public actor MeetingPipeline {
                 currentSnapshot = nil
                 isMicMuted = false
             }
-            await releaseExternalBusy()
-            setState(.error(error.localizedDescription))
+            if sessionGeneration == generation {
+                await releaseExternalBusy()
+                if sessionGeneration == generation {
+                    setState(.error(error.localizedDescription))
+                }
+            }
             DiagnosticLog.log(.meeting, "meeting save failed: \(DiagnosticLog.describe(error))")
             throw error
         }
@@ -629,8 +648,10 @@ public actor MeetingPipeline {
 
     public func cancelAndDiscard() async {
         sessionGeneration &+= 1
+        let generation = sessionGeneration
         guard let session = activeSession else {
             await releaseExternalBusy()
+            guard sessionGeneration == generation else { return }
             levelEvents.send(.zero)
             alertEvents.send(.cleared)
             currentSnapshot = nil
@@ -659,9 +680,11 @@ public actor MeetingPipeline {
             try? FileManager.default.removeItem(at: draftURL)
         }
 
+        guard sessionGeneration == generation else { return }
         levelEvents.send(.zero)
         alertEvents.send(.cleared)
         await releaseExternalBusy()
+        guard sessionGeneration == generation else { return }
         setState(.idle)
         DiagnosticLog.log(.meeting, "meeting cancelled and discarded")
     }
@@ -864,9 +887,11 @@ public actor MeetingPipeline {
         session.currentTimeline = timeline
 
         let entries = await currentDictionaryEntries()
+        guard activeSession?.generation == generation else { return [] }
+
         let resolvedAny = resolvePendingParakeetChunks(
             in: session,
-            timeline: timeline,
+            timeline: session.currentTimeline,
             entries: entries,
             forceFinalize: false
         )
@@ -878,7 +903,7 @@ public actor MeetingPipeline {
         var ready: [BufferedCohereChunk] = []
         var stillWaiting: [BufferedCohereChunk] = []
         for item in session.bufferedCohereChunks {
-            if timeline.coveredDurationSeconds + 1e-9 >= item.chunk.diarizerEndSeconds {
+            if session.currentTimeline.coveredDurationSeconds + 1e-9 >= item.chunk.diarizerEndSeconds {
                 ready.append(item)
             } else {
                 stillWaiting.append(item)
@@ -907,6 +932,19 @@ public actor MeetingPipeline {
         }
 
         let entries = await currentDictionaryEntries()
+        guard activeSession?.generation == generation else { return }
+
+        if EchoGate.isEchoedUtterance(
+            micText: rawText,
+            micStart: chunk.sessionStartSeconds,
+            micEnd: chunk.sessionEndSeconds,
+            micRMS: chunk.rms,
+            remoteUtterances: session.remoteEchoCandidates
+        ) {
+            DiagnosticLog.log(.meeting, "dropped echoed mic utterance")
+            return
+        }
+
         let cleaned = applyDictionary(rawText, entries: entries, fuzzy: session.fuzzyDictionaryMatching)
         guard !cleaned.isEmpty else { return }
 
@@ -939,6 +977,9 @@ public actor MeetingPipeline {
     ) async {
         guard let session = activeSession, session.generation == generation else { return }
 
+        let entries = await currentDictionaryEntries()
+        guard activeSession?.generation == generation else { return }
+
         recordRemoteEchoCandidate(
             rawText: rawText,
             startSeconds: chunk.sessionStartSeconds,
@@ -947,7 +988,6 @@ public actor MeetingPipeline {
             in: session
         )
 
-        let entries = await currentDictionaryEntries()
         let cleanedPreview = applyDictionary(rawText, entries: entries, fuzzy: session.fuzzyDictionaryMatching)
         let pending = PendingRemoteChunk(
             chunkStartSeconds: chunk.diarizerStartSeconds,
@@ -991,6 +1031,10 @@ public actor MeetingPipeline {
 
         if let fallback = chunk.fallbackRawText, !fallback.isEmpty {
             let entries = await currentDictionaryEntries()
+            guard activeSession?.generation == generation else { return nil }
+            if session.currentTimeline.coveredDurationSeconds + 1e-9 >= chunk.chunk.diarizerEndSeconds {
+                return session.currentTimeline
+            }
             var mutableChunk = chunk
             mutableChunk.tentativeDisplayText = applyDictionary(
                 fallback,
@@ -1013,6 +1057,7 @@ public actor MeetingPipeline {
     ) async {
         guard let session = activeSession, session.generation == generation else { return }
         let entries = await currentDictionaryEntries()
+        guard activeSession?.generation == generation else { return }
         await transcribeAndCommitCohereChunk(
             chunk,
             timeline: timeline,
@@ -1020,6 +1065,7 @@ public actor MeetingPipeline {
             session: session,
             entries: entries
         )
+        guard activeSession?.generation == generation else { return }
         emitSnapshot(for: session)
     }
 
@@ -1030,6 +1076,7 @@ public actor MeetingPipeline {
         session: ActiveSession,
         entries: [DictionaryEntry]
     ) async {
+        let generation = session.generation
         let chunk = buffered.chunk
         let timeOffset = chunk.sessionStartSeconds - chunk.diarizerStartSeconds
         let spans = timeline.segments(
@@ -1053,7 +1100,7 @@ public actor MeetingPipeline {
                     return
                 }
             }
-            guard !rawText.isEmpty else { return }
+            guard activeSession?.generation == generation, !rawText.isEmpty else { return }
 
             recordRemoteEchoCandidate(
                 rawText: rawText,
@@ -1088,6 +1135,7 @@ public actor MeetingPipeline {
         var committedTurns: [AlignedTurn] = []
 
         for span in spans {
+            guard activeSession?.generation == generation else { return }
             let relStart = max(0, span.startSeconds - chunk.diarizerStartSeconds)
             let relEnd = max(relStart, span.endSeconds - chunk.diarizerStartSeconds)
             let startIdx = max(0, min(chunk.samples.count, Int((relStart * sampleRate).rounded(.down))))
@@ -1110,6 +1158,7 @@ public actor MeetingPipeline {
                 DiagnosticLog.log(.meeting, "cohere speaker-slice ASR failed: \(DiagnosticLog.describe(error))")
                 continue
             }
+            guard activeSession?.generation == generation else { return }
             guard !rawText.isEmpty else { continue }
 
             let turnStart = max(0, span.startSeconds + timeOffset)
@@ -1133,6 +1182,7 @@ public actor MeetingPipeline {
             ))
         }
 
+        guard activeSession?.generation == generation else { return }
         if !committedTurns.isEmpty {
             commitResolvedRemoteTurns(committedTurns, in: session)
         }

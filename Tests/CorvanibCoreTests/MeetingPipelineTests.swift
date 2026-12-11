@@ -637,9 +637,96 @@ final class MeetingPipelineTests: XCTestCase {
         XCTAssertEqual(prodState, .idle)
         XCTAssertTrue(prodPipeline.dictationPipeline === dictation)
     }
+
+    func testCancelDuringInFlightStopAndSaveThrowsCancellationWithoutSaving() async throws {
+        let store = makeStore()
+        let scratchBase = tempRoot.appendingPathComponent("Scratch", isDirectory: true)
+        let capture = FakeMeetingAudioCapture()
+        let busyTracker = BusyTracker()
+        let diarizer = ScriptedFakeDiarizer(
+            lookaheadSeconds: 0.0,
+            activity: [(0.0, 3.0, 0, 0.90)],
+            finishGate: AsyncGate()
+        )
+        let transcriber = ClosureMeetingTranscriber(
+            speechModel: .parakeetV3,
+            setExternalBusy: { busy in await busyTracker.record(busy) },
+            transcribe: { _ in TimedTranscription(text: "Should not be saved.", words: []) }
+        )
+
+        let pipeline = MeetingPipeline(
+            transcriber: transcriber,
+            store: store,
+            diarizer: diarizer,
+            captureFactory: { capture },
+            scratchBaseDirectory: scratchBase
+        )
+
+        _ = try await pipeline.start(title: "Cancelled While Stopping")
+        capture.pushMic(Self.speechTone(frequencyHz: 440, durationSeconds: 2.8), startSeconds: 0.0)
+        capture.pushMic(Self.silence(durationSeconds: 1.1), startSeconds: 2.8)
+
+        let sawTurn = await waitUntil {
+            (await pipeline.currentSnapshot?.turns.count ?? 0) == 1
+        }
+        XCTAssertTrue(sawTurn)
+
+        let stopTask = Task {
+            try await pipeline.stopAndSave()
+        }
+
+        // Wait until stopAndSave() suspends inside diarizer.finishSession().
+        let enteredFinish = await waitUntil {
+            await diarizer.didEnterFinish
+        }
+        XCTAssertTrue(enteredFinish)
+
+        // Cancel the meeting while stopAndSave() is suspended, then release finishSession().
+        await pipeline.cancelAndDiscard()
+        await diarizer.releaseFinish()
+
+        do {
+            _ = try await stopTask.value
+            XCTFail("stopAndSave() must throw CancellationError when cancelled while suspended")
+        } catch is CancellationError {
+            // Expected
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        let meetings = try store.listMeetings()
+        XCTAssertTrue(meetings.isEmpty, "A cancelled meeting must never be saved to disk")
+        let finalState = await pipeline.currentState
+        XCTAssertEqual(finalState, .idle)
+        let finalSnapshot = await pipeline.currentSnapshot
+        XCTAssertNil(finalSnapshot)
+        let busy = await busyTracker.current
+        XCTAssertFalse(busy)
+    }
 }
 
 // MARK: - Test Doubles
+
+private actor AsyncGate {
+    private var released = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if released { return }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
+    func release() {
+        released = true
+        let pending = waiters
+        waiters.removeAll()
+        for waiter in pending {
+            waiter.resume()
+        }
+    }
+}
 
 private actor ProgressRecorder {
     private(set) var values: [Double] = []
@@ -678,21 +765,29 @@ private actor ScriptedFakeDiarizer: MeetingDiarizing {
     private let spans: [Span]
     private let numSpeakers: Int
     private let frameSeconds: Double
+    private let finishGate: AsyncGate?
     private var loaded = false
     private var totalRemoteSamples = 0
     private var timeline: DiarizationTimeline
+    private(set) var didEnterFinish = false
 
     init(
         lookaheadSeconds: TimeInterval,
         activity: [(start: TimeInterval, end: TimeInterval, speaker: Int, probability: Float)],
         numSpeakers: Int = 8,
-        frameSeconds: Double = 0.01
+        frameSeconds: Double = 0.01,
+        finishGate: AsyncGate? = nil
     ) {
         self.lookaheadSeconds = max(0, lookaheadSeconds)
         self.spans = activity.map { Span(start: $0.start, end: $0.end, speaker: $0.speaker, probability: $0.probability) }
         self.numSpeakers = numSpeakers
         self.frameSeconds = frameSeconds
+        self.finishGate = finishGate
         self.timeline = DiarizationTimeline(numSpeakers: numSpeakers, frameSeconds: frameSeconds)
+    }
+
+    func releaseFinish() async {
+        await finishGate?.release()
     }
 
     var isLoaded: Bool { loaded }
@@ -717,6 +812,10 @@ private actor ScriptedFakeDiarizer: MeetingDiarizing {
     }
 
     func finishSession() async throws -> DiarizationTimeline {
+        didEnterFinish = true
+        if let finishGate {
+            await finishGate.wait()
+        }
         let receivedSeconds = Double(totalRemoteSamples) / Double(MeetingAudioConstants.sampleRate)
         advanceTimeline(toSeconds: receivedSeconds)
         return timeline
