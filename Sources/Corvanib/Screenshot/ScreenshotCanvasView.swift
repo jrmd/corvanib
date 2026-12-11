@@ -1,0 +1,1634 @@
+import AppKit
+import CorvanibCore
+import SwiftUI
+
+struct ScreenshotCanvasView: View {
+    @ObservedObject var state: ScreenshotEditorState
+
+    @StateObject private var renderCache = CanvasRenderCache()
+    @State private var activeDraft: DraftAnnotation?
+    @State private var activeTransform: ActiveTransform?
+    @State private var activeCropDrag: CropDragState?
+    @State private var isGestureActive = false
+    @State private var lastClickTime: Date?
+    @State private var lastClickPoint: CGPoint?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let layout = CanvasLayout(
+                stageSize: proxy.size,
+                canvasSize: state.document.canvasSize,
+                effectiveRect: state.document.effectiveRect,
+                isCropping: state.selectedTool == .crop
+            )
+            let hiddenID = activeTransform?.itemID ?? state.editingTextItemID
+            let renderedCGImage = renderCache.renderedImage(
+                baseImage: state.screenshot.image,
+                document: state.document,
+                scale: state.screenshot.displayScale,
+                isCropping: state.selectedTool == .crop,
+                hiddenItemID: hiddenID
+            )
+
+            ZStack {
+                stageBackground
+
+                // 1. Rendered screenshot + committed annotations
+                if let renderedCGImage {
+                    Image(decorative: renderedCGImage, scale: state.screenshot.displayScale)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: layout.displayRect.width, height: layout.displayRect.height)
+                        .position(x: layout.displayRect.midX, y: layout.displayRect.midY)
+                        .shadow(color: .black.opacity(0.32), radius: 18, y: 6)
+                        .overlay(
+                            Rectangle()
+                                .strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
+                                .frame(width: layout.displayRect.width, height: layout.displayRect.height)
+                                .position(x: layout.displayRect.midX, y: layout.displayRect.midY)
+                        )
+                        .allowsHitTesting(false)
+                }
+
+                // 2. Live 60fps vector/transform/selection/crop overlays
+                Canvas { ctx, _ in
+                    drawLiveOverlays(in: &ctx, layout: layout)
+                }
+                .allowsHitTesting(false)
+
+                // 3. Pulsing halo around the active voice callout anchor while listening
+                if state.voicePhase.isRecording,
+                   let activeID = state.voicePhase.activeItemID,
+                   let item = state.document.items.first(where: { $0.id == activeID }),
+                   case .callout(let anchor, _, _, _) = item.kind {
+                    let center = layout.viewPoint(for: anchor)
+                    VoiceAnchorPulseView(color: item.color.swiftUIColor, level: state.liveAudioLevel)
+                        .position(center)
+                        .allowsHitTesting(false)
+                }
+
+                // 4. Unified pointer interaction surface (sits BELOW interactive floating overlays)
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                            .onChanged { value in
+                                handleDragChanged(value, layout: layout)
+                            }
+                            .onEnded { value in
+                                handleDragEnded(value, layout: layout)
+                            }
+                    )
+                    .onContinuousHover(coordinateSpace: .local) { phase in
+                        handleHover(phase, layout: layout)
+                    }
+
+                // 5. Inline text / callout editor overlay
+                if let editingID = state.editingTextItemID,
+                   let item = state.document.items.first(where: { $0.id == editingID }) {
+                    InlineAnnotationTextEditor(
+                        state: state,
+                        item: item,
+                        layout: layout
+                    )
+                }
+
+                // 6. Floating voice recording / transcribing pill near the active callout
+                if state.voicePhase.isActive,
+                   let activeID = state.voicePhase.activeItemID,
+                   let item = state.document.items.first(where: { $0.id == activeID }) {
+                    VoiceAnnotationFloatingPill(
+                        state: state,
+                        item: item,
+                        layout: layout,
+                        stageSize: proxy.size
+                    )
+                }
+
+                // 7. Interactive crop action bar
+                if state.selectedTool == .crop {
+                    VStack {
+                        Spacer()
+                        CropActionBar(state: state)
+                            .padding(.bottom, 16)
+                    }
+                }
+
+                // 8. Non-intrusive toast banner (Copied / Saved / Errors)
+                if let toast = state.toast {
+                    VStack {
+                        EditorToastPill(toast: toast)
+                            .padding(.top, 14)
+                        Spacer()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .allowsHitTesting(false)
+                }
+            }
+            .animation(.easeOut(duration: 0.16), value: state.toast?.id)
+        }
+        .clipped()
+    }
+
+    private var stageBackground: some View {
+        ZStack {
+            Color(light: Color(red: 0.92, green: 0.92, blue: 0.935), dark: Color(red: 0.085, green: 0.088, blue: 0.102))
+            // Subtle dot grid gives contrast around white or dark screenshots.
+            Canvas { ctx, size in
+                let step: CGFloat = 18
+                var dots = Path()
+                var y: CGFloat = step * 0.5
+                while y < size.height {
+                    var x: CGFloat = step * 0.5
+                    while x < size.width {
+                        dots.addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5))
+                        x += step
+                    }
+                    y += step
+                }
+                ctx.fill(dots, with: .color(.primary.opacity(0.06)))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    // MARK: - Gesture Handling
+
+    private func handleDragChanged(_ value: DragGesture.Value, layout: CanvasLayout) {
+        let startDoc = layout.docPoint(for: value.startLocation)
+        let currentDoc = layout.docPoint(for: value.location)
+        let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+
+        if !isGestureActive {
+            isGestureActive = true
+
+            // Clicking outside while inline text editing commits and exits cleanly.
+            if state.editingTextItemID != nil {
+                state.commitEditingText()
+                return
+            }
+
+            // Clicking anywhere while recording a voice annotation stops & starts transcribing.
+            if state.voicePhase.isRecording {
+                state.stopVoiceAnnotation()
+                return
+            }
+            if state.voicePhase.isTranscribing {
+                return
+            }
+
+            let now = Date()
+            let isDoubleClick: Bool = {
+                guard let prevTime = lastClickTime, let prevPt = lastClickPoint else { return false }
+                return now.timeIntervalSince(prevTime) < 0.35
+                    && hypot(value.startLocation.x - prevPt.x, value.startLocation.y - prevPt.y) < 6
+            }()
+            lastClickTime = now
+            lastClickPoint = value.startLocation
+
+            switch state.selectedTool {
+            case .crop:
+                beginCropDrag(at: startDoc, layout: layout)
+
+            case .select:
+                beginSelectDrag(at: startDoc, isDoubleClick: isDoubleClick, layout: layout)
+
+            case .arrow:
+                activeDraft = .arrow(start: startDoc, end: startDoc)
+            case .rectangle:
+                activeDraft = .rectangle(start: startDoc, end: startDoc)
+            case .ellipse:
+                activeDraft = .ellipse(start: startDoc, end: startDoc)
+            case .freehand:
+                activeDraft = .freehand(points: [startDoc])
+            case .highlighter:
+                activeDraft = .highlighter(points: [startDoc])
+            case .blur:
+                activeDraft = .blur(start: startDoc, end: startDoc)
+            case .spotlight:
+                activeDraft = .spotlight(start: startDoc, end: startDoc)
+
+            case .text:
+                let tol = max(8, 10 / layout.fitScale)
+                if let hitID = state.document.hitTest(point: startDoc, tolerance: tol),
+                   let hit = state.document.items.first(where: { $0.id == hitID }),
+                   hit.isTextEditable {
+                    state.beginEditingText(itemID: hitID)
+                } else {
+                    state.createTextAnnotation(at: startDoc)
+                }
+
+            case .voiceCallout:
+                let tol = max(8, 10 / layout.fitScale)
+                if isDoubleClick,
+                   let hitID = state.document.hitTest(point: startDoc, tolerance: tol),
+                   let hit = state.document.items.first(where: { $0.id == hitID }),
+                   hit.isTextEditable {
+                    state.beginEditingText(itemID: hitID)
+                } else {
+                    state.dropVoiceCallout(at: startDoc)
+                }
+            }
+            return
+        }
+
+        // Ongoing drag update
+        if let cropDrag = activeCropDrag {
+            updateCropDrag(cropDrag, currentDoc: currentDoc)
+            return
+        }
+
+        if var transform = activeTransform {
+            transform.update(currentDoc: currentDoc, shiftHeld: shiftHeld)
+            activeTransform = transform
+            return
+        }
+
+        if var draft = activeDraft {
+            draft.update(currentDoc: currentDoc, minStep: 1.5 / layout.fitScale, shiftHeld: shiftHeld)
+            activeDraft = draft
+        }
+    }
+
+    private func handleDragEnded(_ value: DragGesture.Value, layout: CanvasLayout) {
+        defer {
+            isGestureActive = false
+            activeCropDrag = nil
+        }
+
+        if let transform = activeTransform {
+            activeTransform = nil
+            if transform.previewItem != transform.originalItem {
+                var updated = transform.beforeDoc
+                if let idx = updated.items.firstIndex(where: { $0.id == transform.itemID }) {
+                    updated.items[idx] = transform.previewItem
+                }
+                state.history.commitDrag(before: transform.beforeDoc, after: updated)
+            }
+            return
+        }
+
+        if let draft = activeDraft {
+            activeDraft = nil
+            if let committed = draft.buildItem(
+                color: state.selectedColor,
+                strokeWidth: state.strokeWidth,
+                fontSize: state.fontSize
+            ) {
+                state.addItem(committed)
+            }
+        }
+    }
+
+    private func beginSelectDrag(at docPoint: CGPoint, isDoubleClick: Bool, layout: CanvasLayout) {
+        let handleTol = max(8, 10 / layout.fitScale)
+
+        // Prioritize active selection handles before general hit-testing.
+        if let selected = state.selectedItem,
+           let handle = hitTestHandle(for: selected, at: docPoint, tolerance: handleTol) {
+            if isDoubleClick, selected.isTextEditable, handle == .calloutBubble {
+                state.beginEditingText(itemID: selected.id)
+                return
+            }
+            activeTransform = ActiveTransform(
+                itemID: selected.id,
+                mode: handle,
+                originalItem: selected,
+                startDocPoint: docPoint,
+                beforeDoc: state.document
+            )
+            return
+        }
+
+        let hitTol = max(8, 10 / layout.fitScale)
+        if let hitID = state.document.hitTest(point: docPoint, tolerance: hitTol),
+           let item = state.document.items.first(where: { $0.id == hitID }) {
+            if isDoubleClick && item.isTextEditable {
+                state.beginEditingText(itemID: hitID)
+                return
+            }
+            state.selectItem(hitID)
+            let mode: TransformMode
+            if case .callout = item.kind {
+                if let anchorRect = state.document.calloutAnchorRect(for: item),
+                   anchorRect.insetBy(dx: -handleTol, dy: -handleTol).contains(docPoint) {
+                    mode = .calloutAnchor
+                } else if let bubbleRect = state.document.calloutBubbleRect(for: item),
+                          bubbleRect.insetBy(dx: -handleTol, dy: -handleTol).contains(docPoint) {
+                    mode = .calloutBubble
+                } else {
+                    mode = .move
+                }
+            } else {
+                mode = .move
+            }
+            activeTransform = ActiveTransform(
+                itemID: hitID,
+                mode: mode,
+                originalItem: item,
+                startDocPoint: docPoint,
+                beforeDoc: state.document
+            )
+        } else {
+            state.selectItem(nil)
+        }
+    }
+
+    private func beginCropDrag(at docPoint: CGPoint, layout: CanvasLayout) {
+        let bounds = CGRect(origin: .zero, size: state.document.canvasSize)
+        let current = state.draftCropRect ?? bounds
+        let tol = max(10, 12 / layout.fitScale)
+
+        if let handle = hitTestRectHandle(rect: current, point: docPoint, tolerance: tol) {
+            activeCropDrag = CropDragState(mode: .handle(handle), initialRect: current, startPoint: docPoint)
+        } else if current.contains(docPoint) {
+            activeCropDrag = CropDragState(mode: .move, initialRect: current, startPoint: docPoint)
+        } else {
+            let clamped = clamp(docPoint, to: bounds)
+            activeCropDrag = CropDragState(mode: .newSelection, initialRect: CGRect(origin: clamped, size: .zero), startPoint: clamped)
+            state.draftCropRect = CGRect(origin: clamped, size: CGSize(width: 24, height: 24)).intersection(bounds)
+        }
+    }
+
+    private func updateCropDrag(_ drag: CropDragState, currentDoc: CGPoint) {
+        let bounds = CGRect(origin: .zero, size: state.document.canvasSize)
+        let clamped = clamp(currentDoc, to: bounds)
+        let minDim: CGFloat = 24
+
+        switch drag.mode {
+        case .move:
+            let dx = currentDoc.x - drag.startPoint.x
+            let dy = currentDoc.y - drag.startPoint.y
+            var rect = drag.initialRect.offsetBy(dx: dx, dy: dy)
+            rect.origin.x = min(max(bounds.minX, rect.origin.x), max(bounds.minX, bounds.maxX - rect.width))
+            rect.origin.y = min(max(bounds.minY, rect.origin.y), max(bounds.minY, bounds.maxY - rect.height))
+            state.draftCropRect = rect
+
+        case .handle(let handle):
+            var rect = resizedRect(from: drag.initialRect, handle: handle, to: clamped, minSize: minDim)
+            rect = rect.intersection(bounds)
+            if rect.width >= minDim && rect.height >= minDim {
+                state.draftCropRect = rect
+            }
+
+        case .newSelection:
+            let rect = CGRect(
+                x: min(drag.startPoint.x, clamped.x),
+                y: min(drag.startPoint.y, clamped.y),
+                width: max(minDim, abs(clamped.x - drag.startPoint.x)),
+                height: max(minDim, abs(clamped.y - drag.startPoint.y))
+            ).intersection(bounds)
+            if rect.width >= minDim && rect.height >= minDim {
+                state.draftCropRect = rect
+            }
+        }
+    }
+
+    // MARK: - Hover & Cursor
+
+    private func handleHover(_ phase: HoverPhase, layout: CanvasLayout) {
+        switch phase {
+        case .active(let location):
+            let docPt = layout.docPoint(for: location)
+            state.lastHoverDocumentPoint = docPt
+            updateCursor(at: docPt, inDisplay: layout.displayRect.contains(location), layout: layout)
+        case .ended:
+            NSCursor.arrow.set()
+        }
+    }
+
+    private func updateCursor(at docPoint: CGPoint, inDisplay: Bool, layout: CanvasLayout) {
+        guard inDisplay else {
+            NSCursor.arrow.set()
+            return
+        }
+        if state.editingTextItemID != nil {
+            NSCursor.arrow.set()
+            return
+        }
+        switch state.selectedTool {
+        case .arrow, .rectangle, .ellipse, .freehand, .highlighter, .blur, .spotlight, .crop:
+            NSCursor.crosshair.set()
+        case .text:
+            NSCursor.iBeam.set()
+        case .voiceCallout:
+            NSCursor.pointingHand.set()
+        case .select:
+            let tol = max(8, 10 / layout.fitScale)
+            if let selected = state.selectedItem,
+               hitTestHandle(for: selected, at: docPoint, tolerance: tol) != nil {
+                NSCursor.crosshair.set()
+            } else if state.document.hitTest(point: docPoint, tolerance: tol) != nil {
+                NSCursor.openHand.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        }
+    }
+
+    // MARK: - Live Canvas Overlays
+
+    private func drawLiveOverlays(in ctx: inout GraphicsContext, layout: CanvasLayout) {
+        ctx.drawLayer { layer in
+            // Clip drawing previews to the displayed screenshot rect (except handles/callout outlines).
+            if let draft = activeDraft {
+                drawDraft(draft, in: &layer, layout: layout)
+            }
+
+            if let transform = activeTransform {
+                drawItemPreview(transform.previewItem, in: &layer, layout: layout)
+            }
+
+            // While inline editing a callout, keep its anchor pin and connector stem visible on canvas.
+            if let editingID = state.editingTextItemID,
+               let item = state.document.items.first(where: { $0.id == editingID }),
+               case .callout(let anchor, let labelOrigin, let text, let number) = item.kind {
+                let bubble = state.document.calloutBubbleRect(for: item)
+                    ?? CGRect(origin: labelOrigin, size: CGSize(width: 180, height: 36))
+                drawCalloutStemAndPin(
+                    anchor: anchor,
+                    bubbleDocRect: bubble,
+                    number: number,
+                    color: item.color,
+                    strokeWidth: item.strokeWidth,
+                    in: &layer,
+                    layout: layout
+                )
+                _ = text
+            }
+
+            // Selection outlines & handles
+            if state.selectedTool == .select,
+               state.editingTextItemID == nil,
+               let item = activeTransform?.previewItem ?? state.selectedItem {
+                drawSelectionChrome(for: item, in: &layer, layout: layout)
+            }
+
+            // Interactive crop overlay
+            if state.selectedTool == .crop, let cropRect = state.draftCropRect {
+                drawCropOverlay(cropRect: cropRect, in: &layer, layout: layout)
+            }
+        }
+    }
+
+    private func drawDraft(_ draft: DraftAnnotation, in ctx: inout GraphicsContext, layout: CanvasLayout) {
+        let color = state.selectedColor
+        let stroke = state.strokeWidth
+        switch draft {
+        case .arrow(let start, let end):
+            drawArrowPreview(start: start, end: end, color: color, strokeWidth: stroke, in: &ctx, layout: layout)
+        case .rectangle(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            drawRectPreview(rect: rect, cornerRadius: 4, color: color, strokeWidth: stroke, in: &ctx, layout: layout)
+        case .ellipse(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            let vRect = layout.viewRect(for: rect)
+            ctx.stroke(
+                Path(ellipseIn: vRect),
+                with: .color(color.swiftUIColor),
+                lineWidth: max(1, stroke * layout.fitScale)
+            )
+        case .freehand(let points):
+            drawPolylinePreview(points: points, color: color.swiftUIColor, lineWidth: max(1, stroke), in: &ctx, layout: layout)
+        case .highlighter(let points):
+            let width = max(stroke * 4, 16)
+            ctx.blendMode = .multiply
+            drawPolylinePreview(
+                points: points,
+                color: color.withAlpha(min(color.alpha, 0.35)).swiftUIColor,
+                lineWidth: width,
+                in: &ctx,
+                layout: layout
+            )
+            ctx.blendMode = .normal
+        case .blur(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            drawBlurPreview(rect: rect, in: &ctx, layout: layout)
+        case .spotlight(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            drawSpotlightPreview(rect: rect, cornerRadius: 8, color: color, strokeWidth: stroke, in: &ctx, layout: layout)
+        }
+    }
+
+    private func drawItemPreview(_ item: AnnotationItem, in ctx: inout GraphicsContext, layout: CanvasLayout) {
+        switch item.kind {
+        case .arrow(let start, let end):
+            drawArrowPreview(start: start, end: end, color: item.color, strokeWidth: item.strokeWidth, in: &ctx, layout: layout)
+        case .rectangle(let rect, let cornerRadius):
+            drawRectPreview(rect: rect, cornerRadius: cornerRadius, color: item.color, strokeWidth: item.strokeWidth, in: &ctx, layout: layout)
+        case .ellipse(let rect):
+            ctx.stroke(
+                Path(ellipseIn: layout.viewRect(for: rect.standardized)),
+                with: .color(item.color.swiftUIColor),
+                lineWidth: max(1, item.strokeWidth * layout.fitScale)
+            )
+        case .freehand(let points):
+            drawPolylinePreview(points: points, color: item.color.swiftUIColor, lineWidth: max(1, item.strokeWidth), in: &ctx, layout: layout)
+        case .highlighter(let points):
+            ctx.blendMode = .multiply
+            drawPolylinePreview(
+                points: points,
+                color: item.color.withAlpha(min(item.color.alpha, 0.35)).swiftUIColor,
+                lineWidth: max(item.strokeWidth * 4, 16),
+                in: &ctx,
+                layout: layout
+            )
+            ctx.blendMode = .normal
+        case .blur(let rect, _):
+            drawBlurPreview(rect: rect.standardized, in: &ctx, layout: layout)
+        case .spotlight(let rect, let cornerRadius):
+            drawSpotlightPreview(rect: rect.standardized, cornerRadius: cornerRadius, color: item.color, strokeWidth: item.strokeWidth, in: &ctx, layout: layout)
+        case .text(let origin, let text, let maxWidth):
+            let tempDoc = AnnotationDocument(canvasSize: state.document.canvasSize, items: [item])
+            let cardDocRect = tempDoc.boundingBox(of: item)
+            let vRect = layout.viewRect(for: cardDocRect)
+            let radius = min(max(6, item.fontSize * 0.4) * layout.fitScale, min(vRect.width, vRect.height) * 0.5)
+            let path = Path(roundedRect: vRect, cornerRadius: radius)
+            ctx.fill(path, with: .color(item.color.withAlpha(max(item.color.alpha, 0.94)).swiftUIColor))
+            let padX = max(8, (item.fontSize * 0.55).rounded()) * layout.fitScale
+            let padY = max(5, (item.fontSize * 0.35).rounded()) * layout.fitScale
+            let textRect = vRect.insetBy(dx: padX, dy: padY)
+            ctx.draw(
+                Text(text).font(.system(size: max(8, item.fontSize * layout.fitScale))).foregroundColor(item.color.contrastingForeground.swiftUIColor),
+                in: textRect
+            )
+            _ = (origin, maxWidth)
+        case .callout(let anchor, _, let text, let number):
+            let tempDoc = AnnotationDocument(canvasSize: state.document.canvasSize, items: [item])
+            let bubbleDocRect = tempDoc.calloutBubbleRect(for: item) ?? CGRect(origin: anchor, size: CGSize(width: 120, height: 36))
+            drawCalloutStemAndPin(
+                anchor: anchor,
+                bubbleDocRect: bubbleDocRect,
+                number: number,
+                color: item.color,
+                strokeWidth: item.strokeWidth,
+                in: &ctx,
+                layout: layout
+            )
+            let vBubble = layout.viewRect(for: bubbleDocRect)
+            let radius = min(10 * layout.fitScale, min(vBubble.width, vBubble.height) * 0.5)
+            let path = Path(roundedRect: vBubble, cornerRadius: radius)
+            ctx.fill(path, with: .color(Color(red: 0.09, green: 0.10, blue: 0.13, opacity: 0.92)))
+            let borderColor = item.color.luminance < 0.2 ? Color.white.opacity(0.45) : item.color.withAlpha(0.95).swiftUIColor
+            ctx.stroke(path, with: .color(borderColor), lineWidth: 1.5 * layout.fitScale)
+            if !text.isEmpty {
+                let padX = max(11, (item.fontSize * 0.72).rounded()) * layout.fitScale
+                let padY = max(7, (item.fontSize * 0.48).rounded()) * layout.fitScale
+                ctx.draw(
+                    Text(text).font(.system(size: max(8, item.fontSize * layout.fitScale))).foregroundColor(.white),
+                    in: vBubble.insetBy(dx: padX, dy: padY)
+                )
+            }
+        }
+    }
+
+    private func drawArrowPreview(
+        start: CGPoint,
+        end: CGPoint,
+        color: AnnotationColor,
+        strokeWidth: CGFloat,
+        in ctx: inout GraphicsContext,
+        layout: CanvasLayout
+    ) {
+        let s = layout.viewPoint(for: start)
+        let e = layout.viewPoint(for: end)
+        let dx = e.x - s.x
+        let dy = e.y - s.y
+        let length = hypot(dx, dy)
+        let width = max(1, strokeWidth * layout.fitScale)
+        guard length >= 0.5 else { return }
+
+        let ux = dx / length
+        let uy = dy / length
+        let px = -uy
+        let py = ux
+
+        let headLength = min(length * 0.65, max(12 * layout.fitScale, width * 4.2))
+        let headHalfWidth = headLength * 0.52
+        let notchDepth = headLength * 0.72
+
+        let notch = CGPoint(x: e.x - ux * notchDepth, y: e.y - uy * notchDepth)
+        let leftWing = CGPoint(x: e.x - ux * headLength + px * headHalfWidth, y: e.y - uy * headLength + py * headHalfWidth)
+        let rightWing = CGPoint(x: e.x - ux * headLength - px * headHalfWidth, y: e.y - uy * headLength - py * headHalfWidth)
+
+        var shaft = Path()
+        shaft.move(to: s)
+        shaft.addLine(to: notch)
+        ctx.stroke(shaft, with: .color(color.swiftUIColor), style: StrokeStyle(lineWidth: width, lineCap: .round))
+
+        var head = Path()
+        head.move(to: e)
+        head.addLine(to: leftWing)
+        head.addLine(to: notch)
+        head.addLine(to: rightWing)
+        head.closeSubpath()
+        ctx.fill(head, with: .color(color.swiftUIColor))
+    }
+
+    private func drawRectPreview(
+        rect: CGRect,
+        cornerRadius: CGFloat,
+        color: AnnotationColor,
+        strokeWidth: CGFloat,
+        in ctx: inout GraphicsContext,
+        layout: CanvasLayout
+    ) {
+        let vRect = layout.viewRect(for: rect.standardized)
+        let radius = min(max(0, cornerRadius * layout.fitScale), min(vRect.width, vRect.height) * 0.5)
+        ctx.stroke(
+            Path(roundedRect: vRect, cornerRadius: radius),
+            with: .color(color.swiftUIColor),
+            style: StrokeStyle(lineWidth: max(1, strokeWidth * layout.fitScale), lineJoin: .round)
+        )
+    }
+
+    private func drawPolylinePreview(
+        points: [CGPoint],
+        color: Color,
+        lineWidth: CGFloat,
+        in ctx: inout GraphicsContext,
+        layout: CanvasLayout
+    ) {
+        guard let first = points.first else { return }
+        let scaledWidth = max(1, lineWidth * layout.fitScale)
+        if points.count == 1 {
+            let p = layout.viewPoint(for: first)
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: p.x - scaledWidth * 0.5, y: p.y - scaledWidth * 0.5, width: scaledWidth, height: scaledWidth)),
+                with: .color(color)
+            )
+            return
+        }
+        var path = Path()
+        let vPoints = points.map { layout.viewPoint(for: $0) }
+        path.move(to: vPoints[0])
+        if vPoints.count == 2 {
+            path.addLine(to: vPoints[1])
+        } else {
+            for i in 1..<(vPoints.count - 1) {
+                let mid = CGPoint(x: (vPoints[i].x + vPoints[i + 1].x) * 0.5, y: (vPoints[i].y + vPoints[i + 1].y) * 0.5)
+                path.addQuadCurve(to: mid, control: vPoints[i])
+            }
+            if let last = vPoints.last {
+                path.addLine(to: last)
+            }
+        }
+        ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: scaledWidth, lineCap: .round, lineJoin: .round))
+    }
+
+    private func drawBlurPreview(rect: CGRect, in ctx: inout GraphicsContext, layout: CanvasLayout) {
+        let vRect = layout.viewRect(for: rect.standardized)
+        guard vRect.width > 1, vRect.height > 1 else { return }
+        // Checkerboard mosaic preview while dragging; commits to real CoreImage CIPixellate on mouse-up.
+        ctx.fill(Path(vRect), with: .color(.black.opacity(0.28)))
+        let cell: CGFloat = max(6, 10 * layout.fitScale)
+        var lightSquares = Path()
+        var row = 0
+        var y = vRect.minY
+        while y < vRect.maxY {
+            var col = 0
+            var x = vRect.minX
+            while x < vRect.maxX {
+                if (row + col).isMultiple(of: 2) {
+                    let w = min(cell, vRect.maxX - x)
+                    let h = min(cell, vRect.maxY - y)
+                    lightSquares.addRect(CGRect(x: x, y: y, width: w, height: h))
+                }
+                x += cell
+                col += 1
+            }
+            y += cell
+            row += 1
+        }
+        ctx.fill(lightSquares, with: .color(.white.opacity(0.22)))
+        ctx.stroke(Path(vRect), with: .color(.white.opacity(0.85)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+    }
+
+    private func drawSpotlightPreview(
+        rect: CGRect,
+        cornerRadius: CGFloat,
+        color: AnnotationColor,
+        strokeWidth: CGFloat,
+        in ctx: inout GraphicsContext,
+        layout: CanvasLayout
+    ) {
+        let vRect = layout.viewRect(for: rect.standardized)
+        guard vRect.width > 1, vRect.height > 1 else { return }
+        let radius = min(cornerRadius * layout.fitScale, min(vRect.width, vRect.height) * 0.5)
+        var mask = Path()
+        mask.addRect(layout.displayRect)
+        mask.addRoundedRect(in: vRect, cornerSize: CGSize(width: radius, height: radius))
+        ctx.fill(mask, with: .color(.black.opacity(state.document.spotlightDimOpacity)), style: FillStyle(eoFill: true))
+
+        let ringWidth = max(1.5, min(strokeWidth, 3)) * layout.fitScale
+        let ringRect = vRect.insetBy(dx: -ringWidth * 0.5, dy: -ringWidth * 0.5)
+        ctx.stroke(
+            Path(roundedRect: ringRect, cornerRadius: radius + ringWidth * 0.5),
+            with: .color(color.withAlpha(0.85).swiftUIColor),
+            lineWidth: ringWidth
+        )
+    }
+
+    private func drawCalloutStemAndPin(
+        anchor: CGPoint,
+        bubbleDocRect: CGRect,
+        number: Int?,
+        color: AnnotationColor,
+        strokeWidth: CGFloat,
+        in ctx: inout GraphicsContext,
+        layout: CanvasLayout
+    ) {
+        let vAnchor = layout.viewPoint(for: anchor)
+        let vBubble = layout.viewRect(for: bubbleDocRect)
+        let target = CGPoint(
+            x: min(max(vAnchor.x, vBubble.minX), vBubble.maxX),
+            y: min(max(vAnchor.y, vBubble.minY), vBubble.maxY)
+        )
+        let pinRadius = (number == nil ? 7.0 : 12.0) * layout.fitScale
+
+        if hypot(target.x - vAnchor.x, target.y - vAnchor.y) > pinRadius * 0.5 {
+            var stem = Path()
+            stem.move(to: vAnchor)
+            stem.addLine(to: target)
+            let stemW = max(2, strokeWidth * 0.75) * layout.fitScale
+            ctx.stroke(stem, with: .color(.white.opacity(0.72)), style: StrokeStyle(lineWidth: stemW + 2 * layout.fitScale, lineCap: .round))
+            ctx.stroke(stem, with: .color(color.swiftUIColor), style: StrokeStyle(lineWidth: stemW, lineCap: .round))
+        }
+
+        let pinRect = CGRect(x: vAnchor.x - pinRadius, y: vAnchor.y - pinRadius, width: pinRadius * 2, height: pinRadius * 2)
+        ctx.fill(Path(ellipseIn: pinRect), with: .color(color.swiftUIColor))
+        ctx.stroke(Path(ellipseIn: pinRect), with: .color(.white), lineWidth: 2 * layout.fitScale)
+        if let number {
+            ctx.draw(
+                Text("\(number)")
+                    .font(.system(size: max(9, pinRadius * 1.05), weight: .bold))
+                    .foregroundColor(color.contrastingForeground.swiftUIColor),
+                at: vAnchor,
+                anchor: .center
+            )
+        }
+    }
+
+    private func drawSelectionChrome(for item: AnnotationItem, in ctx: inout GraphicsContext, layout: CanvasLayout) {
+        switch item.kind {
+        case .arrow(let start, let end):
+            let s = layout.viewPoint(for: start)
+            let e = layout.viewPoint(for: end)
+            var guide = Path()
+            guide.move(to: s)
+            guide.addLine(to: e)
+            ctx.stroke(guide, with: .color(.accentColor.opacity(0.65)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            drawHandleDot(at: s, in: &ctx)
+            drawHandleDot(at: e, in: &ctx)
+
+        case .rectangle(let rect, _), .ellipse(let rect), .blur(let rect, _), .spotlight(let rect, _):
+            let vRect = layout.viewRect(for: rect.standardized)
+            ctx.stroke(Path(vRect), with: .color(.accentColor), style: StrokeStyle(lineWidth: 1.25, dash: [5, 3]))
+            for handle in RectHandle.allCases {
+                drawHandleDot(at: handle.point(in: vRect), in: &ctx)
+            }
+
+        case .callout(let anchor, _, _, let number):
+            let vAnchor = layout.viewPoint(for: anchor)
+            let pinR = (number == nil ? 7.0 : 12.0) * layout.fitScale + 4
+            ctx.stroke(
+                Path(ellipseIn: CGRect(x: vAnchor.x - pinR, y: vAnchor.y - pinR, width: pinR * 2, height: pinR * 2)),
+                with: .color(.accentColor),
+                style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
+            )
+            let tempDoc = AnnotationDocument(canvasSize: state.document.canvasSize, items: [item])
+            if let bubble = tempDoc.calloutBubbleRect(for: item) {
+                let vBubble = layout.viewRect(for: bubble).insetBy(dx: -3, dy: -3)
+                ctx.stroke(Path(roundedRect: vBubble, cornerRadius: 12), with: .color(.accentColor), style: StrokeStyle(lineWidth: 1.25, dash: [5, 3]))
+            }
+
+        case .text, .freehand, .highlighter:
+            let tempDoc = AnnotationDocument(canvasSize: state.document.canvasSize, items: [item])
+            let box = tempDoc.boundingBox(of: item)
+            let vBox = layout.viewRect(for: box).insetBy(dx: -4, dy: -4)
+            ctx.stroke(Path(roundedRect: vBox, cornerRadius: 4), with: .color(.accentColor), style: StrokeStyle(lineWidth: 1.25, dash: [5, 3]))
+        }
+    }
+
+    private func drawHandleDot(at point: CGPoint, in ctx: inout GraphicsContext) {
+        let r: CGFloat = 4.5
+        let rect = CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2)
+        ctx.fill(Path(ellipseIn: rect), with: .color(.white))
+        ctx.stroke(Path(ellipseIn: rect), with: .color(.accentColor), lineWidth: 1.75)
+    }
+
+    private func drawCropOverlay(cropRect: CGRect, in ctx: inout GraphicsContext, layout: CanvasLayout) {
+        let vCrop = layout.viewRect(for: cropRect.standardized)
+
+        // Dim outside the crop region using even-odd cutout.
+        var veil = Path()
+        veil.addRect(layout.displayRect)
+        veil.addRect(vCrop)
+        ctx.fill(veil, with: .color(.black.opacity(0.56)), style: FillStyle(eoFill: true))
+
+        // Rule-of-thirds grid lines
+        var grid = Path()
+        for fraction in [1.0 / 3.0, 2.0 / 3.0] {
+            let x = vCrop.minX + vCrop.width * fraction
+            grid.move(to: CGPoint(x: x, y: vCrop.minY))
+            grid.addLine(to: CGPoint(x: x, y: vCrop.maxY))
+            let y = vCrop.minY + vCrop.height * fraction
+            grid.move(to: CGPoint(x: vCrop.minX, y: y))
+            grid.addLine(to: CGPoint(x: vCrop.maxX, y: y))
+        }
+        ctx.stroke(grid, with: .color(.white.opacity(0.28)), lineWidth: 0.75)
+
+        // Crisp border
+        ctx.stroke(Path(vCrop), with: .color(.white.opacity(0.95)), lineWidth: 1.5)
+
+        // Bold corner L-brackets & edge midpoints
+        let arm: CGFloat = min(18, min(vCrop.width, vCrop.height) * 0.35)
+        var corners = Path()
+        // Top-left
+        corners.move(to: CGPoint(x: vCrop.minX, y: vCrop.minY + arm))
+        corners.addLine(to: CGPoint(x: vCrop.minX, y: vCrop.minY))
+        corners.addLine(to: CGPoint(x: vCrop.minX + arm, y: vCrop.minY))
+        // Top-right
+        corners.move(to: CGPoint(x: vCrop.maxX - arm, y: vCrop.minY))
+        corners.addLine(to: CGPoint(x: vCrop.maxX, y: vCrop.minY))
+        corners.addLine(to: CGPoint(x: vCrop.maxX, y: vCrop.minY + arm))
+        // Bottom-right
+        corners.move(to: CGPoint(x: vCrop.maxX, y: vCrop.maxY - arm))
+        corners.addLine(to: CGPoint(x: vCrop.maxX, y: vCrop.maxY))
+        corners.addLine(to: CGPoint(x: vCrop.maxX - arm, y: vCrop.maxY))
+        // Bottom-left
+        corners.move(to: CGPoint(x: vCrop.minX + arm, y: vCrop.maxY))
+        corners.addLine(to: CGPoint(x: vCrop.minX, y: vCrop.maxY))
+        corners.addLine(to: CGPoint(x: vCrop.minX, y: vCrop.maxY - arm))
+        ctx.stroke(corners, with: .color(.white), style: StrokeStyle(lineWidth: 3.5, lineCap: .square))
+
+        for edgeHandle in [RectHandle.top, .bottom, .left, .right] {
+            let p = edgeHandle.point(in: vCrop)
+            let bar: CGRect = (edgeHandle == .top || edgeHandle == .bottom)
+                ? CGRect(x: p.x - 10, y: p.y - 2, width: 20, height: 4)
+                : CGRect(x: p.x - 2, y: p.y - 10, width: 4, height: 20)
+            ctx.fill(Path(roundedRect: bar, cornerRadius: 2), with: .color(.white))
+        }
+    }
+
+    // MARK: - Handle Hit Testing
+
+    private func hitTestHandle(for item: AnnotationItem, at point: CGPoint, tolerance: CGFloat) -> TransformMode? {
+        switch item.kind {
+        case .arrow(let start, let end):
+            if hypot(point.x - start.x, point.y - start.y) <= tolerance { return .arrowStart }
+            if hypot(point.x - end.x, point.y - end.y) <= tolerance { return .arrowEnd }
+            return nil
+        case .rectangle(let rect, _), .ellipse(let rect), .blur(let rect, _), .spotlight(let rect, _):
+            if let handle = hitTestRectHandle(rect: rect.standardized, point: point, tolerance: tolerance) {
+                return .rectHandle(handle)
+            }
+            return nil
+        case .callout:
+            if let anchorRect = state.document.calloutAnchorRect(for: item),
+               anchorRect.insetBy(dx: -tolerance, dy: -tolerance).contains(point) {
+                return .calloutAnchor
+            }
+            if let bubbleRect = state.document.calloutBubbleRect(for: item),
+               bubbleRect.insetBy(dx: -tolerance, dy: -tolerance).contains(point) {
+                return .calloutBubble
+            }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    private func hitTestRectHandle(rect: CGRect, point: CGPoint, tolerance: CGFloat) -> RectHandle? {
+        for handle in RectHandle.allCases {
+            let hp = handle.point(in: rect)
+            if hypot(point.x - hp.x, point.y - hp.y) <= tolerance {
+                return handle
+            }
+        }
+        return nil
+    }
+
+    private func clamp(_ point: CGPoint, to rect: CGRect) -> CGPoint {
+        CGPoint(
+            x: min(max(point.x, rect.minX), rect.maxX),
+            y: min(max(point.y, rect.minY), rect.maxY)
+        )
+    }
+}
+
+// MARK: - Inline Text / Callout Editor Overlay
+
+private struct InlineAnnotationTextEditor: View {
+    @ObservedObject var state: ScreenshotEditorState
+    let item: AnnotationItem
+    let layout: CanvasLayout
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        let anchorViewPoint = editorOriginInView()
+        let isCallout = item.isCallout
+        let scaledFontSize = max(11, item.fontSize * layout.fitScale)
+        let boxWidth = max(140, min(280, maxEditorWidth() * layout.fitScale))
+        let isRecordingThis = state.voicePhase.activeItemID == item.id && state.voicePhase.isRecording
+        let isTranscribingThis = state.voicePhase.activeItemID == item.id && state.voicePhase.isTranscribing
+
+        HStack(alignment: .top, spacing: 6) {
+            TextField(
+                isCallout
+                    ? String(localized: "Add callout note…", comment: "Placeholder text inside an inline callout annotation editor.")
+                    : String(localized: "Type note…", comment: "Placeholder text inside an inline text annotation editor."),
+                text: Binding(
+                    get: { state.editingTextDraft },
+                    set: { state.updateEditingText($0) }
+                ),
+                axis: .vertical
+            )
+            .textFieldStyle(.plain)
+            .font(.system(size: scaledFontSize))
+            .foregroundStyle(isCallout ? Color.white : item.color.contrastingForeground.swiftUIColor)
+            .focused($isFocused)
+            .lineLimit(1...8)
+            .frame(minWidth: 110, maxWidth: boxWidth, alignment: .leading)
+            .padding(.horizontal, max(8, scaledFontSize * 0.6))
+            .padding(.vertical, max(5, scaledFontSize * 0.4))
+            .background(
+                RoundedRectangle(cornerRadius: isCallout ? 10 : 7, style: .continuous)
+                    .fill(
+                        isCallout
+                            ? Color(red: 0.09, green: 0.10, blue: 0.13, opacity: 0.95)
+                            : item.color.withAlpha(max(item.color.alpha, 0.96)).swiftUIColor
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: isCallout ? 10 : 7, style: .continuous)
+                    .strokeBorder(
+                        isRecordingThis ? AnnotationColor.coralRed.swiftUIColor : Color.white.opacity(0.65),
+                        lineWidth: 1.5
+                    )
+            )
+            .shadow(color: .black.opacity(0.32), radius: 8, y: 3)
+            .onSubmit {
+                state.commitEditingText()
+            }
+
+            // Compact mic + done micro-pill beside the inline text box
+            HStack(spacing: 4) {
+                Button {
+                    state.toggleVoiceDictationForItem(item.id)
+                } label: {
+                    Group {
+                        if isTranscribingThis {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(systemName: isRecordingThis ? "stop.fill" : "mic.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(isRecordingThis ? .white : Color.corvanibBone)
+                    .frame(width: 24, height: 24)
+                    .background(
+                        Circle().fill(isRecordingThis ? AnnotationColor.coralRed.swiftUIColor : Color.white.opacity(0.14))
+                    )
+                }
+                .buttonStyle(.plain)
+                .help(
+                    state.dictationShortcutLabel.isEmpty
+                        ? String(localized: "Dictate into note", comment: "Tooltip on the inline text annotation mic button.")
+                        : String(localized: "Dictate into note (\(state.dictationShortcutLabel))", comment: "Tooltip on the inline text annotation mic button with shortcut.")
+                )
+
+                Button {
+                    state.commitEditingText()
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(Color.corvanibBone)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Color.white.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "Done (Return)", comment: "Tooltip on inline text editor confirm button."))
+            }
+            .padding(3)
+            .background(Color(red: 0.09, green: 0.10, blue: 0.13, opacity: 0.92), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
+            .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
+        }
+        .fixedSize()
+        .padding(.leading, min(max(anchorViewPoint.x, 12), max(12, layout.stageSize.width - min(boxWidth, 220) - 72)))
+        .padding(.top, min(max(anchorViewPoint.y, 12), max(12, layout.stageSize.height - 64)))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear {
+            DispatchQueue.main.async {
+                isFocused = true
+            }
+        }
+    }
+
+    private func editorOriginInView() -> CGPoint {
+        switch item.kind {
+        case .text(let origin, _, _):
+            return layout.viewPoint(for: origin)
+        case .callout(_, let labelOrigin, _, _):
+            return layout.viewPoint(for: labelOrigin)
+        default:
+            return layout.displayRect.origin
+        }
+    }
+
+    private func maxEditorWidth() -> CGFloat {
+        switch item.kind {
+        case .text(_, _, let maxWidth): return maxWidth
+        case .callout: return 260
+        default: return 240
+        }
+    }
+}
+
+// MARK: - Voice Recording / Transcribing Floating Pill
+
+private struct VoiceAnnotationFloatingPill: View {
+    @ObservedObject var state: ScreenshotEditorState
+    let item: AnnotationItem
+    let layout: CanvasLayout
+    let stageSize: CGSize
+
+    var body: some View {
+        let anchorViewPoint = pillAnchorPoint()
+        let clampedX = min(max(anchorViewPoint.x, 175), max(175, stageSize.width - 175))
+        let preferredY = anchorViewPoint.y - 44
+        let clampedY: CGFloat = preferredY < 34 ? min(stageSize.height - 34, anchorViewPoint.y + 48) : min(stageSize.height - 34, preferredY)
+
+        HStack(spacing: 10) {
+            if state.voicePhase.isRecording {
+                MiniVoiceWaveBars(level: state.liveAudioLevel)
+                    .frame(width: 24, height: 16)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(String(localized: "Listening…", comment: "Headline inside the floating voice callout recording pill."))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.corvanibBone)
+                    Text(String(localized: "Click or press Space/Enter to stop", comment: "Subtitle inside the floating voice callout recording pill."))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Color.corvanibAsh)
+                }
+
+                Button {
+                    state.stopVoiceAnnotation()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(String(localized: "Stop", comment: "Stop button inside the floating voice callout recording pill."))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(AnnotationColor.coralRed.swiftUIColor, in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    state.cancelVoiceAnnotation()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.corvanibAsh)
+                        .frame(width: 22, height: 22)
+                        .background(.white.opacity(0.1), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "Cancel (Esc)", comment: "Cancel button tooltip on the floating voice annotation pill."))
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+                    .colorScheme(.dark)
+
+                Text(String(localized: "Transcribing…", comment: "Status shown while transcribing a voice callout annotation."))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.corvanibBone)
+
+                Button {
+                    state.cancelVoiceAnnotation()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.corvanibAsh)
+                        .frame(width: 22, height: 22)
+                        .background(.white.opacity(0.1), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "Cancel (Esc)", comment: "Cancel button tooltip while transcribing a voice annotation."))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color(red: 0.08, green: 0.085, blue: 0.105, opacity: 0.94), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    state.voicePhase.isRecording
+                        ? AnnotationColor.coralRed.swiftUIColor.opacity(0.6)
+                        : Color.white.opacity(0.16),
+                    lineWidth: 1
+                )
+        )
+        .shadow(color: .black.opacity(0.4), radius: 14, y: 5)
+        .fixedSize()
+        .position(x: clampedX, y: clampedY)
+    }
+
+    private func pillAnchorPoint() -> CGPoint {
+        switch item.kind {
+        case .callout(let anchor, _, _, _):
+            return layout.viewPoint(for: anchor)
+        case .text(let origin, _, _):
+            return layout.viewPoint(for: origin)
+        default:
+            return CGPoint(x: layout.displayRect.midX, y: layout.displayRect.midY)
+        }
+    }
+}
+
+private struct MiniVoiceWaveBars: View {
+    let level: Float
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let boosted = min(1.0, pow(Double(max(0.02, level)) * 2.4, 0.65))
+            HStack(spacing: 2.5) {
+                ForEach(0..<5, id: \.self) { idx in
+                    let wave = 0.5 + 0.5 * sin(t * 9.0 + Double(idx) * 1.15)
+                    let height = max(3, (3.5 + 12.5 * boosted * (0.45 + 0.55 * wave)))
+                    Capsule()
+                        .fill(idx == 2 ? AnnotationColor.coralRed.swiftUIColor : Color.corvanibBone)
+                        .frame(width: 2.5, height: height)
+                }
+            }
+        }
+    }
+}
+
+private struct VoiceAnchorPulseView: View {
+    let color: Color
+    let level: Float
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let phase = t.truncatingRemainder(dividingBy: 1.2) / 1.2
+            let boost = CGFloat(min(1, level * 2.2)) * 10
+            let radius = 16 + CGFloat(phase) * (20 + boost)
+            Circle()
+                .stroke(color.opacity((1 - phase) * 0.75), lineWidth: 2)
+                .frame(width: radius * 2, height: radius * 2)
+        }
+    }
+}
+
+// MARK: - Crop Action Bar & Toast
+
+private struct CropActionBar: View {
+    @ObservedObject var state: ScreenshotEditorState
+
+    var body: some View {
+        let size = state.draftCropRect?.size ?? state.document.canvasSize
+        HStack(spacing: 10) {
+            Text("\(Int(size.width.rounded())) × \(Int(size.height.rounded()))")
+                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(Color.corvanibAsh)
+                .padding(.leading, 4)
+
+            if state.document.cropRect != nil {
+                Button(String(localized: "Reset Crop", comment: "Button to clear an existing non-destructive crop.")) {
+                    state.resetCrop()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.corvanibBone)
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(.white.opacity(0.1), in: Capsule())
+            }
+
+            Button(String(localized: "Cancel", comment: "Cancel crop mode button.")) {
+                state.cancelCrop()
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(Color.corvanibBone)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(.white.opacity(0.1), in: Capsule())
+
+            Button(String(localized: "Apply Crop", comment: "Confirm crop button.")) {
+                state.applyCrop()
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Color(red: 0.05, green: 0.05, blue: 0.07))
+            .padding(.horizontal, 12)
+            .frame(height: 26)
+            .background(Color.corvanibBone, in: Capsule())
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color(red: 0.08, green: 0.085, blue: 0.105, opacity: 0.92), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 4)
+    }
+}
+
+private struct EditorToastPill: View {
+    let toast: EditorToast
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: toast.systemImage)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(toast.isError ? AnnotationColor.amber.swiftUIColor : Color.corvanibGreen)
+            Text(toast.message)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Color.corvanibBone)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color(red: 0.08, green: 0.085, blue: 0.105, opacity: 0.92), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+    }
+}
+
+// MARK: - Synchronous Render Cache
+
+@MainActor
+private final class CanvasRenderCache: ObservableObject {
+    private struct Key: Equatable {
+        let document: AnnotationDocument
+        let scale: CGFloat
+    }
+
+    private var lastKey: Key?
+    private var lastImage: CGImage?
+
+    func renderedImage(
+        baseImage: CGImage,
+        document: AnnotationDocument,
+        scale: CGFloat,
+        isCropping: Bool,
+        hiddenItemID: UUID?
+    ) -> CGImage? {
+        var renderDoc = document
+        if isCropping {
+            renderDoc.cropRect = nil
+        }
+        if let hiddenItemID {
+            renderDoc = renderDoc.removing(itemID: hiddenItemID)
+        }
+
+        let key = Key(document: renderDoc, scale: scale)
+        if key == lastKey, let cached = lastImage {
+            return cached
+        }
+
+        let rendered = ScreenshotRenderer.render(baseImage: baseImage, document: renderDoc, scale: scale)
+        lastKey = key
+        lastImage = rendered
+        return rendered
+    }
+}
+
+// MARK: - Canvas Layout & Coordinate Math
+
+private struct CanvasLayout {
+    let stageSize: CGSize
+    let visibleDocRect: CGRect
+    let fitScale: CGFloat
+    let displayRect: CGRect
+
+    init(stageSize: CGSize, canvasSize: CGSize, effectiveRect: CGRect, isCropping: Bool) {
+        self.stageSize = stageSize
+        let docRect = isCropping ? CGRect(origin: .zero, size: canvasSize) : effectiveRect
+        self.visibleDocRect = docRect
+
+        let horizontalPad: CGFloat = 24
+        let topPad: CGFloat = 20
+        let bottomPad: CGFloat = isCropping ? 72 : 24
+        let availW = max(1, stageSize.width - horizontalPad * 2)
+        let availH = max(1, stageSize.height - topPad - bottomPad)
+
+        let rawScale = min(availW / max(1, docRect.width), availH / max(1, docRect.height))
+        self.fitScale = max(0.05, min(2.0, rawScale))
+
+        let displayW = docRect.width * fitScale
+        let displayH = docRect.height * fitScale
+        let originX = (stageSize.width - displayW) * 0.5
+        let originY = topPad + (availH - displayH) * 0.5
+        self.displayRect = CGRect(x: originX, y: originY, width: displayW, height: displayH)
+    }
+
+    func viewPoint(for docPoint: CGPoint) -> CGPoint {
+        CGPoint(
+            x: displayRect.minX + (docPoint.x - visibleDocRect.minX) * fitScale,
+            y: displayRect.minY + (docPoint.y - visibleDocRect.minY) * fitScale
+        )
+    }
+
+    func docPoint(for viewPoint: CGPoint) -> CGPoint {
+        CGPoint(
+            x: visibleDocRect.minX + (viewPoint.x - displayRect.minX) / fitScale,
+            y: visibleDocRect.minY + (viewPoint.y - displayRect.minY) / fitScale
+        )
+    }
+
+    func viewRect(for docRect: CGRect) -> CGRect {
+        let origin = viewPoint(for: docRect.origin)
+        return CGRect(
+            x: origin.x,
+            y: origin.y,
+            width: docRect.width * fitScale,
+            height: docRect.height * fitScale
+        )
+    }
+}
+
+// MARK: - Drag / Transform Models
+
+private enum DraftAnnotation {
+    case arrow(start: CGPoint, end: CGPoint)
+    case rectangle(start: CGPoint, end: CGPoint)
+    case ellipse(start: CGPoint, end: CGPoint)
+    case freehand(points: [CGPoint])
+    case highlighter(points: [CGPoint])
+    case blur(start: CGPoint, end: CGPoint)
+    case spotlight(start: CGPoint, end: CGPoint)
+
+    mutating func update(currentDoc: CGPoint, minStep: CGFloat, shiftHeld: Bool) {
+        switch self {
+        case .arrow(let start, _):
+            self = .arrow(start: start, end: shiftHeld ? snappedAnglePoint(from: start, to: currentDoc) : currentDoc)
+        case .rectangle(let start, _):
+            self = .rectangle(start: start, end: shiftHeld ? constrainedSquarePoint(from: start, to: currentDoc) : currentDoc)
+        case .ellipse(let start, _):
+            self = .ellipse(start: start, end: shiftHeld ? constrainedSquarePoint(from: start, to: currentDoc) : currentDoc)
+        case .blur(let start, _):
+            self = .blur(start: start, end: shiftHeld ? constrainedSquarePoint(from: start, to: currentDoc) : currentDoc)
+        case .spotlight(let start, _):
+            self = .spotlight(start: start, end: shiftHeld ? constrainedSquarePoint(from: start, to: currentDoc) : currentDoc)
+        case .freehand(var points):
+            if let last = points.last, hypot(currentDoc.x - last.x, currentDoc.y - last.y) >= minStep {
+                points.append(currentDoc)
+                self = .freehand(points: points)
+            }
+        case .highlighter(var points):
+            if let last = points.last, hypot(currentDoc.x - last.x, currentDoc.y - last.y) >= minStep {
+                points.append(currentDoc)
+                self = .highlighter(points: points)
+            }
+        }
+    }
+
+    func buildItem(color: AnnotationColor, strokeWidth: CGFloat, fontSize: CGFloat) -> AnnotationItem? {
+        switch self {
+        case .arrow(let start, let end):
+            guard hypot(end.x - start.x, end.y - start.y) >= 3 else { return nil }
+            return AnnotationItem(kind: .arrow(start: start, end: end), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .rectangle(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            guard max(rect.width, rect.height) >= 3 else { return nil }
+            return AnnotationItem(kind: .rectangle(rect: rect, cornerRadius: 4), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .ellipse(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            guard max(rect.width, rect.height) >= 3 else { return nil }
+            return AnnotationItem(kind: .ellipse(rect: rect), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .blur(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            guard rect.width >= 3, rect.height >= 3 else { return nil }
+            return AnnotationItem(kind: .blur(rect: rect, pixelScale: 12), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .spotlight(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            guard rect.width >= 3, rect.height >= 3 else { return nil }
+            return AnnotationItem(kind: .spotlight(rect: rect, cornerRadius: 8), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .freehand(let points):
+            guard polylineLength(points) >= 3 else { return nil }
+            return AnnotationItem(kind: .freehand(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .highlighter(let points):
+            guard polylineLength(points) >= 3 else { return nil }
+            return AnnotationItem(kind: .highlighter(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+        }
+    }
+}
+
+private enum RectHandle: CaseIterable, Equatable {
+    case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
+
+    func point(in rect: CGRect) -> CGPoint {
+        switch self {
+        case .topLeft: CGPoint(x: rect.minX, y: rect.minY)
+        case .top: CGPoint(x: rect.midX, y: rect.minY)
+        case .topRight: CGPoint(x: rect.maxX, y: rect.minY)
+        case .right: CGPoint(x: rect.maxX, y: rect.midY)
+        case .bottomRight: CGPoint(x: rect.maxX, y: rect.maxY)
+        case .bottom: CGPoint(x: rect.midX, y: rect.maxY)
+        case .bottomLeft: CGPoint(x: rect.minX, y: rect.maxY)
+        case .left: CGPoint(x: rect.minX, y: rect.midY)
+        }
+    }
+}
+
+private enum TransformMode: Equatable {
+    case move
+    case arrowStart
+    case arrowEnd
+    case rectHandle(RectHandle)
+    case calloutAnchor
+    case calloutBubble
+}
+
+private struct ActiveTransform {
+    let itemID: UUID
+    let mode: TransformMode
+    let originalItem: AnnotationItem
+    let startDocPoint: CGPoint
+    let beforeDoc: AnnotationDocument
+    var previewItem: AnnotationItem
+
+    init(
+        itemID: UUID,
+        mode: TransformMode,
+        originalItem: AnnotationItem,
+        startDocPoint: CGPoint,
+        beforeDoc: AnnotationDocument
+    ) {
+        self.itemID = itemID
+        self.mode = mode
+        self.originalItem = originalItem
+        self.startDocPoint = startDocPoint
+        self.beforeDoc = beforeDoc
+        self.previewItem = originalItem
+    }
+
+    mutating func update(currentDoc: CGPoint, shiftHeld: Bool) {
+        let delta = CGSize(width: currentDoc.x - startDocPoint.x, height: currentDoc.y - startDocPoint.y)
+
+        switch mode {
+        case .move:
+            let movedDoc = beforeDoc.translated(itemID: itemID, by: delta)
+            if let item = movedDoc.items.first(where: { $0.id == itemID }) {
+                previewItem = item
+            }
+
+        case .arrowStart:
+            guard case .arrow(_, let end) = originalItem.kind else { return }
+            let newStart = shiftHeld ? snappedAnglePoint(from: end, to: currentDoc) : currentDoc
+            let updatedDoc = beforeDoc.updatedEndpoint(itemID: itemID, start: newStart)
+            if let item = updatedDoc.items.first(where: { $0.id == itemID }) {
+                previewItem = item
+            }
+
+        case .arrowEnd:
+            guard case .arrow(let start, _) = originalItem.kind else { return }
+            let newEnd = shiftHeld ? snappedAnglePoint(from: start, to: currentDoc) : currentDoc
+            let updatedDoc = beforeDoc.updatedEndpoint(itemID: itemID, end: newEnd)
+            if let item = updatedDoc.items.first(where: { $0.id == itemID }) {
+                previewItem = item
+            }
+
+        case .rectHandle(let handle):
+            let originalRect: CGRect
+            switch originalItem.kind {
+            case .rectangle(let rect, _), .ellipse(let rect), .blur(let rect, _), .spotlight(let rect, _):
+                originalRect = rect.standardized
+            default:
+                return
+            }
+            let newRect = resizedRect(from: originalRect, handle: handle, to: currentDoc, minSize: 12)
+            let updatedDoc = beforeDoc.resized(itemID: itemID, to: newRect)
+            if let item = updatedDoc.items.first(where: { $0.id == itemID }) {
+                previewItem = item
+            }
+
+        case .calloutAnchor:
+            guard case .callout(let anchor, _, _, _) = originalItem.kind else { return }
+            let newAnchor = CGPoint(x: anchor.x + delta.width, y: anchor.y + delta.height)
+            let updatedDoc = beforeDoc.updatedCallout(itemID: itemID, anchor: newAnchor)
+            if let item = updatedDoc.items.first(where: { $0.id == itemID }) {
+                previewItem = item
+            }
+
+        case .calloutBubble:
+            guard case .callout(_, let labelOrigin, _, _) = originalItem.kind else { return }
+            let newOrigin = CGPoint(x: labelOrigin.x + delta.width, y: labelOrigin.y + delta.height)
+            let updatedDoc = beforeDoc.updatedCallout(itemID: itemID, labelOrigin: newOrigin)
+            if let item = updatedDoc.items.first(where: { $0.id == itemID }) {
+                previewItem = item
+            }
+        }
+    }
+}
+
+private struct CropDragState {
+    enum Mode {
+        case move
+        case handle(RectHandle)
+        case newSelection
+    }
+
+    let mode: Mode
+    let initialRect: CGRect
+    let startPoint: CGPoint
+}
+
+// MARK: - Pure Geometry Helpers
+
+private extension AnnotationItem {
+    var isCallout: Bool {
+        if case .callout = kind { return true }
+        return false
+    }
+
+    var isTextEditable: Bool {
+        switch kind {
+        case .text, .callout: return true
+        default: return false
+        }
+    }
+}
+
+private extension CGRect {
+    static func spanning(_ a: CGPoint, _ b: CGPoint) -> CGRect {
+        CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+    }
+}
+
+private func resizedRect(from rect: CGRect, handle: RectHandle, to point: CGPoint, minSize: CGFloat) -> CGRect {
+    var minX = rect.minX
+    var maxX = rect.maxX
+    var minY = rect.minY
+    var maxY = rect.maxY
+
+    switch handle {
+    case .topLeft:
+        minX = min(point.x, maxX - minSize)
+        minY = min(point.y, maxY - minSize)
+    case .top:
+        minY = min(point.y, maxY - minSize)
+    case .topRight:
+        maxX = max(point.x, minX + minSize)
+        minY = min(point.y, maxY - minSize)
+    case .right:
+        maxX = max(point.x, minX + minSize)
+    case .bottomRight:
+        maxX = max(point.x, minX + minSize)
+        maxY = max(point.y, minY + minSize)
+    case .bottom:
+        maxY = max(point.y, minY + minSize)
+    case .bottomLeft:
+        minX = min(point.x, maxX - minSize)
+        maxY = max(point.y, minY + minSize)
+    case .left:
+        minX = min(point.x, maxX - minSize)
+    }
+
+    return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+}
+
+private func constrainedSquarePoint(from start: CGPoint, to end: CGPoint) -> CGPoint {
+    let dx = end.x - start.x
+    let dy = end.y - start.y
+    let side = max(abs(dx), abs(dy))
+    return CGPoint(
+        x: start.x + (dx >= 0 ? side : -side),
+        y: start.y + (dy >= 0 ? side : -side)
+    )
+}
+
+private func snappedAnglePoint(from start: CGPoint, to end: CGPoint) -> CGPoint {
+    let dx = end.x - start.x
+    let dy = end.y - start.y
+    let length = hypot(dx, dy)
+    guard length > 0 else { return end }
+    let angle = atan2(dy, dx)
+    let step = Double.pi / 4.0
+    let snapped = (angle / step).rounded() * step
+    return CGPoint(x: start.x + cos(snapped) * length, y: start.y + sin(snapped) * length)
+}
+
+private func polylineLength(_ points: [CGPoint]) -> CGFloat {
+    guard points.count >= 2 else { return 0 }
+    var total: CGFloat = 0
+    for i in 1..<points.count {
+        total += hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+    }
+    return total
+}

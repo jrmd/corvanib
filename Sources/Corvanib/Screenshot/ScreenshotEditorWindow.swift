@@ -1,0 +1,362 @@
+import AppKit
+import Combine
+import CorvanibCore
+import SwiftUI
+
+@MainActor
+final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
+    private static let minimumSize = NSSize(width: 780, height: 440)
+    private static let toolbarHeight: CGFloat = 82
+    private static let stageHorizontalChrome: CGFloat = 56
+    private static let stageVerticalChrome: CGFloat = 56
+
+    private var state: ScreenshotEditorState
+    private let onVisibilityChanged: @MainActor (Bool) -> Void
+
+    private var window: NSWindow?
+    private var hostingView: NSHostingView<ScreenshotEditorRootView>?
+    private var pinnedCancellable: AnyCancellable?
+    private var keyMonitor: Any?
+    private var isCurrentlyVisible = false
+
+    init(
+        state: ScreenshotEditorState,
+        onVisibilityChanged: @escaping @MainActor (Bool) -> Void
+    ) {
+        self.state = state
+        self.onVisibilityChanged = onVisibilityChanged
+        super.init()
+    }
+
+    var isEditorKeyWindow: Bool {
+        guard let window, window.isVisible else { return false }
+        return window.isKeyWindow && NSApp.isActive
+    }
+
+    func showWindow() {
+        let win: NSWindow
+        if let existing = window {
+            win = existing
+        } else {
+            win = buildWindow(for: state)
+            window = win
+        }
+
+        applyPinnedState(state.isPinned, to: win)
+        bindStateObservers()
+        installKeyMonitorIfNeeded()
+
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
+        win.orderFrontRegardless()
+
+        notifyVisibility(true)
+    }
+
+    func replaceState(_ newState: ScreenshotEditorState) {
+        state = newState
+        if let window {
+            let root = ScreenshotEditorRootView(state: newState) { [weak self] in
+                guard let self else { return }
+                self.state.saveAs(relativeTo: self.window)
+            }
+            if let hostingView {
+                hostingView.rootView = root
+            } else {
+                let hosting = NSHostingView(rootView: root)
+                hosting.sizingOptions = []
+                hosting.autoresizingMask = [.width, .height]
+                hosting.frame = window.contentView?.bounds ?? NSRect(origin: .zero, size: window.frame.size)
+                window.contentView = hosting
+                hostingView = hosting
+            }
+            let frame = Self.preferredWindowFrame(for: newState.screenshot)
+            window.setFrame(frame, display: true, animate: false)
+            applyPinnedState(newState.isPinned, to: window)
+            bindStateObservers()
+        }
+    }
+
+    func closeWindow() {
+        removeKeyMonitor()
+        pinnedCancellable?.cancel()
+        pinnedCancellable = nil
+        if let window {
+            window.delegate = nil
+            window.orderOut(nil)
+            window.close()
+        }
+        window = nil
+        hostingView = nil
+        notifyVisibility(false)
+    }
+
+    // MARK: - NSWindowDelegate
+
+    func windowWillClose(_ notification: Notification) {
+        state.cancelVoiceAnnotationIfNeeded()
+        removeKeyMonitor()
+        pinnedCancellable?.cancel()
+        pinnedCancellable = nil
+        window?.delegate = nil
+        window = nil
+        hostingView = nil
+        notifyVisibility(false)
+    }
+
+    // MARK: - Window Construction & Sizing
+
+    private func buildWindow(for state: ScreenshotEditorState) -> NSWindow {
+        let frame = Self.preferredWindowFrame(for: state.screenshot)
+        let win = NSWindow(
+            contentRect: frame,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = String(localized: "Screenshot Editor", comment: "Window title for the Corvanib screenshot annotation editor.")
+        win.titleVisibility = .hidden
+        win.titlebarAppearsTransparent = true
+        win.titlebarSeparatorStyle = .none
+        win.isMovableByWindowBackground = false
+        win.isReleasedWhenClosed = false
+        win.minSize = Self.minimumSize
+        win.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        win.backgroundColor = NSColor.windowBackgroundColor
+        win.delegate = self
+
+        let root = ScreenshotEditorRootView(state: state) { [weak self] in
+            guard let self else { return }
+            self.state.saveAs(relativeTo: self.window)
+        }
+        let hosting = NSHostingView(rootView: root)
+        hosting.sizingOptions = []
+        hosting.frame = NSRect(origin: .zero, size: frame.size)
+        hosting.autoresizingMask = [.width, .height]
+        hostingView = hosting
+
+        win.contentView = hosting
+        win.setFrame(frame, display: true)
+        return win
+    }
+
+    private static func preferredWindowFrame(for screenshot: CapturedScreenshot) -> NSRect {
+        let targetScreen = ScreenshotGeometry.screen(mostIntersecting: screenshot.sourceScreenFrame)
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        let visible = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+        let maxW = max(minimumSize.width, (visible.width * 0.85).rounded(.down))
+        let maxH = max(minimumSize.height, (visible.height * 0.85).rounded(.down))
+
+        let availStageW = max(200, maxW - stageHorizontalChrome)
+        let availStageH = max(200, maxH - toolbarHeight - stageVerticalChrome)
+
+        let imgW = max(1, screenshot.logicalSize.width)
+        let imgH = max(1, screenshot.logicalSize.height)
+        let fitScale = min(1.0, min(availStageW / imgW, availStageH / imgH))
+
+        let fittedImgW = (imgW * fitScale).rounded(.up)
+        let fittedImgH = (imgH * fitScale).rounded(.up)
+
+        let width = min(maxW, max(minimumSize.width, fittedImgW + stageHorizontalChrome))
+        let height = min(maxH, max(minimumSize.height, fittedImgH + toolbarHeight + stageVerticalChrome))
+
+        let originX = visible.minX + ((visible.width - width) * 0.5).rounded()
+        let originY = visible.minY + ((visible.height - height) * 0.5).rounded()
+        return NSRect(x: originX, y: originY, width: width, height: height)
+    }
+
+    private func bindStateObservers() {
+        pinnedCancellable?.cancel()
+        pinnedCancellable = state.$isPinned
+            .removeDuplicates()
+            .sink { [weak self] pinned in
+                guard let self, let window = self.window else { return }
+                self.applyPinnedState(pinned, to: window)
+            }
+    }
+
+    private func applyPinnedState(_ pinned: Bool, to window: NSWindow) {
+        window.level = pinned ? .floating : .normal
+    }
+
+    private func notifyVisibility(_ visible: Bool) {
+        guard isCurrentlyVisible != visible else { return }
+        isCurrentlyVisible = visible
+        onVisibilityChanged(visible)
+    }
+
+    // MARK: - Keyboard Shortcuts
+
+    private func installKeyMonitorIfNeeded() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return self.handleKeyDown(event)
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+    }
+
+    private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+        guard let window, event.window === window else { return event }
+
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let hasCommand = modifiers.contains(.command)
+        let hasShift = modifiers.contains(.shift)
+        let hasOption = modifiers.contains(.option)
+        let hasControl = modifiers.contains(.control)
+        let keyCode = event.keyCode
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+
+        let isTypingText = state.editingTextItemID != nil || (window.firstResponder is NSTextView)
+
+        // 1. Active voice recording / transcribing controls
+        if state.voicePhase.isRecording {
+            if keyCode == 53 { // Escape
+                state.cancelVoiceAnnotation()
+                return nil
+            }
+            if !isTypingText && (keyCode == 49 || keyCode == 36 || keyCode == 76) { // Space / Return / Enter
+                state.stopVoiceAnnotation()
+                return nil
+            }
+        } else if state.voicePhase.isTranscribing, keyCode == 53 {
+            state.cancelVoiceAnnotation()
+            return nil
+        }
+
+        // 2. While editing inline text, preserve normal typing & standard text commands
+        if isTypingText {
+            if keyCode == 53 { // Escape finishes inline edit (removes empty new text box)
+                state.commitEditingText()
+                return nil
+            }
+            if hasCommand && !hasOption && !hasControl && (keyCode == 36 || keyCode == 76) {
+                state.commitEditingText()
+                return nil
+            }
+            if hasCommand && !hasOption && !hasControl && chars == "s" {
+                if hasShift {
+                    state.saveAs(relativeTo: window)
+                } else {
+                    state.saveQuick()
+                }
+                return nil
+            }
+            return event
+        }
+
+        // 3. Command shortcuts
+        if hasCommand && !hasOption && !hasControl {
+            if chars == "z" {
+                if hasShift {
+                    state.redo()
+                } else {
+                    state.undo()
+                }
+                return nil
+            }
+            if chars == "c" && !hasShift {
+                state.copyToClipboard()
+                return nil
+            }
+            if chars == "s" {
+                if hasShift {
+                    state.saveAs(relativeTo: window)
+                } else {
+                    state.saveQuick()
+                }
+                return nil
+            }
+            if (keyCode == 36 || keyCode == 76) && !hasShift { // ⌘↵
+                state.copyAndClose()
+                return nil
+            }
+            return event
+        }
+
+        // Ignore shortcuts with Option or Control held.
+        guard !hasCommand && !hasOption && !hasControl else { return event }
+
+        // 4. Special keys (Delete, Escape, Return)
+        if keyCode == 51 || keyCode == 117 { // Backspace / Forward Delete
+            if state.selectedItemID != nil {
+                state.deleteSelected()
+                return nil
+            }
+        }
+
+        if keyCode == 53 { // Escape
+            if state.selectedTool == .crop {
+                state.cancelCrop()
+                return nil
+            }
+            if state.selectedItemID != nil {
+                state.selectItem(nil)
+                return nil
+            }
+            return event
+        }
+
+        if (keyCode == 36 || keyCode == 76) && state.selectedTool == .crop {
+            state.applyCrop()
+            return nil
+        }
+
+        // 5. Single-key tool shortcuts
+        if !hasShift, let tool = Self.tool(forKey: chars) {
+            state.selectTool(tool)
+            return nil
+        }
+
+        return event
+    }
+
+    private static func tool(forKey key: String) -> AnnotationTool? {
+        switch key {
+        case "v": .select
+        case "a": .arrow
+        case "r": .rectangle
+        case "o": .ellipse
+        case "p": .freehand
+        case "h": .highlighter
+        case "t": .text
+        case "m": .voiceCallout
+        case "b": .blur
+        case "s": .spotlight
+        case "c": .crop
+        default: nil
+        }
+    }
+
+    deinit {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+    }
+}
+
+// MARK: - Root Editor SwiftUI View
+
+private struct ScreenshotEditorRootView: View {
+    @ObservedObject var state: ScreenshotEditorState
+    let onSaveAs: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScreenshotToolbar(state: state, onSaveAs: onSaveAs)
+            ScreenshotCanvasView(state: state)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .tint(.corvanibAccent)
+    }
+}
