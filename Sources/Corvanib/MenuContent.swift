@@ -35,7 +35,7 @@ struct MenuContent: View {
                 Rule()
             }
             MurderModeMenuSection(controller: controller, murderMode: controller.murderMode)
-            ScreenshotMenuRow(controller: controller)
+            TalonMenuRow(controller: controller)
             Rule()
             MenuToggleRow(symbol: "sparkles", title: "Clean-up", isOn: $controller.cleanupEnabled)
                 .disabled(!controller.modelsReady).opacity(controller.modelsReady ? 1 : 0.45)
@@ -278,7 +278,7 @@ private struct MurderModeMenuSection: View {
     }
 }
 
-private struct ScreenshotMenuRow: View {
+private struct TalonMenuRow: View {
     @ObservedObject var controller: AppController
     @State private var hovering = false
 
@@ -291,17 +291,13 @@ private struct ScreenshotMenuRow: View {
             Button {
                 controller.triggerScreenshotCapture(mode: .region)
             } label: {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "camera.viewfinder")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 18)
-                        .padding(.top, 1)
+                HStack(alignment: .center, spacing: 10) {
+                    PixelTalonIcon(size: 34)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Take Screenshot…")
-                            .font(.system(size: 13.5))
+                        Text("Talon…")
+                            .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(.primary)
-                        Text("Capture & annotate with voice")
+                        Text("Capture & annotate screenshots")
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -312,12 +308,11 @@ private struct ScreenshotMenuRow: View {
                         Text(shortcutHint)
                             .font(.system(size: 12.5))
                             .foregroundStyle(.tertiary)
-                            .padding(.top, 1)
                     }
                 }
                 .padding(.leading, 10)
                 .padding(.trailing, 4)
-                .padding(.vertical, 6)
+                .padding(.vertical, 5)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -338,8 +333,8 @@ private struct ScreenshotMenuRow: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .padding(.trailing, 4)
-            .help("Choose screenshot capture mode")
-            .accessibilityLabel("Screenshot capture mode")
+            .help("Choose Talon capture mode")
+            .accessibilityLabel("Talon capture mode")
         }
         .background(hovering ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }

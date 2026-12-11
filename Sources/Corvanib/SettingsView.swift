@@ -248,7 +248,7 @@ private struct GeneralSettings: View {
                 LabeledContent {
                     HStack(spacing: 8) {
                         ShortcutField(controller: controller, capturing: captureBinding(.screenshot), shortcut: $controller.screenshotHotkey)
-                        ResetShortcutButton(title: "Clear screenshot shortcut", symbol: "xmark") {
+                        ResetShortcutButton(title: "Clear Talon shortcut", symbol: "xmark") {
                             if capturing == .screenshot { capturing = nil }
                             controller.screenshotHotkey = Shortcut()
                         }
@@ -256,8 +256,8 @@ private struct GeneralSettings: View {
                     }
                 } label: {
                     SettingLabel(
-                        title: "Take screenshot",
-                        subtitle: "Optional. Captures a region, window, or display and opens the annotation editor."
+                        title: "Talon",
+                        subtitle: "Capture & annotate screenshots"
                     )
                 }
                 ModifierSideRow(shortcut: $controller.screenshotHotkey)
@@ -367,7 +367,7 @@ private struct GeneralSettings: View {
                 Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: { value in controller.setLaunchAtLogin(value); launchAtLogin = controller.launchAtLogin }))
             }
 
-            Section("Screenshots") {
+            Section("Talon") {
                 LabeledContent {
                     HStack(spacing: 6) {
                         Button("Choose…") { controller.chooseScreenshotSaveDirectory() }
@@ -394,8 +394,8 @@ private struct GeneralSettings: View {
                     SettingLabel(
                         title: "Screen Recording",
                         subtitle: controller.screenRecordingGranted
-                            ? "Allowed to capture regions, windows, and displays on your Mac."
-                            : "Required to capture screenshots. Allow Corvanib in Privacy & Security › Screen & System Audio Recording."
+                            ? "Allowed to capture regions, windows, and displays."
+                            : "Required for Talon. Allow Corvanib in Privacy & Security › Screen & System Audio Recording."
                     )
                 }
             }
@@ -1023,6 +1023,9 @@ private struct DictionarySettings: View {
     @State private var selection: UUID?
     @State private var snippetSheet: SnippetSheetTarget?
     @State private var confirmClearLog = false
+    @State private var confirmTurnOffLog = false
+    @State private var turnOffLogEntryCount = 0
+    @State private var checkingTurnOffLog = false
     @FocusState private var focused: UUID?
 
     private var filtered: [DictionaryEntry] {
@@ -1082,33 +1085,23 @@ private struct DictionarySettings: View {
                 .padding(.vertical, 4)
             }
 
-            Section("Dictation Log (Opt-in)") {
-                Toggle(isOn: $controller.dictationLogEnabled) {
-                    SettingLabel(
-                        title: "Log dictations locally",
-                        subtitle: "Stored only on your Mac in dictation-log.jsonl so an AI agent can find commonly misheard words for your dictionary. Nothing leaves your Mac."
-                    )
-                }
+            Section("Dictation Log") {
+                Toggle("Log dictations", isOn: dictationLogToggleBinding)
                 if showLogDetails {
-                    LabeledContent {
-                        Picker("Keep entries for", selection: $controller.dictationLogRetention) {
+                    LabeledContent("Retention") {
+                        Picker("Retention", selection: $controller.dictationLogRetention) {
                             Text("7 days").tag(DictationLogRetention.sevenDays)
                             Text("30 days").tag(DictationLogRetention.thirtyDays)
                             Text("90 days").tag(DictationLogRetention.ninetyDays)
                             Text("Forever").tag(DictationLogRetention.forever)
                         }
                         .labelsHidden().pickerStyle(.menu).fixedSize()
-                    } label: {
-                        SettingLabel(
-                            title: "Retention",
-                            subtitle: "Older entries are pruned automatically on launch and when this setting changes."
-                        )
                     }
                     LabeledContent {
                         HStack(spacing: 6) {
-                            Button("Reveal Log") { controller.revealDictationLogInFinder() }
+                            Button("Reveal") { controller.revealDictationLogInFinder() }
                                 .controlSize(.small)
-                            Button("Clear Log", role: .destructive) {
+                            Button("Clear", role: .destructive) {
                                 if controller.dictationLogEntryCount > 0 {
                                     confirmClearLog = true
                                 } else {
@@ -1120,7 +1113,7 @@ private struct DictionarySettings: View {
                         }
                     } label: {
                         SettingLabel(
-                            title: "Local log file",
+                            title: "Log file",
                             verbatimSubtitle: "\(dictationLogSummary) · \(controller.dictationLogStore.fileURL.path.abbreviatingHome)"
                         )
                     }
@@ -1134,11 +1127,27 @@ private struct DictionarySettings: View {
         .onAppear {
             controller.refreshDictationLogStats()
         }
-        .confirmationDialog("Clear local dictation log?", isPresented: $confirmClearLog, titleVisibility: .visible) {
-            Button("Clear Log", role: .destructive) { controller.clearDictationLog() }
+        .confirmationDialog("Clear dictation log?", isPresented: $confirmClearLog, titleVisibility: .visible) {
+            Button("Clear", role: .destructive) { controller.clearDictationLog() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This permanently deletes \(controller.dictationLogEntryCount) logged dictation entries from this Mac.")
+        }
+        .alert("Clear existing dictation log?", isPresented: $confirmTurnOffLog) {
+            Button("Turn Off & Clear", role: .destructive) {
+                controller.dictationLogEnabled = false
+                controller.clearDictationLog()
+            }
+            Button("Turn Off & Keep") {
+                controller.dictationLogEnabled = false
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if turnOffLogEntryCount == 1 {
+                Text("You have 1 logged dictation. Clear the log file while turning logging off?")
+            } else {
+                Text("You have \(turnOffLogEntryCount) logged dictations. Clear the log file while turning logging off?")
+            }
         }
         .sheet(item: $snippetSheet) { target in
             SnippetEditorSheet(existing: target.entry) { saved in
@@ -1286,6 +1295,36 @@ private struct DictionarySettings: View {
 
     // MARK: Actions
 
+    private var dictationLogToggleBinding: Binding<Bool> {
+        Binding(
+            get: { controller.dictationLogEnabled },
+            set: { newValue in
+                if newValue {
+                    controller.dictationLogEnabled = true
+                    controller.refreshDictationLogStats()
+                    return
+                }
+                guard controller.dictationLogEnabled, !checkingTurnOffLog else { return }
+                checkingTurnOffLog = true
+                let store = controller.dictationLogStore
+                Task { @MainActor in
+                    let stats = await Task.detached(priority: .userInitiated) {
+                        store.stats()
+                    }.value
+                    checkingTurnOffLog = false
+                    controller.refreshDictationLogStats()
+                    guard controller.dictationLogEnabled else { return }
+                    if stats.entryCount > 0 {
+                        turnOffLogEntryCount = stats.entryCount
+                        confirmTurnOffLog = true
+                    } else {
+                        controller.dictationLogEnabled = false
+                    }
+                }
+            }
+        )
+    }
+
     private func bind<T>(_ entry: DictionaryEntry, _ keyPath: WritableKeyPath<DictionaryEntry, T>) -> Binding<T> {
         Binding(
             get: { store.entries.first(where: { $0.id == entry.id })?[keyPath: keyPath] ?? entry[keyPath: keyPath] },
@@ -1378,7 +1417,7 @@ private struct AgentSkillInstallerSection: View {
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Install the corvanib-dictionary skill so your coding agent can inspect your local dictation log and propose dictionary additions.")
+                Text("Install the corvanib-dictionary skill for your coding agent.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1438,7 +1477,7 @@ private struct AgentSkillInstallerSection: View {
                     .font(.caption)
             }
         } header: {
-            Text("Agent Skill (Auto-Tune Dictionary)")
+            Text("Dictionary Skill")
         }
         .onAppear { refreshStatuses() }
     }
