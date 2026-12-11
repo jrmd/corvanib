@@ -5,10 +5,10 @@ import SwiftUI
 
 @MainActor
 final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
-    private static let minimumSize = NSSize(width: 780, height: 440)
-    private static let toolbarHeight: CGFloat = 82
-    private static let stageHorizontalChrome: CGFloat = 56
-    private static let stageVerticalChrome: CGFloat = 56
+    private static let minimumSize = NSSize(width: 840, height: 540)
+    private static let topHeaderHeight: CGFloat = 52
+    private static let stageHorizontalChrome: CGFloat = 128
+    private static let stageVerticalChrome: CGFloat = 160
 
     private var state: ScreenshotEditorState
     private let onVisibilityChanged: @MainActor (Bool) -> Void
@@ -115,7 +115,7 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        win.title = String(localized: "Screenshot Editor", comment: "Window title for the Corvanib screenshot annotation editor.")
+        win.title = String(localized: "Talon", comment: "Window title for the Talon screenshot annotation editor.")
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
         win.titlebarSeparatorStyle = .none
@@ -123,7 +123,8 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         win.isReleasedWhenClosed = false
         win.minSize = Self.minimumSize
         win.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        win.backgroundColor = NSColor.windowBackgroundColor
+        win.appearance = NSAppearance(named: .darkAqua)
+        win.backgroundColor = NSColor(srgbRed: 0.064, green: 0.066, blue: 0.078, alpha: 1)
         win.delegate = self
 
         let root = ScreenshotEditorRootView(state: state) { [weak self] in
@@ -147,11 +148,11 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
             ?? NSScreen.screens.first
         let visible = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
-        let maxW = max(minimumSize.width, (visible.width * 0.85).rounded(.down))
-        let maxH = max(minimumSize.height, (visible.height * 0.85).rounded(.down))
+        let maxW = max(minimumSize.width, (visible.width * 0.88).rounded(.down))
+        let maxH = max(minimumSize.height, (visible.height * 0.88).rounded(.down))
 
-        let availStageW = max(200, maxW - stageHorizontalChrome)
-        let availStageH = max(200, maxH - toolbarHeight - stageVerticalChrome)
+        let availStageW = max(240, maxW - stageHorizontalChrome)
+        let availStageH = max(220, maxH - topHeaderHeight - stageVerticalChrome)
 
         let imgW = max(1, screenshot.logicalSize.width)
         let imgH = max(1, screenshot.logicalSize.height)
@@ -161,7 +162,7 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         let fittedImgH = (imgH * fitScale).rounded(.up)
 
         let width = min(maxW, max(minimumSize.width, fittedImgW + stageHorizontalChrome))
-        let height = min(maxH, max(minimumSize.height, fittedImgH + toolbarHeight + stageVerticalChrome))
+        let height = min(maxH, max(minimumSize.height, fittedImgH + topHeaderHeight + stageVerticalChrome))
 
         let originX = visible.minX + ((visible.width - width) * 0.5).rounded()
         let originY = visible.minY + ((visible.height - height) * 0.5).rounded()
@@ -350,14 +351,36 @@ private struct ScreenshotEditorRootView: View {
     @ObservedObject var state: ScreenshotEditorState
     let onSaveAs: () -> Void
 
+    @State private var liveCanvasRect: CGRect?
+
     var body: some View {
         VStack(spacing: 0) {
-            ScreenshotToolbar(state: state, onSaveAs: onSaveAs)
-            ScreenshotCanvasView(state: state)
+            TalonTopBar(
+                state: state,
+                liveCanvasRect: liveCanvasRect,
+                onSaveAs: onSaveAs
+            )
+
+            ZStack(alignment: .bottom) {
+                ScreenshotCanvasView(
+                    state: state,
+                    liveCanvasRect: $liveCanvasRect
+                )
                 .id(ObjectIdentifier(state))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                TalonBottomDock(state: state)
+                    .padding(.bottom, 16)
+                    .padding(.horizontal, 16)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(TalonUI.stageBase)
         .ignoresSafeArea(.container, edges: .top)
-        .tint(.corvanibAccent)
+        .preferredColorScheme(.dark)
+        .tint(.corvanibAmber)
+        .onChange(of: state.selectedTool) { _, _ in
+            liveCanvasRect = nil
+        }
     }
 }

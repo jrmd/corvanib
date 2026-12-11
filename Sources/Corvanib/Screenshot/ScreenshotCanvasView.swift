@@ -4,25 +4,38 @@ import SwiftUI
 
 struct ScreenshotCanvasView: View {
     @ObservedObject var state: ScreenshotEditorState
+    @Binding var liveCanvasRect: CGRect?
 
     @StateObject private var renderCache = CanvasRenderCache()
     @State private var activeDraft: DraftAnnotation?
     @State private var activeTransform: ActiveTransform?
     @State private var activeCropDrag: CropDragState?
+    @State private var dragStartLayout: CanvasLayout?
     @State private var isGestureActive = false
     @State private var lastClickTime: Date?
     @State private var lastClickPoint: CGPoint?
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = CanvasLayout(
+            let baseLayout = CanvasLayout(
                 stageSize: proxy.size,
-                canvasSize: state.document.canvasSize,
+                contentBounds: state.document.contentBounds,
                 effectiveRect: state.document.effectiveRect,
                 isCropping: state.selectedTool == .crop
             )
+            let layout = dragStartLayout ?? baseLayout
+            let liveDoc = makeLiveDocument(activeDraft: activeDraft, activeTransform: activeTransform)
+            let liveEffectiveRect = (state.selectedTool == .crop) ? liveDoc.contentBounds : liveDoc.effectiveRect
+            let liveViewRect = layout.viewRect(for: liveEffectiveRect)
+            let baseRect = state.document.baseRect
+            let isLiveExpanded =
+                liveEffectiveRect.minX < baseRect.minX - 0.5
+                || liveEffectiveRect.minY < baseRect.minY - 0.5
+                || liveEffectiveRect.maxX > baseRect.maxX + 0.5
+                || liveEffectiveRect.maxY > baseRect.maxY + 0.5
+
             let hiddenID = activeTransform?.itemID ?? state.editingTextItemID
-            let renderedCGImage = renderCache.renderedImage(
+            let cachedRender = renderCache.renderedImage(
                 baseImage: state.screenshot.image,
                 document: state.document,
                 scale: state.screenshot.displayScale,
@@ -33,26 +46,51 @@ struct ScreenshotCanvasView: View {
             ZStack {
                 stageBackground
 
-                // 1. Rendered screenshot + committed annotations
-                if let renderedCGImage {
-                    Image(decorative: renderedCGImage, scale: state.screenshot.displayScale)
+                // 1a. Live studio canvas backdrop (grows smoothly in real time as annotations cross edges)
+                Rectangle()
+                    .fill(state.document.expandedBackgroundColor.swiftUIColor)
+                    .frame(width: max(1, liveViewRect.width), height: max(1, liveViewRect.height))
+                    .shadow(color: .black.opacity(0.52), radius: 26, y: 10)
+                    .position(x: liveViewRect.midX, y: liveViewRect.midY)
+                    .allowsHitTesting(false)
+
+                // 1b. Rendered screenshot + committed annotations placed at exact rendered doc coordinates
+                if let cachedRender {
+                    let imgRect = layout.viewRect(for: cachedRender.docRect)
+                    let needsBaseElevation = isLiveExpanded && cachedRender.docRect == baseRect
+                    Image(decorative: cachedRender.image, scale: state.screenshot.displayScale)
                         .resizable()
                         .interpolation(.high)
-                        .frame(width: layout.displayRect.width, height: layout.displayRect.height)
-                        .position(x: layout.displayRect.midX, y: layout.displayRect.midY)
-                        .shadow(color: .black.opacity(0.32), radius: 18, y: 6)
-                        .overlay(
-                            Rectangle()
-                                .strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
-                                .frame(width: layout.displayRect.width, height: layout.displayRect.height)
-                                .position(x: layout.displayRect.midX, y: layout.displayRect.midY)
+                        .frame(width: max(1, imgRect.width), height: max(1, imgRect.height))
+                        .shadow(
+                            color: needsBaseElevation ? .black.opacity(0.38) : .clear,
+                            radius: needsBaseElevation ? 12 * layout.fitScale : 0,
+                            y: needsBaseElevation ? 3 * layout.fitScale : 0
                         )
+                        .overlay {
+                            if needsBaseElevation {
+                                Rectangle()
+                                    .strokeBorder(.white.opacity(0.08), lineWidth: max(0.75, layout.fitScale))
+                                    .frame(width: max(1, imgRect.width) + 1, height: max(1, imgRect.height) + 1)
+                            }
+                        }
+                        .position(x: imgRect.midX, y: imgRect.midY)
                         .allowsHitTesting(false)
                 }
 
+                // 1c. Crisp hairline canvas frame around liveEffectiveRect
+                Rectangle()
+                    .strokeBorder(
+                        isLiveExpanded ? TalonUI.amberStroke.opacity(0.75) : Color.white.opacity(0.14),
+                        lineWidth: 0.85
+                    )
+                    .frame(width: max(1, liveViewRect.width), height: max(1, liveViewRect.height))
+                    .position(x: liveViewRect.midX, y: liveViewRect.midY)
+                    .allowsHitTesting(false)
+
                 // 2. Live 60fps vector/transform/selection/crop overlays
                 Canvas { ctx, _ in
-                    drawLiveOverlays(in: &ctx, layout: layout)
+                    drawLiveOverlays(in: &ctx, layout: layout, liveEffectiveRect: liveEffectiveRect)
                 }
                 .allowsHitTesting(false)
 
@@ -105,16 +143,7 @@ struct ScreenshotCanvasView: View {
                     )
                 }
 
-                // 7. Interactive crop action bar
-                if state.selectedTool == .crop {
-                    VStack {
-                        Spacer()
-                        CropActionBar(state: state)
-                            .padding(.bottom, 16)
-                    }
-                }
-
-                // 8. Non-intrusive toast banner (Copied / Saved / Errors)
+                // 7. Non-intrusive toast banner (Copied / Saved / Errors)
                 if let toast = state.toast {
                     VStack {
                         EditorToastPill(toast: toast)
@@ -130,23 +159,61 @@ struct ScreenshotCanvasView: View {
         .clipped()
     }
 
+    private func makeLiveDocument(
+        activeDraft: DraftAnnotation?,
+        activeTransform: ActiveTransform?
+    ) -> AnnotationDocument {
+        var doc = state.document
+        if let transform = activeTransform {
+            if let idx = doc.items.firstIndex(where: { $0.id == transform.itemID }) {
+                doc.items[idx] = transform.previewItem
+            } else {
+                doc.items.append(transform.previewItem)
+            }
+        } else if let draft = activeDraft,
+                  let previewItem = draft.previewItem(
+                      color: state.selectedColor,
+                      strokeWidth: state.strokeWidth,
+                      fontSize: state.fontSize
+                  ) {
+            doc.items.append(previewItem)
+        }
+        return doc
+    }
+
     private var stageBackground: some View {
         ZStack {
-            Color(light: Color(red: 0.92, green: 0.92, blue: 0.935), dark: Color(red: 0.085, green: 0.088, blue: 0.102))
-            // Subtle dot grid gives contrast around white or dark screenshots.
+            TalonUI.stageBase
+
+            // Subtle radial studio vignette + warm Corvanib amber atmospheric bloom
+            RadialGradient(
+                colors: [TalonUI.stageVignetteCenter, Color.clear],
+                center: .center,
+                startRadius: 40,
+                endRadius: 680
+            )
+
+            RadialGradient(
+                colors: [TalonUI.stageAmbientAmber, Color.clear],
+                center: UnitPoint(x: 0.12, y: 0.08),
+                startRadius: 10,
+                endRadius: 460
+            )
+
+            // Fine studio dot-grid gives crisp depth around both dark and light screenshots.
             Canvas { ctx, size in
-                let step: CGFloat = 18
+                let step: CGFloat = 20
                 var dots = Path()
                 var y: CGFloat = step * 0.5
                 while y < size.height {
                     var x: CGFloat = step * 0.5
                     while x < size.width {
-                        dots.addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5))
+                        dots.addEllipse(in: CGRect(x: x - 0.7, y: y - 0.7, width: 1.4, height: 1.4))
                         x += step
                     }
                     y += step
                 }
-                ctx.fill(dots, with: .color(.primary.opacity(0.06)))
+                ctx.fill(dots, with: .color(Color.corvanibBone.opacity(0.055)))
             }
         }
         .allowsHitTesting(false)
@@ -155,12 +222,14 @@ struct ScreenshotCanvasView: View {
     // MARK: - Gesture Handling
 
     private func handleDragChanged(_ value: DragGesture.Value, layout: CanvasLayout) {
-        let startDoc = layout.docPoint(for: value.startLocation)
-        let currentDoc = layout.docPoint(for: value.location)
+        let activeLayout = dragStartLayout ?? layout
+        let startDoc = activeLayout.docPoint(for: value.startLocation)
+        let currentDoc = activeLayout.docPoint(for: value.location)
         let shiftHeld = NSEvent.modifierFlags.contains(.shift)
 
         if !isGestureActive {
             isGestureActive = true
+            dragStartLayout = layout
 
             // Clicking outside while inline text editing commits and exits cleanly.
             if state.editingTextItemID != nil {
@@ -188,10 +257,10 @@ struct ScreenshotCanvasView: View {
 
             switch state.selectedTool {
             case .crop:
-                beginCropDrag(at: startDoc, layout: layout)
+                beginCropDrag(at: startDoc, layout: activeLayout)
 
             case .select:
-                beginSelectDrag(at: startDoc, isDoubleClick: isDoubleClick, layout: layout)
+                beginSelectDrag(at: startDoc, isDoubleClick: isDoubleClick, layout: activeLayout)
 
             case .arrow:
                 activeDraft = .arrow(start: startDoc, end: startDoc)
@@ -209,7 +278,7 @@ struct ScreenshotCanvasView: View {
                 activeDraft = .spotlight(start: startDoc, end: startDoc)
 
             case .text:
-                let tol = max(8, 10 / layout.fitScale)
+                let tol = max(8, 10 / activeLayout.fitScale)
                 if let hitID = state.document.hitTest(point: startDoc, tolerance: tol),
                    let hit = state.document.items.first(where: { $0.id == hitID }),
                    hit.isTextEditable {
@@ -219,7 +288,7 @@ struct ScreenshotCanvasView: View {
                 }
 
             case .voiceCallout:
-                let tol = max(8, 10 / layout.fitScale)
+                let tol = max(8, 10 / activeLayout.fitScale)
                 if isDoubleClick,
                    let hitID = state.document.hitTest(point: startDoc, tolerance: tol),
                    let hit = state.document.items.first(where: { $0.id == hitID }),
@@ -229,6 +298,7 @@ struct ScreenshotCanvasView: View {
                     state.dropVoiceCallout(at: startDoc)
                 }
             }
+            syncLiveCanvasRect()
             return
         }
 
@@ -241,12 +311,14 @@ struct ScreenshotCanvasView: View {
         if var transform = activeTransform {
             transform.update(currentDoc: currentDoc, shiftHeld: shiftHeld)
             activeTransform = transform
+            syncLiveCanvasRect()
             return
         }
 
         if var draft = activeDraft {
-            draft.update(currentDoc: currentDoc, minStep: 1.5 / layout.fitScale, shiftHeld: shiftHeld)
+            draft.update(currentDoc: currentDoc, minStep: 1.5 / activeLayout.fitScale, shiftHeld: shiftHeld)
             activeDraft = draft
+            syncLiveCanvasRect()
         }
     }
 
@@ -254,6 +326,8 @@ struct ScreenshotCanvasView: View {
         defer {
             isGestureActive = false
             activeCropDrag = nil
+            dragStartLayout = nil
+            liveCanvasRect = nil
         }
 
         if let transform = activeTransform {
@@ -277,6 +351,18 @@ struct ScreenshotCanvasView: View {
             ) {
                 state.addItem(committed)
             }
+        }
+    }
+
+    private func syncLiveCanvasRect() {
+        guard activeTransform != nil || activeDraft != nil else {
+            if liveCanvasRect != nil { liveCanvasRect = nil }
+            return
+        }
+        let liveDoc = makeLiveDocument(activeDraft: activeDraft, activeTransform: activeTransform)
+        let nextRect = (state.selectedTool == .crop) ? liveDoc.contentBounds : liveDoc.effectiveRect
+        if liveCanvasRect != nextRect {
+            liveCanvasRect = nextRect
         }
     }
 
@@ -335,7 +421,7 @@ struct ScreenshotCanvasView: View {
     }
 
     private func beginCropDrag(at docPoint: CGPoint, layout: CanvasLayout) {
-        let bounds = CGRect(origin: .zero, size: state.document.canvasSize)
+        let bounds = state.document.contentBounds
         let current = state.draftCropRect ?? bounds
         let tol = max(10, 12 / layout.fitScale)
 
@@ -351,7 +437,7 @@ struct ScreenshotCanvasView: View {
     }
 
     private func updateCropDrag(_ drag: CropDragState, currentDoc: CGPoint) {
-        let bounds = CGRect(origin: .zero, size: state.document.canvasSize)
+        let bounds = state.document.contentBounds
         let clamped = clamp(currentDoc, to: bounds)
         let minDim: CGFloat = 24
 
@@ -391,17 +477,14 @@ struct ScreenshotCanvasView: View {
         case .active(let location):
             let docPt = layout.docPoint(for: location)
             state.lastHoverDocumentPoint = docPt
-            updateCursor(at: docPt, inDisplay: layout.displayRect.contains(location), layout: layout)
+            updateCursor(at: docPt, layout: layout)
         case .ended:
+            state.lastHoverDocumentPoint = nil
             NSCursor.arrow.set()
         }
     }
 
-    private func updateCursor(at docPoint: CGPoint, inDisplay: Bool, layout: CanvasLayout) {
-        guard inDisplay else {
-            NSCursor.arrow.set()
-            return
-        }
+    private func updateCursor(at docPoint: CGPoint, layout: CanvasLayout) {
         if state.editingTextItemID != nil {
             NSCursor.arrow.set()
             return
@@ -428,15 +511,14 @@ struct ScreenshotCanvasView: View {
 
     // MARK: - Live Canvas Overlays
 
-    private func drawLiveOverlays(in ctx: inout GraphicsContext, layout: CanvasLayout) {
+    private func drawLiveOverlays(in ctx: inout GraphicsContext, layout: CanvasLayout, liveEffectiveRect: CGRect) {
         ctx.drawLayer { layer in
-            // Clip drawing previews to the displayed screenshot rect (except handles/callout outlines).
             if let draft = activeDraft {
-                drawDraft(draft, in: &layer, layout: layout)
+                drawDraft(draft, in: &layer, layout: layout, liveEffectiveRect: liveEffectiveRect)
             }
 
             if let transform = activeTransform {
-                drawItemPreview(transform.previewItem, in: &layer, layout: layout)
+                drawItemPreview(transform.previewItem, in: &layer, layout: layout, liveEffectiveRect: liveEffectiveRect)
             }
 
             // While inline editing a callout, keep its anchor pin and connector stem visible on canvas.
@@ -471,7 +553,12 @@ struct ScreenshotCanvasView: View {
         }
     }
 
-    private func drawDraft(_ draft: DraftAnnotation, in ctx: inout GraphicsContext, layout: CanvasLayout) {
+    private func drawDraft(
+        _ draft: DraftAnnotation,
+        in ctx: inout GraphicsContext,
+        layout: CanvasLayout,
+        liveEffectiveRect: CGRect
+    ) {
         let color = state.selectedColor
         let stroke = state.strokeWidth
         switch draft {
@@ -491,26 +578,39 @@ struct ScreenshotCanvasView: View {
         case .freehand(let points):
             drawPolylinePreview(points: points, color: color.swiftUIColor, lineWidth: max(1, stroke), in: &ctx, layout: layout)
         case .highlighter(let points):
-            let width = max(stroke * 4, 16)
-            ctx.blendMode = .multiply
+            let width = AnnotationDocument.highlighterStrokeWidth(for: stroke)
+            let alpha = AnnotationDocument.highlighterAlpha(for: color.alpha)
+            ctx.blendMode = .normal
             drawPolylinePreview(
                 points: points,
-                color: color.withAlpha(min(color.alpha, 0.35)).swiftUIColor,
+                color: color.withAlpha(alpha).swiftUIColor,
                 lineWidth: width,
                 in: &ctx,
                 layout: layout
             )
-            ctx.blendMode = .normal
         case .blur(let start, let end):
             let rect = CGRect.spanning(start, end)
             drawBlurPreview(rect: rect, in: &ctx, layout: layout)
         case .spotlight(let start, let end):
             let rect = CGRect.spanning(start, end)
-            drawSpotlightPreview(rect: rect, cornerRadius: 8, color: color, strokeWidth: stroke, in: &ctx, layout: layout)
+            drawSpotlightPreview(
+                rect: rect,
+                cornerRadius: 8,
+                color: color,
+                strokeWidth: stroke,
+                in: &ctx,
+                layout: layout,
+                liveEffectiveRect: liveEffectiveRect
+            )
         }
     }
 
-    private func drawItemPreview(_ item: AnnotationItem, in ctx: inout GraphicsContext, layout: CanvasLayout) {
+    private func drawItemPreview(
+        _ item: AnnotationItem,
+        in ctx: inout GraphicsContext,
+        layout: CanvasLayout,
+        liveEffectiveRect: CGRect
+    ) {
         switch item.kind {
         case .arrow(let start, let end):
             drawArrowPreview(start: start, end: end, color: item.color, strokeWidth: item.strokeWidth, in: &ctx, layout: layout)
@@ -525,19 +625,28 @@ struct ScreenshotCanvasView: View {
         case .freehand(let points):
             drawPolylinePreview(points: points, color: item.color.swiftUIColor, lineWidth: max(1, item.strokeWidth), in: &ctx, layout: layout)
         case .highlighter(let points):
-            ctx.blendMode = .multiply
+            let width = AnnotationDocument.highlighterStrokeWidth(for: item.strokeWidth)
+            let alpha = AnnotationDocument.highlighterAlpha(for: item.color.alpha)
+            ctx.blendMode = .normal
             drawPolylinePreview(
                 points: points,
-                color: item.color.withAlpha(min(item.color.alpha, 0.35)).swiftUIColor,
-                lineWidth: max(item.strokeWidth * 4, 16),
+                color: item.color.withAlpha(alpha).swiftUIColor,
+                lineWidth: width,
                 in: &ctx,
                 layout: layout
             )
-            ctx.blendMode = .normal
         case .blur(let rect, _):
             drawBlurPreview(rect: rect.standardized, in: &ctx, layout: layout)
         case .spotlight(let rect, let cornerRadius):
-            drawSpotlightPreview(rect: rect.standardized, cornerRadius: cornerRadius, color: item.color, strokeWidth: item.strokeWidth, in: &ctx, layout: layout)
+            drawSpotlightPreview(
+                rect: rect.standardized,
+                cornerRadius: cornerRadius,
+                color: item.color,
+                strokeWidth: item.strokeWidth,
+                in: &ctx,
+                layout: layout,
+                liveEffectiveRect: liveEffectiveRect
+            )
         case .text(let origin, let text, let maxWidth):
             let tempDoc = AnnotationDocument(canvasSize: state.document.canvasSize, items: [item])
             let cardDocRect = tempDoc.boundingBox(of: item)
@@ -710,13 +819,14 @@ struct ScreenshotCanvasView: View {
         color: AnnotationColor,
         strokeWidth: CGFloat,
         in ctx: inout GraphicsContext,
-        layout: CanvasLayout
+        layout: CanvasLayout,
+        liveEffectiveRect: CGRect
     ) {
         let vRect = layout.viewRect(for: rect.standardized)
         guard vRect.width > 1, vRect.height > 1 else { return }
         let radius = min(cornerRadius * layout.fitScale, min(vRect.width, vRect.height) * 0.5)
         var mask = Path()
-        mask.addRect(layout.displayRect)
+        mask.addRect(layout.viewRect(for: liveEffectiveRect))
         mask.addRoundedRect(in: vRect, cornerSize: CGSize(width: radius, height: radius))
         ctx.fill(mask, with: .color(.black.opacity(state.document.spotlightDimOpacity)), style: FillStyle(eoFill: true))
 
@@ -770,6 +880,7 @@ struct ScreenshotCanvasView: View {
     }
 
     private func drawSelectionChrome(for item: AnnotationItem, in ctx: inout GraphicsContext, layout: CanvasLayout) {
+        let accent = TalonUI.selectionAccent
         switch item.kind {
         case .arrow(let start, let end):
             let s = layout.viewPoint(for: start)
@@ -777,13 +888,14 @@ struct ScreenshotCanvasView: View {
             var guide = Path()
             guide.move(to: s)
             guide.addLine(to: e)
-            ctx.stroke(guide, with: .color(.accentColor.opacity(0.65)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            ctx.stroke(guide, with: .color(accent.opacity(0.75)), style: StrokeStyle(lineWidth: 1.25, dash: [4, 3]))
             drawHandleDot(at: s, in: &ctx)
             drawHandleDot(at: e, in: &ctx)
 
         case .rectangle(let rect, _), .ellipse(let rect), .blur(let rect, _), .spotlight(let rect, _):
             let vRect = layout.viewRect(for: rect.standardized)
-            ctx.stroke(Path(vRect), with: .color(.accentColor), style: StrokeStyle(lineWidth: 1.25, dash: [5, 3]))
+            ctx.stroke(Path(vRect), with: .color(.black.opacity(0.45)), style: StrokeStyle(lineWidth: 2.5, dash: [5, 3]))
+            ctx.stroke(Path(vRect), with: .color(accent), style: StrokeStyle(lineWidth: 1.25, dash: [5, 3]))
             for handle in RectHandle.allCases {
                 drawHandleDot(at: handle.point(in: vRect), in: &ctx)
             }
@@ -791,30 +903,33 @@ struct ScreenshotCanvasView: View {
         case .callout(let anchor, _, _, let number):
             let vAnchor = layout.viewPoint(for: anchor)
             let pinR = (number == nil ? 7.0 : 12.0) * layout.fitScale + 4
-            ctx.stroke(
-                Path(ellipseIn: CGRect(x: vAnchor.x - pinR, y: vAnchor.y - pinR, width: pinR * 2, height: pinR * 2)),
-                with: .color(.accentColor),
-                style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
-            )
+            let anchorPath = Path(ellipseIn: CGRect(x: vAnchor.x - pinR, y: vAnchor.y - pinR, width: pinR * 2, height: pinR * 2))
+            ctx.stroke(anchorPath, with: .color(.black.opacity(0.45)), style: StrokeStyle(lineWidth: 2.75, dash: [4, 3]))
+            ctx.stroke(anchorPath, with: .color(accent), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
             let tempDoc = AnnotationDocument(canvasSize: state.document.canvasSize, items: [item])
             if let bubble = tempDoc.calloutBubbleRect(for: item) {
                 let vBubble = layout.viewRect(for: bubble).insetBy(dx: -3, dy: -3)
-                ctx.stroke(Path(roundedRect: vBubble, cornerRadius: 12), with: .color(.accentColor), style: StrokeStyle(lineWidth: 1.25, dash: [5, 3]))
+                let bubblePath = Path(roundedRect: vBubble, cornerRadius: 12)
+                ctx.stroke(bubblePath, with: .color(.black.opacity(0.45)), style: StrokeStyle(lineWidth: 2.5, dash: [5, 3]))
+                ctx.stroke(bubblePath, with: .color(accent), style: StrokeStyle(lineWidth: 1.25, dash: [5, 3]))
             }
 
         case .text, .freehand, .highlighter:
             let tempDoc = AnnotationDocument(canvasSize: state.document.canvasSize, items: [item])
             let box = tempDoc.boundingBox(of: item)
             let vBox = layout.viewRect(for: box).insetBy(dx: -4, dy: -4)
-            ctx.stroke(Path(roundedRect: vBox, cornerRadius: 4), with: .color(.accentColor), style: StrokeStyle(lineWidth: 1.25, dash: [5, 3]))
+            let boxPath = Path(roundedRect: vBox, cornerRadius: 5)
+            ctx.stroke(boxPath, with: .color(.black.opacity(0.45)), style: StrokeStyle(lineWidth: 2.5, dash: [5, 3]))
+            ctx.stroke(boxPath, with: .color(accent), style: StrokeStyle(lineWidth: 1.25, dash: [5, 3]))
         }
     }
 
     private func drawHandleDot(at point: CGPoint, in ctx: inout GraphicsContext) {
-        let r: CGFloat = 4.5
+        let r: CGFloat = 5
         let rect = CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2)
-        ctx.fill(Path(ellipseIn: rect), with: .color(.white))
-        ctx.stroke(Path(ellipseIn: rect), with: .color(.accentColor), lineWidth: 1.75)
+        ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -1, dy: -1)), with: .color(.black.opacity(0.45)), lineWidth: 1.5)
+        ctx.fill(Path(ellipseIn: rect), with: .color(Color.corvanibBone))
+        ctx.stroke(Path(ellipseIn: rect), with: .color(TalonUI.selectionAccent), lineWidth: 1.85)
     }
 
     private func drawCropOverlay(cropRect: CGRect, in ctx: inout GraphicsContext, layout: CanvasLayout) {
@@ -1018,7 +1133,7 @@ private struct InlineAnnotationTextEditor: View {
         }
         .fixedSize()
         .padding(.leading, min(max(anchorViewPoint.x, 12), max(12, layout.stageSize.width - min(boxWidth, 220) - 72)))
-        .padding(.top, min(max(anchorViewPoint.y, 12), max(12, layout.stageSize.height - 64)))
+        .padding(.top, min(max(anchorViewPoint.y, 12), max(12, layout.stageSize.height - 150)))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
             DispatchQueue.main.async {
@@ -1059,7 +1174,8 @@ private struct VoiceAnnotationFloatingPill: View {
         let anchorViewPoint = pillAnchorPoint()
         let clampedX = min(max(anchorViewPoint.x, 175), max(175, stageSize.width - 175))
         let preferredY = anchorViewPoint.y - 44
-        let clampedY: CGFloat = preferredY < 34 ? min(stageSize.height - 34, anchorViewPoint.y + 48) : min(stageSize.height - 34, preferredY)
+        let maxSafeY = max(38, stageSize.height - 134)
+        let clampedY: CGFloat = preferredY < 38 ? min(maxSafeY, anchorViewPoint.y + 48) : min(maxSafeY, preferredY)
 
         HStack(spacing: 10) {
             if state.voicePhase.isRecording {
@@ -1190,58 +1306,7 @@ private struct VoiceAnchorPulseView: View {
     }
 }
 
-// MARK: - Crop Action Bar & Toast
-
-private struct CropActionBar: View {
-    @ObservedObject var state: ScreenshotEditorState
-
-    var body: some View {
-        let size = state.draftCropRect?.size ?? state.document.canvasSize
-        HStack(spacing: 10) {
-            Text("\(Int(size.width.rounded())) × \(Int(size.height.rounded()))")
-                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(Color.corvanibAsh)
-                .padding(.leading, 4)
-
-            if state.document.cropRect != nil {
-                Button(String(localized: "Reset Crop", comment: "Button to clear an existing non-destructive crop.")) {
-                    state.resetCrop()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.corvanibBone)
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .background(.white.opacity(0.1), in: Capsule())
-            }
-
-            Button(String(localized: "Cancel", comment: "Cancel crop mode button.")) {
-                state.cancelCrop()
-            }
-            .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Color.corvanibBone)
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .background(.white.opacity(0.1), in: Capsule())
-
-            Button(String(localized: "Apply Crop", comment: "Confirm crop button.")) {
-                state.applyCrop()
-            }
-            .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Color(red: 0.05, green: 0.05, blue: 0.07))
-            .padding(.horizontal, 12)
-            .frame(height: 26)
-            .background(Color.corvanibBone, in: Capsule())
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color(red: 0.08, green: 0.085, blue: 0.105, opacity: 0.92), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.35), radius: 14, y: 4)
-    }
-}
+// MARK: - Toast Pill
 
 private struct EditorToastPill: View {
     let toast: EditorToast
@@ -1250,31 +1315,39 @@ private struct EditorToastPill: View {
         HStack(spacing: 7) {
             Image(systemName: toast.systemImage)
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(toast.isError ? AnnotationColor.amber.swiftUIColor : Color.corvanibGreen)
+                .foregroundStyle(toast.isError ? TalonUI.amberText : Color.corvanibGreen)
             Text(toast.message)
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Color.corvanibBone)
+                .foregroundStyle(TalonUI.boneText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Color(red: 0.08, green: 0.085, blue: 0.105, opacity: 0.92), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+        .background(TalonUI.inspectorFill, in: Capsule())
+        .overlay(Capsule().strokeBorder(TalonUI.hairlineStrong, lineWidth: 0.85))
+        .shadow(color: .black.opacity(0.42), radius: 14, y: 5)
     }
 }
 
 // MARK: - Synchronous Render Cache
+
+private struct CachedCanvasRender {
+    let image: CGImage
+    let docRect: CGRect
+}
 
 @MainActor
 private final class CanvasRenderCache: ObservableObject {
     private struct Key: Equatable {
         let baseImageID: ObjectIdentifier
         let document: AnnotationDocument
+        let effectiveRect: CGRect
         let scale: CGFloat
     }
 
     private var lastKey: Key?
-    private var lastImage: CGImage?
+    private var lastRender: CachedCanvasRender?
 
     func renderedImage(
         baseImage: CGImage,
@@ -1282,7 +1355,7 @@ private final class CanvasRenderCache: ObservableObject {
         scale: CGFloat,
         isCropping: Bool,
         hiddenItemID: UUID?
-    ) -> CGImage? {
+    ) -> CachedCanvasRender? {
         var renderDoc = document
         if isCropping {
             renderDoc.cropRect = nil
@@ -1291,15 +1364,26 @@ private final class CanvasRenderCache: ObservableObject {
             renderDoc = renderDoc.removing(itemID: hiddenItemID)
         }
 
-        let key = Key(baseImageID: ObjectIdentifier(baseImage), document: renderDoc, scale: scale)
-        if key == lastKey, let cached = lastImage {
+        let effectiveRect = renderDoc.effectiveRect
+        let key = Key(
+            baseImageID: ObjectIdentifier(baseImage),
+            document: renderDoc,
+            effectiveRect: effectiveRect,
+            scale: scale
+        )
+        if key == lastKey, let cached = lastRender {
             return cached
         }
 
-        let rendered = ScreenshotRenderer.render(baseImage: baseImage, document: renderDoc, scale: scale)
+        guard let rendered = ScreenshotRenderer.render(baseImage: baseImage, document: renderDoc, scale: scale) else {
+            lastKey = key
+            lastRender = nil
+            return nil
+        }
+        let result = CachedCanvasRender(image: rendered, docRect: effectiveRect)
         lastKey = key
-        lastImage = rendered
-        return rendered
+        lastRender = result
+        return result
     }
 }
 
@@ -1311,14 +1395,14 @@ private struct CanvasLayout {
     let fitScale: CGFloat
     let displayRect: CGRect
 
-    init(stageSize: CGSize, canvasSize: CGSize, effectiveRect: CGRect, isCropping: Bool) {
+    init(stageSize: CGSize, contentBounds: CGRect, effectiveRect: CGRect, isCropping: Bool) {
         self.stageSize = stageSize
-        let docRect = isCropping ? CGRect(origin: .zero, size: canvasSize) : effectiveRect
+        let docRect = isCropping ? contentBounds : effectiveRect
         self.visibleDocRect = docRect
 
-        let horizontalPad: CGFloat = 24
-        let topPad: CGFloat = 20
-        let bottomPad: CGFloat = isCropping ? 72 : 24
+        let horizontalPad: CGFloat = 64
+        let topPad: CGFloat = 32
+        let bottomPad: CGFloat = 124
         let availW = max(1, stageSize.width - horizontalPad * 2)
         let availH = max(1, stageSize.height - topPad - bottomPad)
 
@@ -1425,6 +1509,42 @@ private enum DraftAnnotation {
 
         case .highlighter(let points):
             guard polylineLength(points) >= 3 else { return nil }
+            return AnnotationItem(kind: .highlighter(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+        }
+    }
+
+    func previewItem(color: AnnotationColor, strokeWidth: CGFloat, fontSize: CGFloat) -> AnnotationItem? {
+        switch self {
+        case .arrow(let start, let end):
+            guard hypot(end.x - start.x, end.y - start.y) >= 1 else { return nil }
+            return AnnotationItem(kind: .arrow(start: start, end: end), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .rectangle(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            guard max(rect.width, rect.height) >= 1 else { return nil }
+            return AnnotationItem(kind: .rectangle(rect: rect, cornerRadius: 4), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .ellipse(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            guard max(rect.width, rect.height) >= 1 else { return nil }
+            return AnnotationItem(kind: .ellipse(rect: rect), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .blur(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            guard rect.width >= 1, rect.height >= 1 else { return nil }
+            return AnnotationItem(kind: .blur(rect: rect, pixelScale: 12), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .spotlight(let start, let end):
+            let rect = CGRect.spanning(start, end)
+            guard rect.width >= 1, rect.height >= 1 else { return nil }
+            return AnnotationItem(kind: .spotlight(rect: rect, cornerRadius: 8), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .freehand(let points):
+            guard !points.isEmpty else { return nil }
+            return AnnotationItem(kind: .freehand(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+
+        case .highlighter(let points):
+            guard !points.isEmpty else { return nil }
             return AnnotationItem(kind: .highlighter(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
         }
     }

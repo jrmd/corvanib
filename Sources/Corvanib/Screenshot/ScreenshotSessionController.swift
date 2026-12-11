@@ -324,7 +324,7 @@ final class ScreenshotEditorState: ObservableObject {
 
         if tool == .crop {
             selectedItemID = nil
-            draftCropRect = document.cropRect ?? CGRect(origin: .zero, size: document.canvasSize)
+            draftCropRect = document.cropRect ?? document.contentBounds
         } else if tool != .select {
             selectedItemID = nil
         }
@@ -418,7 +418,7 @@ final class ScreenshotEditorState: ObservableObject {
             self.selectedItemID = nil
         }
         if selectedTool == .crop {
-            draftCropRect = document.cropRect ?? CGRect(origin: .zero, size: document.canvasSize)
+            draftCropRect = document.cropRect ?? document.contentBounds
         }
     }
 
@@ -428,10 +428,15 @@ final class ScreenshotEditorState: ObservableObject {
         if editingTextItemID != nil {
             commitEditingText()
         }
-        let clampedOrigin = clampPoint(origin, inside: document.effectiveRect, inset: 8)
-        let availableWidth = max(140, min(320, document.effectiveRect.maxX - clampedOrigin.x - 12))
+        let base = document.baseRect
+        let availableWidth: CGFloat
+        if origin.x >= base.minX && origin.x < base.maxX - 180 {
+            availableWidth = min(320, base.maxX - origin.x - 12)
+        } else {
+            availableWidth = 280
+        }
         let item = AnnotationItem(
-            kind: .text(origin: clampedOrigin, text: "", maxWidth: availableWidth),
+            kind: .text(origin: origin, text: "", maxWidth: availableWidth),
             color: selectedColor,
             strokeWidth: strokeWidth,
             fontSize: fontSize
@@ -555,12 +560,14 @@ final class ScreenshotEditorState: ObservableObject {
             commitEditingText()
         }
 
-        let bounds = document.effectiveRect
-        let clampedAnchor = clampPoint(anchor, inside: bounds, inset: 14)
-        let labelOrigin = smartCalloutLabelOrigin(for: clampedAnchor, estimatedSize: CGSize(width: 210, height: 42), inside: bounds)
+        let labelOrigin = smartCalloutLabelOrigin(
+            for: anchor,
+            estimatedSize: CGSize(width: 210, height: 42),
+            inside: document.baseRect
+        )
         let number = document.nextCalloutNumber()
         let item = AnnotationItem(
-            kind: .callout(anchor: clampedAnchor, labelOrigin: labelOrigin, text: "", number: number),
+            kind: .callout(anchor: anchor, labelOrigin: labelOrigin, text: "", number: number),
             color: selectedColor,
             strokeWidth: strokeWidth,
             fontSize: fontSize
@@ -721,14 +728,16 @@ final class ScreenshotEditorState: ObservableObject {
         }
 
         var updated = document.updatedText(itemID: itemID, text: merged)
-        // Re-clamp callout bubble inside visible bounds now that we know its real text dimensions.
-        if let item = updated.items.first(where: { $0.id == itemID }),
+        // For newly dropped callouts inside the base screenshot, pick a cleaner quadrant if one fits
+        // inside the screenshot; otherwise let the auto-expanding canvas grow naturally around the bubble.
+        if isNewCallout,
+           let item = updated.items.first(where: { $0.id == itemID }),
            case .callout(let anchor, _, _, _) = item.kind,
+           updated.baseRect.contains(anchor),
            let bubble = updated.calloutBubbleRect(for: item) {
-            let bounds = updated.effectiveRect
-            let insetBounds = bounds.insetBy(dx: 8, dy: 8)
-            if !insetBounds.contains(bubble) {
-                let adjustedOrigin = smartCalloutLabelOrigin(for: anchor, estimatedSize: bubble.size, inside: bounds)
+            let safeBase = updated.baseRect.insetBy(dx: 8, dy: 8)
+            if !safeBase.contains(bubble) {
+                let adjustedOrigin = smartCalloutLabelOrigin(for: anchor, estimatedSize: bubble.size, inside: updated.baseRect)
                 updated = updated.updatedCallout(itemID: itemID, labelOrigin: adjustedOrigin)
             }
         }
@@ -866,12 +875,7 @@ final class ScreenshotEditorState: ObservableObject {
             hotkeyConsumedDown = true
             hotkeyPressStart = Date()
             let bounds = document.effectiveRect
-            let targetPoint: CGPoint
-            if let hover = lastHoverDocumentPoint, bounds.contains(hover) {
-                targetPoint = hover
-            } else {
-                targetPoint = CGPoint(x: bounds.midX, y: bounds.midY)
-            }
+            let targetPoint = lastHoverDocumentPoint ?? CGPoint(x: bounds.midX, y: bounds.midY)
             dropVoiceCallout(at: targetPoint, viaHotkey: true)
             return true
         }
@@ -888,7 +892,7 @@ final class ScreenshotEditorState: ObservableObject {
             cancelCrop()
             return
         }
-        let fullBounds = CGRect(origin: .zero, size: document.canvasSize)
+        let fullBounds = document.contentBounds
         var next = document
         if abs(draft.minX - fullBounds.minX) < 1,
            abs(draft.minY - fullBounds.minY) < 1,
@@ -910,7 +914,7 @@ final class ScreenshotEditorState: ObservableObject {
             history.push(next)
         }
         if selectedTool == .crop {
-            draftCropRect = CGRect(origin: .zero, size: document.canvasSize)
+            draftCropRect = document.contentBounds
         }
     }
 
@@ -1090,32 +1094,26 @@ final class ScreenshotEditorState: ObservableObject {
             CGPoint(x: anchor.x - estimatedSize.width - gapX, y: anchor.y + gapY * 0.6),
         ]
 
-        let safeBounds = bounds.insetBy(dx: margin, dy: margin)
-        for origin in candidates {
-            let rect = CGRect(origin: origin, size: estimatedSize)
-            if safeBounds.contains(rect) {
-                return origin
+        if bounds.contains(anchor) {
+            let safeBounds = bounds.insetBy(dx: margin, dy: margin)
+            for origin in candidates {
+                let rect = CGRect(origin: origin, size: estimatedSize)
+                if safeBounds.contains(rect) {
+                    return origin
+                }
             }
+            return candidates[0]
         }
 
-        let preferred = candidates[0]
-        let maxX = max(bounds.minX + margin, bounds.maxX - estimatedSize.width - margin)
-        let maxY = max(bounds.minY + margin, bounds.maxY - estimatedSize.height - margin)
-        return CGPoint(
-            x: min(max(preferred.x, bounds.minX + margin), maxX),
-            y: min(max(preferred.y, bounds.minY + margin), maxY)
-        )
-    }
-
-    private func clampPoint(_ point: CGPoint, inside rect: CGRect, inset: CGFloat) -> CGPoint {
-        let minX = rect.minX + min(inset, rect.width * 0.25)
-        let maxX = rect.maxX - min(inset, rect.width * 0.25)
-        let minY = rect.minY + min(inset, rect.height * 0.25)
-        let maxY = rect.maxY - min(inset, rect.height * 0.25)
-        return CGPoint(
-            x: min(max(point.x, minX), maxX),
-            y: min(max(point.y, minY), maxY)
-        )
+        // Anchor was placed outside the screenshot: place the bubble outward from the image center
+        // so it sits cleanly in the expanded canvas margin without overlapping the anchor.
+        let placeLeft = anchor.x < bounds.minX
+        let placeAbove = anchor.y < bounds.minY
+        let x = placeLeft ? (anchor.x - estimatedSize.width - gapX) : (anchor.x + gapX)
+        let y = placeAbove
+            ? (anchor.y - estimatedSize.height - gapY * 0.4)
+            : (anchor.y - estimatedSize.height * 0.5)
+        return CGPoint(x: x, y: y)
     }
 
     private static let filenameDateFormatter: DateFormatter = {
@@ -1126,7 +1124,7 @@ final class ScreenshotEditorState: ObservableObject {
     }()
 
     private static func defaultScreenshotBaseName(date: Date = Date()) -> String {
-        "Corvanib Screenshot \(filenameDateFormatter.string(from: date))"
+        "Talon \(filenameDateFormatter.string(from: date))"
     }
 
     private func uniqueScreenshotURL(in directory: URL, baseName: String) -> URL {
