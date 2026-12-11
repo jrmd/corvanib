@@ -28,6 +28,8 @@ public struct TimedTranscription: Sendable, Equatable {
 
 public struct DictationResult: Sendable {
     public let raw: String
+    /// Post-dictionary transcript, non-nil only when dictionary replacement changed `raw`.
+    public let afterDictionary: String?
     public let final: String
     /// Why clean-up failed when the raw transcript had to be used instead (nil when clean-up ran, was skipped cleanly, or was switched off).
     public let cleanupFailure: String?
@@ -41,6 +43,7 @@ public struct DictationResult: Sendable {
     public let cleanupModelUsed: CleanupModel?
     public init(
         raw: String,
+        afterDictionary: String? = nil,
         final: String,
         cleanupFailure: String? = nil,
         cleanupDuration: TimeInterval? = nil,
@@ -49,6 +52,7 @@ public struct DictationResult: Sendable {
         cleanupModelUsed: CleanupModel? = nil
     ) {
         self.raw = raw
+        self.afterDictionary = afterDictionary
         self.final = final
         self.cleanupFailure = cleanupFailure
         self.cleanupDuration = cleanupDuration
@@ -999,6 +1003,7 @@ public actor DictationPipeline {
             setState(.idle)
             return DictationResult(
                 raw: raw,
+                afterDictionary: corrected != raw ? corrected : nil,
                 final: pass.final,
                 cleanupFailure: pass.failure,
                 cleanupDuration: pass.duration,

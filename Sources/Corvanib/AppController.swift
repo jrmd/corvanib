@@ -52,7 +52,9 @@ final class AppController: ObservableObject {
         didSet {
             // Every way out of listening passes here, before the stop sound, so the speakers are back for it.
             if oldValue == .listening && status != .listening { restoreOutput() }
-            OverlayPresenter.shared.update(controller: self)
+            if pendingVoiceAnnotation == nil {
+                OverlayPresenter.shared.update(controller: self)
+            }
             // Every dictation restarts the countdown once it settles, and any work stops it.
             if status == .idle || status == .error { scheduleIdleUnload() } else { idleUnloadTask?.cancel(); idleUnloadTask = nil }
         }
@@ -181,6 +183,29 @@ final class AppController: ObservableObject {
             Task { [pipeline, fuzzyDictionaryMatching] in await pipeline.setFuzzyDictionaryMatching(fuzzyDictionaryMatching) }
         }
     }
+    /// Strictly opt-in local JSONL dictation log for personal dictionary tuning.
+    @Published var dictationLogEnabled = AppController.storedDictationLogEnabled() {
+        didSet {
+            guard dictationLogEnabled != oldValue else { return }
+            UserDefaults.standard.set(dictationLogEnabled, forKey: Self.dictationLogEnabledKey)
+            DiagnosticLog.log(.settings, "dictation log \(dictationLogEnabled ? "on" : "off")")
+            if dictationLogEnabled {
+                pruneDictationLogIfNeeded()
+            } else {
+                refreshDictationLogStats()
+            }
+        }
+    }
+    @Published var dictationLogRetention = AppController.storedDictationLogRetention() {
+        didSet {
+            guard dictationLogRetention != oldValue else { return }
+            UserDefaults.standard.set(dictationLogRetention.rawValue, forKey: Self.dictationLogRetentionKey)
+            DiagnosticLog.log(.settings, "dictation log retention \(dictationLogRetention.rawValue)")
+            pruneDictationLogIfNeeded()
+        }
+    }
+    @Published var dictationLogEntryCount = 0
+    @Published var dictationLogByteCount: Int64 = 0
     /// Bumped whenever model files change on disk so views re-read install state and sizes.
     @Published private(set) var storageRevision = 0
     @Published var cleanupEnabled = AppController.storedCleanupEnabled() {
@@ -269,6 +294,7 @@ final class AppController: ObservableObject {
     @Published private(set) var microphoneGranted = false
     @Published private(set) var inputMonitoringGranted = false
     @Published private(set) var accessibilityGranted = false
+    @Published private(set) var screenRecordingGranted = false
     @Published private(set) var modelsReady = UserDefaults.standard.bool(forKey: "modelsReady")
     /// True once the pipeline has loaded the models in this process (modelsReady only says they are on disk).
     var pipelineLoaded = false
@@ -325,8 +351,32 @@ final class AppController: ObservableObject {
             save(murderModeHotkey, forKey: "murderModeShortcut")
         }
     }
+    /// Optional shortcut that starts a screenshot capture. Empty until recorded.
+    @Published var screenshotHotkey = AppController.storedShortcut("screenshotShortcut", legacyKeyCode: "", legacyModifiers: "", fallback: Shortcut()) {
+        didSet {
+            screenshotTrigger.reset()
+            save(screenshotHotkey, forKey: "screenshotShortcut")
+        }
+    }
+    private static let screenshotSaveDirectoryKey = "screenshotSaveDirectoryPath"
+    /// Folder where screenshots saved from the Screenshot Editor are written.
+    @Published var screenshotSaveDirectory = AppController.storedScreenshotSaveDirectory() {
+        didSet {
+            let defaultDir = AppStorage.shared.defaultScreenshotsDirectory().standardizedFileURL
+            if screenshotSaveDirectory.standardizedFileURL == defaultDir {
+                UserDefaults.standard.removeObject(forKey: Self.screenshotSaveDirectoryKey)
+            } else {
+                UserDefaults.standard.set(screenshotSaveDirectory.path, forKey: Self.screenshotSaveDirectoryKey)
+            }
+        }
+    }
+    /// Hook invoked when the user triggers a screenshot capture from the global shortcut or menu bar.
+    var onScreenshotCaptureRequested: ((ScreenshotCaptureMode) -> Void)?
+    /// Hook letting an active Screenshot Editor consume global dictation hotkey presses/releases.
+    var onGlobalDictationForScreenshotEditor: ((Bool) -> Bool)?
 
     let dictionary: DictionaryStore
+    let dictationLogStore = DictationLogStore()
     let stats: DictationStatsStore
     let pipeline: DictationPipeline
     let murderMode: MurderModeController
@@ -338,10 +388,14 @@ final class AppController: ObservableObject {
     private var pasteRawTrigger = ShortcutTrigger()
     var rewriteTrigger = ShortcutTrigger()
     private var murderModeTrigger = ShortcutTrigger()
+    private var screenshotTrigger = ShortcutTrigger()
     var dictationTriggerMachine = DictationTriggerMachine()
     var rewriteTriggerMachine = DictationTriggerMachine()
     /// Selected text captured when a Voice Rewrite session starts; nil during normal dictation.
     var pendingRewriteSelection: String?
+    /// Active Screenshot Editor voice-annotation callbacks; nil during normal dictation.
+    var pendingVoiceAnnotation: PendingVoiceAnnotation?
+    @Published var voiceAnnotationPhase: VoiceAnnotationPhase = .idle
     /// True while either dictation shortcut is down.
     private var heldHotkey: Bool { hotkeyTrigger.isActive || alternateTrigger.isActive }
     private var stateTask: Task<Void, Never>?
@@ -383,7 +437,14 @@ final class AppController: ObservableObject {
 
     private func save(_ shortcut: Shortcut, forKey key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: key)
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey, screenshotHotkey]
+    }
+
+    private static func storedScreenshotSaveDirectory() -> URL {
+        if let path = UserDefaults.standard.string(forKey: screenshotSaveDirectoryKey), !path.isEmpty {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return AppStorage.shared.defaultScreenshotsDirectory()
     }
 
     private static func storedHistoryLimit() -> Int {
@@ -532,12 +593,15 @@ final class AppController: ObservableObject {
             UserDefaults.standard.set(3, forKey: "onboardingStep")
         }
         hotkeyMonitor = HotkeyMonitor { [weak self] tracker in self?.handleShortcuts(tracker) }
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey, screenshotHotkey]
         hotkeyMonitor?.onEscape = { [weak self] in
             Task { @MainActor in self?.cancelDictation() }
         }
         hotkeyMonitor?.onForceRelease = { [weak self] in
             self?.handleForcedHotkeyRelease()
+        }
+        if dictationLogEnabled {
+            pruneDictationLogIfNeeded()
         }
         subscribeToPipeline()
         if liveTextStreamingEnabled {
@@ -624,22 +688,24 @@ final class AppController: ObservableObject {
         }
     }
 
-    private nonisolated static func readPermissionSnapshot() -> (microphone: Bool, inputMonitoring: Bool, accessibility: Bool) {
+    private nonisolated static func readPermissionSnapshot() -> (microphone: Bool, inputMonitoring: Bool, accessibility: Bool, screenRecording: Bool) {
         let mic = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         let access = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)
         let input = CGPreflightListenEventAccess() || access == kIOHIDAccessTypeGranted
         let ax = AXIsProcessTrusted()
-        return (mic, input, ax)
+        let screen = CGPreflightScreenCaptureAccess()
+        return (mic, input, ax, screen)
     }
 
-    private func applyPermissionSnapshot(_ snapshot: (microphone: Bool, inputMonitoring: Bool, accessibility: Bool)) {
-        let before = (microphoneGranted, inputMonitoringGranted, accessibilityGranted)
+    private func applyPermissionSnapshot(_ snapshot: (microphone: Bool, inputMonitoring: Bool, accessibility: Bool, screenRecording: Bool)) {
+        let before = (microphoneGranted, inputMonitoringGranted, accessibilityGranted, screenRecordingGranted)
         // Guard each `@Published` write so unchanged polls never broadcast `objectWillChange` or force menu bar / Settings relayouts.
         if microphoneGranted != snapshot.microphone { microphoneGranted = snapshot.microphone }
         if inputMonitoringGranted != snapshot.inputMonitoring { inputMonitoringGranted = snapshot.inputMonitoring }
         if accessibilityGranted != snapshot.accessibility { accessibilityGranted = snapshot.accessibility }
+        if screenRecordingGranted != snapshot.screenRecording { screenRecordingGranted = snapshot.screenRecording }
         if before != snapshot {
-            DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
+            DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted) · screen recording \(screenRecordingGranted)")
         }
         if accessibilityGranted && !(hotkeyMonitor?.isUsingEventTap ?? true) {
             hotkeyMonitor?.upgradeToEventTap()
@@ -653,9 +719,9 @@ final class AppController: ObservableObject {
     /// The choices that change which code paths dictation takes; none of them identify the user.
     private func logSettings() {
         let speechSummary = speechModel.isCohere ? "\(speechModel.shortName) (\(speechTranscriptMode.rawValue), \(speechLanguage.rawValue))" : speechModel.shortName
-        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · smart context \(smartSpacingAndCasing) · live stream \(liveTextStreamingEnabled) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · alternate shortcut \(!alternateHotkey.isEmpty) · rewrite shortcut \(!rewriteHotkey.isEmpty) · sounds \(playSounds)")
+        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · smart context \(smartSpacingAndCasing) · live stream \(liveTextStreamingEnabled) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · alternate shortcut \(!alternateHotkey.isEmpty) · rewrite shortcut \(!rewriteHotkey.isEmpty) · screenshot shortcut \(!screenshotHotkey.isEmpty) · dictation log \(dictationLogEnabled) · sounds \(playSounds)")
         DiagnosticLog.log(.settings, "models on disk: speech \(speechModel.isInstalled) · clean-up \(cleanupModel.isInstalled) · flagged ready \(modelsReady) · launch at login \(launchAtLogin)")
-        DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
+        DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted) · screen recording \(screenRecordingGranted)")
     }
 
     /// Keeps the fast permission poll running while a window that shows permission state is open.
@@ -712,6 +778,16 @@ final class AppController: ObservableObject {
         if accessibilityGranted && !(hotkeyMonitor?.isUsingEventTap ?? true) {
             hotkeyMonitor?.upgradeToEventTap()
         }
+    }
+
+    func requestScreenRecordingPermission() {
+        _ = CGRequestScreenCaptureAccess()
+        ScreenshotPermissionPrompt.openSystemSettings()
+        refreshPermissions()
+    }
+
+    func openScreenRecordingSettings() {
+        ScreenshotPermissionPrompt.openSystemSettings()
     }
 
     /// Localized progress text built from the pipeline's typed target and stage.
@@ -839,6 +915,9 @@ final class AppController: ObservableObject {
         if !murderModeHotkey.isEmpty, murderModeTrigger.update(murderModeHotkey, with: tracker) == .pressed {
             Task { @MainActor in self.toggleMurderMode() }
         }
+        if !screenshotHotkey.isEmpty, screenshotTrigger.update(screenshotHotkey, with: tracker) == .pressed {
+            Task { @MainActor in self.triggerScreenshotCapture(mode: .region) }
+        }
         handleRewriteShortcut(tracker)
         // Both shortcuts drive one dictation: it starts on the first press and, in hold mode, ends once both are up.
         let wasHeld = heldHotkey
@@ -849,6 +928,7 @@ final class AppController: ObservableObject {
         else if primary == .released || alternate == .released { edge = heldHotkey ? nil : .released }
         else { edge = nil }
         guard let edge else { return }
+        if onGlobalDictationForScreenshotEditor?(edge == .pressed) == true { return }
         handleDictationEdge(edge, at: ProcessInfo.processInfo.systemUptime)
     }
 
@@ -872,6 +952,7 @@ final class AppController: ObservableObject {
         pasteRawTrigger.reset()
         rewriteTrigger.reset()
         murderModeTrigger.reset()
+        screenshotTrigger.reset()
         let dictationAction = dictationTriggerMachine.forceRelease()
         let rewriteAction = rewriteTriggerMachine.forceRelease()
         syncTriggerState()
@@ -928,8 +1009,8 @@ final class AppController: ObservableObject {
     }
 
     func beginRecording() async {
-        guard !murderMode.isRecording else {
-            DiagnosticLog.log(.app, "begin ignored: Murder Mode recording is active")
+        guard !murderMode.isRecording, pendingVoiceAnnotation == nil else {
+            DiagnosticLog.log(.app, "begin ignored: Murder Mode or voice annotation is active")
             resetTriggerSessions()
             return
         }
@@ -1040,6 +1121,10 @@ final class AppController: ObservableObject {
             await finishRewriteRecording()
             return
         }
+        if pendingVoiceAnnotation != nil {
+            await finishVoiceAnnotationRecording()
+            return
+        }
         lastError = nil
         liveStreamSession.pausePendingLiveUpdates()
         let speakingDuration = currentSpeakingDuration()
@@ -1069,6 +1154,7 @@ final class AppController: ObservableObject {
                     cleanupSkippedReason: result.cleanupSkippedReason
                 )
                 recordDictationStats(text: result.final, speakingDuration: speakingDuration)
+                recordDictationLog(for: result)
                 let outcome = liveStreamSession.finish(finalText: result.final, dictionary: dictionary.entries)
                 switch outcome {
                 case .appliedInPlace(let appName):
@@ -1114,6 +1200,7 @@ final class AppController: ObservableObject {
         DiagnosticLog.log(.app, "manual stop requested while \(status)")
         isPracticing = false
         pendingRewriteSelection = nil
+        cancelPendingVoiceAnnotationIfActive()
         hotkeyMonitor?.onUserInputActivity = nil
         if wasListening {
             liveStreamSession.cancel()
@@ -1263,6 +1350,35 @@ final class AppController: ObservableObject {
         MurderModeWindowPresenter.shared.toggle(controller: self)
     }
 
+    var isCustomScreenshotSaveDirectory: Bool {
+        screenshotSaveDirectory.standardizedFileURL != AppStorage.shared.defaultScreenshotsDirectory().standardizedFileURL
+    }
+
+    func triggerScreenshotCapture(mode: ScreenshotCaptureMode = .region) {
+        closeMenuBarWindowIfOpen()
+        onScreenshotCaptureRequested?(mode)
+    }
+
+    func chooseScreenshotSaveDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = screenshotSaveDirectory
+        panel.prompt = String(localized: "Choose", comment: "Confirm button in the folder picker for choosing where screenshots are saved.")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        screenshotSaveDirectory = url
+    }
+
+    func resetScreenshotSaveDirectory() {
+        screenshotSaveDirectory = AppStorage.shared.defaultScreenshotsDirectory()
+    }
+
+    func cancelActiveFlowForVoiceAnnotation() {
+        flowTask?.cancel()
+    }
+
     func bumpStorageRevision() {
         storageRevision += 1
     }
@@ -1304,6 +1420,7 @@ final class AppController: ObservableObject {
         DiagnosticLog.log(.app, "Esc pressed while listening")
         isPracticing = false
         pendingRewriteSelection = nil
+        cancelPendingVoiceAnnotationIfActive()
         hotkeyMonitor?.onUserInputActivity = nil
         liveStreamSession.cancel()
         resetTriggerSessions()
@@ -1427,7 +1544,9 @@ final class AppController: ObservableObject {
     func clearErrorMessage() { errorMessage = nil }
     func setReloadingForDictation(_ active: Bool) {
         isReloadingForDictation = active
-        OverlayPresenter.shared.update(controller: self)
+        if pendingVoiceAnnotation == nil {
+            OverlayPresenter.shared.update(controller: self)
+        }
     }
     func presentRewriteError(_ error: Error) {
         lastError = error as? DictationError
@@ -1479,7 +1598,7 @@ final class AppController: ObservableObject {
     /// Frees the models from memory. They stay on disk (`modelsReady` is untouched), so the next dictation reloads them
     /// through the `!pipelineLoaded` branch of `beginRecording()`. Runs on the flow chain so it cannot interleave with a press.
     private func unloadModels(reason: String) async {
-        guard pipelineLoaded, !isPreparing, !murderMode.isRecording, !heldHotkey, !rewriteTrigger.isActive, !dictationTriggerMachine.isSessionActive, !rewriteTriggerMachine.isSessionActive, status == .idle || status == .error else { return }
+        guard pipelineLoaded, !isPreparing, !murderMode.isRecording, pendingVoiceAnnotation == nil, !heldHotkey, !rewriteTrigger.isActive, !dictationTriggerMachine.isSessionActive, !rewriteTriggerMachine.isSessionActive, status == .idle || status == .error else { return }
         if await pipeline.unloadIfIdle(reason: reason) { pipelineLoaded = false }
     }
 
@@ -1732,6 +1851,11 @@ final class AppController: ObservableObject {
                         // The download the user cancelled reports itself as an error; it is not one.
                         ignoreNextPipelineError = false
                         status = .idle
+                    } else if pendingVoiceAnnotation != nil {
+                        // Voice annotation surfaces failures directly inside the Screenshot Editor.
+                        detachAndResetLiveStream()
+                        resetTriggerSessions()
+                        status = .idle
                     } else {
                         detachAndResetLiveStream()
                         resetTriggerSessions()
@@ -1753,7 +1877,7 @@ final class AppController: ObservableObject {
         liveTranscriptTask = Task {
             let stream = await pipeline.liveTranscriptStream
             for await update in stream {
-                guard status == .listening, pendingRewriteSelection == nil else { continue }
+                guard status == .listening, pendingRewriteSelection == nil, pendingVoiceAnnotation == nil else { continue }
                 liveStreamSession.apply(update, dictionary: dictionary.entries)
             }
         }

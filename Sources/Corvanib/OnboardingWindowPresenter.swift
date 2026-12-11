@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// Keeps Corvanib in the Dock and ⌘-Tab switcher while any standard window (Onboarding, Settings, or Murder Mode) is open,
+/// Keeps Corvanib in the Dock and ⌘-Tab switcher while any standard window (Onboarding, Settings, Murder Mode, or Screenshot Editor) is open,
 /// and returns to menu-bar-only (`.accessory`) mode as soon as the last one closes.
 @MainActor
 enum DockPresence {
-    enum Reason: Hashable { case onboarding, settings, murderMode }
+    enum Reason: Hashable { case onboarding, settings, murderMode, screenshotEditor }
     private static var active = Set<Reason>()
 
     static func retain(_ reason: Reason) {

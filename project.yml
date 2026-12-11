@@ -19,6 +19,9 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: Sources/Corvanib
+      - path: skills/corvanib-dictionary
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: Sparkle
         product: Sparkle

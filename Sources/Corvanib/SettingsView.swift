@@ -20,7 +20,7 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }.tag(0)
             ModelsSettings(controller: controller)
                 .tabItem { Label("Models", systemImage: "cpu") }.tag(1)
-            DictionarySettings(store: controller.dictionary, fuzzyMatching: $controller.fuzzyDictionaryMatching)
+            DictionarySettings(controller: controller, store: controller.dictionary)
                 .tabItem { Label("Dictionary", systemImage: "character.book.closed") }.tag(2)
             AboutSettings(updates: updates)
                 .tabItem { Label("About", systemImage: "info.circle") }.tag(3)
@@ -117,7 +117,7 @@ private func openPane(_ pane: String) {
 // MARK: - General
 
 private struct GeneralSettings: View {
-    private enum CaptureTarget { case primary, alternate, paste, pasteRaw, rewrite, murderMode }
+    private enum CaptureTarget { case primary, alternate, paste, pasteRaw, rewrite, murderMode, screenshot }
 
     @ObservedObject var controller: AppController
     @State private var capturing: CaptureTarget?
@@ -245,6 +245,22 @@ private struct GeneralSettings: View {
                     )
                 }
                 ModifierSideRow(shortcut: $controller.murderModeHotkey)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        ShortcutField(controller: controller, capturing: captureBinding(.screenshot), shortcut: $controller.screenshotHotkey)
+                        ResetShortcutButton(title: "Clear screenshot shortcut", symbol: "xmark") {
+                            if capturing == .screenshot { capturing = nil }
+                            controller.screenshotHotkey = Shortcut()
+                        }
+                        .disabled(controller.screenshotHotkey.isEmpty)
+                    }
+                } label: {
+                    SettingLabel(
+                        title: "Take screenshot",
+                        subtitle: "Optional. Captures a region, window, or display and opens the annotation editor."
+                    )
+                }
+                ModifierSideRow(shortcut: $controller.screenshotHotkey)
             } header: { Text("Shortcut") } footer: {
                 Text("Changes save automatically. Corvanib listens for the shortcut even when it’s in the background.")
             }
@@ -349,6 +365,39 @@ private struct GeneralSettings: View {
                 Toggle(isOn: $controller.playSounds) { SettingLabel(title: "Play sounds", subtitle: "A soft tick when Corvanib starts and stops listening.") }
                 Toggle(isOn: $controller.muteWhileListening) { SettingLabel(title: "Mute audio while listening", subtitle: "Mutes system sound while you dictate, then restores it.") }
                 Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: { value in controller.setLaunchAtLogin(value); launchAtLogin = controller.launchAtLogin }))
+            }
+
+            Section("Screenshots") {
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        Button("Choose…") { controller.chooseScreenshotSaveDirectory() }
+                            .controlSize(.small)
+                        if controller.isCustomScreenshotSaveDirectory {
+                            Button("Reset") { controller.resetScreenshotSaveDirectory() }
+                                .controlSize(.small)
+                        }
+                    }
+                } label: {
+                    SettingLabel(
+                        title: "Save folder",
+                        verbatimSubtitle: controller.screenshotSaveDirectory.path.abbreviatingHome
+                    )
+                }
+                LabeledContent {
+                    if controller.screenRecordingGranted {
+                        StatusText()
+                    } else {
+                        Button("Open System Settings") { controller.requestScreenRecordingPermission() }
+                            .controlSize(.small)
+                    }
+                } label: {
+                    SettingLabel(
+                        title: "Screen Recording",
+                        subtitle: controller.screenRecordingGranted
+                            ? "Allowed to capture regions, windows, and displays on your Mac."
+                            : "Required to capture screenshots. Allow Corvanib in Privacy & Security › Screen & System Audio Recording."
+                    )
+                }
             }
 
             Section {
@@ -967,12 +1016,13 @@ private struct DictionarySettings: View {
         let entry: DictionaryEntry?
     }
 
+    @ObservedObject var controller: AppController
     @ObservedObject var store: DictionaryStore
-    @Binding var fuzzyMatching: Bool
     @State private var search = ""
     @State private var filter: DictionaryEntryFilter = .all
     @State private var selection: UUID?
     @State private var snippetSheet: SnippetSheetTarget?
+    @State private var confirmClearLog = false
     @FocusState private var focused: UUID?
 
     private var filtered: [DictionaryEntry] {
@@ -985,36 +1035,111 @@ private struct DictionarySettings: View {
 
     private var wordCount: Int { store.entries.filter { !$0.isSnippet }.count }
     private var snippetCount: Int { store.entries.filter(\.isSnippet).count }
+    private var showLogDetails: Bool {
+        controller.dictationLogEnabled || controller.dictationLogEntryCount > 0 || controller.dictationLogByteCount > 0
+    }
+
+    private var dictationLogSummary: String {
+        let count = controller.dictationLogEntryCount
+        let entryWord = count == 1
+            ? String(localized: "1 entry", comment: "Dictation log summary when exactly one entry is stored.")
+            : String(localized: "\(count) entries", comment: "Dictation log summary showing the number of stored entries.")
+        guard controller.dictationLogByteCount > 0 else { return entryWord }
+        let size = ByteCountFormatter.string(fromByteCount: controller.dictationLogByteCount, countStyle: .file)
+        return "\(entryWord) · \(size)"
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let error = store.persistenceError { persistenceBanner(error) }
-            HStack(alignment: .top) {
-                Text("Fix names and jargon Corvanib mishears, or expand spoken triggers into snippets.\nEverything runs on your Mac before text is pasted.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.tertiary).accessibilityHidden(true)
-                    TextField("Search", text: $search).textFieldStyle(.plain).accessibilityLabel("Search dictionary")
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let error = store.persistenceError { persistenceBanner(error) }
+                    HStack(alignment: .top) {
+                        Text("Fix names and jargon Corvanib mishears, or expand spoken triggers into snippets.\nEverything runs on your Mac before text is pasted.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                            TextField("Search", text: $search).textFieldStyle(.plain).accessibilityLabel("Search dictionary")
+                        }
+                        .padding(.horizontal, 10).frame(width: 180, height: 26)
+                        .background(.primary.opacity(0.06), in: .capsule)
+                    }
+                    DictionaryFilterBar(filter: $filter) { openNewSnippet() }
+                    VStack(spacing: 0) {
+                        if store.entries.isEmpty { emptyState } else { table }
+                        Divider().opacity(0.5)
+                        toolbar
+                    }
+                    .frame(height: 250)
+                    .onDeleteCommand { if focused == nil { removeSelected() } }
+                    .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(OB.cardStroke, lineWidth: 1))
+                    FuzzyMatchingToggleRow(isOn: $controller.fuzzyDictionaryMatching)
+                    Text("Separate multiple heard variations with commas. Snippets support multi-line text and {{date}}, {{time}}, {{datetime}}, {{weekday}} tokens. Use ••• to import or export CSV/JSON.")
+                        .font(.caption).foregroundStyle(.tertiary)
                 }
-                .padding(.horizontal, 10).frame(width: 180, height: 26)
-                .background(.primary.opacity(0.06), in: .capsule)
+                .padding(.vertical, 4)
             }
-            DictionaryFilterBar(filter: $filter) { openNewSnippet() }
-            VStack(spacing: 0) {
-                if store.entries.isEmpty { emptyState } else { table }
-                Divider().opacity(0.5)
-                toolbar
+
+            Section("Dictation Log (Opt-in)") {
+                Toggle(isOn: $controller.dictationLogEnabled) {
+                    SettingLabel(
+                        title: "Log dictations locally",
+                        subtitle: "Stored only on your Mac in dictation-log.jsonl so an AI agent can find commonly misheard words for your dictionary. Nothing leaves your Mac."
+                    )
+                }
+                if showLogDetails {
+                    LabeledContent {
+                        Picker("Keep entries for", selection: $controller.dictationLogRetention) {
+                            Text("7 days").tag(DictationLogRetention.sevenDays)
+                            Text("30 days").tag(DictationLogRetention.thirtyDays)
+                            Text("90 days").tag(DictationLogRetention.ninetyDays)
+                            Text("Forever").tag(DictationLogRetention.forever)
+                        }
+                        .labelsHidden().pickerStyle(.menu).fixedSize()
+                    } label: {
+                        SettingLabel(
+                            title: "Retention",
+                            subtitle: "Older entries are pruned automatically on launch and when this setting changes."
+                        )
+                    }
+                    LabeledContent {
+                        HStack(spacing: 6) {
+                            Button("Reveal Log") { controller.revealDictationLogInFinder() }
+                                .controlSize(.small)
+                            Button("Clear Log", role: .destructive) {
+                                if controller.dictationLogEntryCount > 0 {
+                                    confirmClearLog = true
+                                } else {
+                                    controller.clearDictationLog()
+                                }
+                            }
+                            .controlSize(.small)
+                            .disabled(controller.dictationLogEntryCount == 0 && controller.dictationLogByteCount == 0)
+                        }
+                    } label: {
+                        SettingLabel(
+                            title: "Local log file",
+                            verbatimSubtitle: "\(dictationLogSummary) · \(controller.dictationLogStore.fileURL.path.abbreviatingHome)"
+                        )
+                    }
+                }
             }
-            .onDeleteCommand { if focused == nil { removeSelected() } }
-            .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(OB.cardStroke, lineWidth: 1))
-            FuzzyMatchingToggleRow(isOn: $fuzzyMatching)
-            Text("Separate multiple heard variations with commas. Snippets support multi-line text and {{date}}, {{time}}, {{datetime}}, {{weekday}} tokens. Use ••• to import or export CSV/JSON.")
-                .font(.caption).foregroundStyle(.tertiary)
+
+            AgentSkillInstallerSection()
         }
-        .padding(20)
-        .frame(height: 580)
+        .formStyle(.grouped)
+        .frame(height: 640)
+        .onAppear {
+            controller.refreshDictationLogStats()
+        }
+        .confirmationDialog("Clear local dictation log?", isPresented: $confirmClearLog, titleVisibility: .visible) {
+            Button("Clear Log", role: .destructive) { controller.clearDictationLog() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes \(controller.dictationLogEntryCount) logged dictation entries from this Mac.")
+        }
         .sheet(item: $snippetSheet) { target in
             SnippetEditorSheet(existing: target.entry) { saved in
                 if target.entry != nil {
@@ -1236,6 +1361,195 @@ private struct DictionarySettings: View {
         panel.nameFieldStringValue = "Corvanib Dictionary.csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try store.exportCSV(to: url) } catch { NSAlert(error: error).runModal() }
+    }
+}
+
+private struct AgentSkillInstallerSection: View {
+    @State private var statuses: [String: SkillInstallStatus] = [:]
+    @State private var detectedIDs: Set<String> = []
+    @State private var copiedSkill = false
+    @State private var customInstallNotice: String?
+    @State private var installError: String?
+
+    private var installer: SkillInstaller {
+        SkillInstaller(skillContent: CorvanibDictionarySkill.loadMarkdown(from: .main))
+    }
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Install the corvanib-dictionary skill so your coding agent can inspect your local dictation log and propose dictionary additions.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            ForEach(SkillTarget.all) { target in
+                let status = statuses[target.id] ?? .notInstalled
+                let detected = detectedIDs.contains(target.id)
+                LabeledContent {
+                    targetControls(for: target, status: status)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(verbatim: displayName(for: target))
+                            if detected {
+                                Text("Detected")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(OB.accentText)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(Color.corvanibAccent.opacity(0.14), in: .capsule)
+                            }
+                        }
+                        Text(verbatim: target.displayPath)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button("Install to Folder…") { installToCustomFolder() }
+                    .controlSize(.small)
+                Button {
+                    copySkillMarkdown()
+                } label: {
+                    if copiedSkill {
+                        Label("Copied", systemImage: "checkmark")
+                    } else {
+                        Text("Copy Skill")
+                    }
+                }
+                .controlSize(.small)
+                Spacer()
+                if let notice = customInstallNotice {
+                    Text(verbatim: notice)
+                        .font(.caption)
+                        .foregroundStyle(OB.greenText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+
+            if let error = installError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(OB.amberText)
+                    .font(.caption)
+            }
+        } header: {
+            Text("Agent Skill (Auto-Tune Dictionary)")
+        }
+        .onAppear { refreshStatuses() }
+    }
+
+    @ViewBuilder
+    private func targetControls(for target: SkillTarget, status: SkillInstallStatus) -> some View {
+        switch status {
+        case .notInstalled:
+            Button("Install") { install(to: target) }
+                .controlSize(.small)
+        case .installedOutdated:
+            HStack(spacing: 6) {
+                Button("Update") { install(to: target) }
+                    .controlSize(.small)
+                Menu {
+                    Button("Uninstall", role: .destructive) { uninstall(from: target) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("More options for \(displayName(for: target))")
+            }
+        case .installedUpToDate:
+            HStack(spacing: 6) {
+                Label("Installed", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(OB.greenText)
+                Menu {
+                    Button("Reinstall") { install(to: target) }
+                    Button("Uninstall", role: .destructive) { uninstall(from: target) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("Manage skill for \(displayName(for: target))")
+            }
+        }
+    }
+
+    private func displayName(for target: SkillTarget) -> String {
+        target == .agents
+            ? String(localized: "Shared Agents (~/.agents)", comment: "Display name for the shared ~/.agents/skills installation target.")
+            : target.name
+    }
+
+    private func refreshStatuses() {
+        let current = installer
+        var next: [String: SkillInstallStatus] = [:]
+        var detected = Set<String>()
+        for target in SkillTarget.all {
+            next[target.id] = current.status(for: target)
+            if target.isHostInstalled(home: current.homeDirectory) {
+                detected.insert(target.id)
+            }
+        }
+        statuses = next
+        detectedIDs = detected
+    }
+
+    private func install(to target: SkillTarget) {
+        installError = nil
+        do {
+            try installer.install(to: target)
+            refreshStatuses()
+        } catch {
+            installError = error.localizedDescription
+        }
+    }
+
+    private func uninstall(from target: SkillTarget) {
+        installError = nil
+        do {
+            try installer.uninstall(from: target)
+            refreshStatuses()
+        } catch {
+            installError = error.localizedDescription
+        }
+    }
+
+    private func installToCustomFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = String(localized: "Install", comment: "Confirm button in folder picker for installing the Corvanib agent skill.")
+        panel.message = String(localized: "Choose a skills folder. Corvanib will create corvanib-dictionary/SKILL.md inside it.", comment: "Explanation in folder picker when installing the Corvanib agent skill to a custom folder.")
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        installError = nil
+        do {
+            let installedURL = try installer.install(toCustomDirectory: folder)
+            customInstallNotice = String(
+                localized: "Installed to \(installedURL.deletingLastPathComponent().path.abbreviatingHome)",
+                comment: "Brief confirmation after installing the agent skill to a custom folder."
+            )
+            refreshStatuses()
+        } catch {
+            installError = error.localizedDescription
+        }
+    }
+
+    private func copySkillMarkdown() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(installer.skillContent, forType: .string)
+        copiedSkill = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            copiedSkill = false
+        }
     }
 }
 
