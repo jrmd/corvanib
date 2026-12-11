@@ -468,6 +468,208 @@ final class MeetingPipelineTests: XCTestCase {
         XCTAssertFalse(remoteTurns.isEmpty, "Remote speaker turns must remain intact")
     }
 
+    func testMixedUserWordPlusSpeakerBleedStrippedForwardAndRetroactively() async throws {
+        let store = makeStore()
+        let scratchBase = tempRoot.appendingPathComponent("Scratch", isDirectory: true)
+        let capture = FakeMeetingAudioCapture()
+        let diarizer = ScriptedFakeDiarizer(
+            lookaheadSeconds: 0.0,
+            activity: [
+                (0.0, 3.0, 0, 0.90),
+                (6.0, 9.0, 0, 0.90),
+            ]
+        )
+
+        let transcriber = ClosureMeetingTranscriber(
+            speechModel: .parakeetV3,
+            transcribe: { samples in
+                let freq = Self.dominantFrequencyHz(of: samples)
+                if abs(freq - 320) < 40 {
+                    // Remote turn 1
+                    return TimedTranscription(
+                        text: "Let's ship the API on Friday.",
+                        words: [
+                            TimedWord(word: "Let's", startTime: 0.1, endTime: 0.5),
+                            TimedWord(word: "ship", startTime: 0.5, endTime: 0.9),
+                            TimedWord(word: "the", startTime: 0.9, endTime: 1.2),
+                            TimedWord(word: "API", startTime: 1.2, endTime: 1.7),
+                            TimedWord(word: "on", startTime: 1.7, endTime: 2.0),
+                            TimedWord(word: "Friday.", startTime: 2.0, endTime: 2.6),
+                        ]
+                    )
+                } else if abs(freq - 440) < 40 {
+                    // Mic turn 1: user said "Okay" then remote bled into the same chunk (mic louder than remote!).
+                    return TimedTranscription(text: "Okay, let's ship the API on Friday.", words: [])
+                } else if abs(freq - 580) < 40 {
+                    // Mic turn 2 (arrives BEFORE remote turn 2): tests retroactive in-place trimming.
+                    return TimedTranscription(text: "Okay, we should update the release notes today.", words: [])
+                } else {
+                    // Remote turn 2 (720 Hz)
+                    return TimedTranscription(
+                        text: "We should update the release notes today.",
+                        words: [
+                            TimedWord(word: "We", startTime: 0.1, endTime: 0.4),
+                            TimedWord(word: "should", startTime: 0.4, endTime: 0.8),
+                            TimedWord(word: "update", startTime: 0.8, endTime: 1.2),
+                            TimedWord(word: "the", startTime: 1.2, endTime: 1.5),
+                            TimedWord(word: "release", startTime: 1.5, endTime: 1.9),
+                            TimedWord(word: "notes", startTime: 1.9, endTime: 2.3),
+                            TimedWord(word: "today.", startTime: 2.3, endTime: 2.7),
+                        ]
+                    )
+                }
+            }
+        )
+
+        let pipeline = MeetingPipeline(
+            transcriber: transcriber,
+            store: store,
+            diarizer: diarizer,
+            captureFactory: { capture },
+            scratchBaseDirectory: scratchBase
+        )
+
+        _ = try await pipeline.start(title: "Open Speaker Mixed Test")
+
+        // 1. Forward case: remote arrives BEFORE mic (with mic amplitude > remote amplitude!).
+        capture.pushRemote(Self.speechTone(frequencyHz: 320, durationSeconds: 2.8, amplitude: 0.14), startSeconds: 0.0)
+        capture.pushRemote(Self.silence(durationSeconds: 1.1), startSeconds: 2.8)
+        let sawRemote1 = await waitUntil {
+            guard let snap = await pipeline.currentSnapshot else { return false }
+            return snap.turns.contains { $0.speaker == .remote(0) && $0.text == "Let's ship the API on Friday." }
+        }
+        XCTAssertTrue(sawRemote1)
+
+        capture.pushMic(Self.speechTone(frequencyHz: 440, durationSeconds: 2.8, amplitude: 0.25), startSeconds: 0.0)
+        capture.pushMic(Self.silence(durationSeconds: 1.1), startSeconds: 2.8)
+        let sawForwardTrimmedYou = await waitUntil {
+            guard let snap = await pipeline.currentSnapshot else { return false }
+            return snap.turns.contains { $0.speaker == .you && $0.text == "Okay" }
+        }
+        XCTAssertTrue(sawForwardTrimmedYou, "Forward echo stripping should preserve 'Okay' even when micRMS > remoteRMS")
+
+        // 2. Retroactive case: mic commits mixed utterance BEFORE remote ASR arrives.
+        capture.pushMic(Self.speechTone(frequencyHz: 580, durationSeconds: 2.8, amplitude: 0.25), startSeconds: 6.0)
+        capture.pushMic(Self.silence(durationSeconds: 1.1), startSeconds: 8.8)
+
+        let sawUntrimmedYou2 = await waitUntil {
+            guard let snap = await pipeline.currentSnapshot else { return false }
+            return snap.turns.contains {
+                $0.speaker == .you && $0.text == "Okay, we should update the release notes today."
+            }
+        }
+        XCTAssertTrue(sawUntrimmedYou2)
+        let originalYou2 = await pipeline.currentSnapshot?.turns.first {
+            $0.speaker == .you && $0.text == "Okay, we should update the release notes today."
+        }
+        let originalID = try XCTUnwrap(originalYou2?.id)
+        let originalStart = try XCTUnwrap(originalYou2?.startSeconds)
+
+        // Now remote arrives slightly later with the echoed sentence -> must trim `.you` turn in-place!
+        capture.pushRemote(Self.silence(durationSeconds: 2.1), startSeconds: 3.9)
+        capture.pushRemote(Self.speechTone(frequencyHz: 720, durationSeconds: 2.8, amplitude: 0.14), startSeconds: 6.0)
+        capture.pushRemote(Self.silence(durationSeconds: 1.1), startSeconds: 8.8)
+
+        let sawRetroTrimmedYou2 = await waitUntil {
+            guard let snap = await pipeline.currentSnapshot else { return false }
+            return snap.turns.contains { $0.id == originalID && $0.text == "Okay" }
+        }
+        XCTAssertTrue(sawRetroTrimmedYou2, "Retroactive echo stripping must trim .you turn in-place preserving its id")
+        let trimmedYou2 = await pipeline.currentSnapshot?.turns.first { $0.id == originalID }
+        XCTAssertEqual(trimmedYou2?.startSeconds, originalStart)
+
+        let saved = try await pipeline.stopAndSave()
+        let youTurns = saved.turns.filter { $0.speaker == .you }
+        let remoteTurns = saved.turns.filter { $0.speaker == .remote(0) }
+
+        XCTAssertEqual(youTurns.map(\.text), ["Okay", "Okay"])
+        XCTAssertEqual(remoteTurns.map(\.text), [
+            "Let's ship the API on Friday.",
+            "We should update the release notes today.",
+        ])
+    }
+
+    func testCrossChunkRetroactiveEchoTrimmingAcrossTwoRemoteChunks() async throws {
+        let store = makeStore()
+        let scratchBase = tempRoot.appendingPathComponent("Scratch", isDirectory: true)
+        let capture = FakeMeetingAudioCapture()
+        let diarizer = ScriptedFakeDiarizer(
+            lookaheadSeconds: 0.0,
+            activity: [
+                (0.0, 3.0, 0, 0.90),
+                (3.8, 6.8, 0, 0.90),
+            ]
+        )
+
+        let transcriber = ClosureMeetingTranscriber(
+            speechModel: .parakeetV3,
+            transcribe: { samples in
+                let freq = Self.dominantFrequencyHz(of: samples)
+                if abs(freq - 420) < 40 {
+                    return TimedTranscription(
+                        text: "Sure, let's launch the new API on Friday afternoon.",
+                        words: []
+                    )
+                } else if abs(freq - 620) < 40 {
+                    return TimedTranscription(
+                        text: "Let's launch the new",
+                        words: [
+                            TimedWord(word: "Let's", startTime: 0.1, endTime: 0.7),
+                            TimedWord(word: "launch", startTime: 0.7, endTime: 1.4),
+                            TimedWord(word: "the", startTime: 1.4, endTime: 1.9),
+                            TimedWord(word: "new", startTime: 1.9, endTime: 2.5),
+                        ]
+                    )
+                } else {
+                    return TimedTranscription(
+                        text: "API on Friday afternoon.",
+                        words: [
+                            TimedWord(word: "API", startTime: 0.1, endTime: 0.7),
+                            TimedWord(word: "on", startTime: 0.7, endTime: 1.2),
+                            TimedWord(word: "Friday", startTime: 1.2, endTime: 1.9),
+                            TimedWord(word: "afternoon.", startTime: 1.9, endTime: 2.6),
+                        ]
+                    )
+                }
+            }
+        )
+
+        let pipeline = MeetingPipeline(
+            transcriber: transcriber,
+            store: store,
+            diarizer: diarizer,
+            captureFactory: { capture },
+            scratchBaseDirectory: scratchBase
+        )
+
+        _ = try await pipeline.start(title: "Cross-Chunk Echo")
+
+        // Mic captures the user word + a sentence spanning TWO separate remote chunks.
+        capture.pushMic(Self.speechTone(frequencyHz: 420, durationSeconds: 5.5, amplitude: 0.22), startSeconds: 0.0)
+        capture.pushMic(Self.silence(durationSeconds: 1.1), startSeconds: 5.5)
+        let sawMic = await waitUntil {
+            guard let snap = await pipeline.currentSnapshot else { return false }
+            return snap.turns.contains { $0.speaker == .you }
+        }
+        XCTAssertTrue(sawMic)
+
+        // Remote chunk 1 arrives, then remote chunk 2 arrives.
+        capture.pushRemote(Self.speechTone(frequencyHz: 620, durationSeconds: 2.8, amplitude: 0.15), startSeconds: 0.0)
+        capture.pushRemote(Self.silence(durationSeconds: 1.1), startSeconds: 2.8)
+        capture.pushRemote(Self.speechTone(frequencyHz: 820, durationSeconds: 2.8, amplitude: 0.15), startSeconds: 3.9)
+        capture.pushRemote(Self.silence(durationSeconds: 1.1), startSeconds: 6.7)
+
+        let trimmedToSure = await waitUntil {
+            guard let snap = await pipeline.currentSnapshot else { return false }
+            return snap.turns.contains { $0.speaker == .you && $0.text == "Sure" }
+        }
+        XCTAssertTrue(trimmedToSure, "Retroactive stripping must stitch consecutive remote chunks and trim .you to 'Sure'")
+
+        let saved = try await pipeline.stopAndSave()
+        let youTurns = saved.turns.filter { $0.speaker == .you }
+        XCTAssertEqual(youTurns.map(\.text), ["Sure"])
+    }
+
     func testScratchCleanupOnCancelAndOrphanedScratchRemovalAndAlerts() async throws {
         let store = makeStore()
         let scratchBase = tempRoot.appendingPathComponent("Scratch", isDirectory: true)

@@ -920,32 +920,48 @@ public actor MeetingPipeline {
     ) async {
         guard let session = activeSession, session.generation == generation else { return }
 
-        if EchoGate.isEchoedUtterance(
+        let preStrip = EchoGate.stripEchoedSpans(
             micText: rawText,
             micStart: chunk.sessionStartSeconds,
             micEnd: chunk.sessionEndSeconds,
             micRMS: chunk.rms,
             remoteUtterances: session.remoteEchoCandidates
-        ) {
-            DiagnosticLog.log(.meeting, "dropped echoed mic utterance")
+        )
+        if preStrip.droppedEntirely {
+            DiagnosticLog.log(
+                .meeting,
+                "dropped echoed mic utterance matched=\(preStrip.matchedTokenCount)/\(preStrip.totalTokenCount)"
+            )
             return
         }
 
         let entries = await currentDictionaryEntries()
         guard activeSession?.generation == generation else { return }
 
-        if EchoGate.isEchoedUtterance(
+        let strip = EchoGate.stripEchoedSpans(
             micText: rawText,
             micStart: chunk.sessionStartSeconds,
             micEnd: chunk.sessionEndSeconds,
             micRMS: chunk.rms,
             remoteUtterances: session.remoteEchoCandidates
-        ) {
-            DiagnosticLog.log(.meeting, "dropped echoed mic utterance")
+        )
+        if strip.droppedEntirely {
+            DiagnosticLog.log(
+                .meeting,
+                "dropped echoed mic utterance matched=\(strip.matchedTokenCount)/\(strip.totalTokenCount)"
+            )
             return
         }
 
-        let cleaned = applyDictionary(rawText, entries: entries, fuzzy: session.fuzzyDictionaryMatching)
+        let effectiveRawText = strip.text
+        if strip.wasModified {
+            DiagnosticLog.log(
+                .meeting,
+                "stripped echoed span from mic utterance matched=\(strip.matchedTokenCount)/\(strip.totalTokenCount)"
+            )
+        }
+
+        let cleaned = applyDictionary(effectiveRawText, entries: entries, fuzzy: session.fuzzyDictionaryMatching)
         guard !cleaned.isEmpty else { return }
 
         let turn = AlignedTurn(
@@ -958,7 +974,7 @@ public actor MeetingPipeline {
         session.finalizedTurns.append(turn)
         session.recentYouEchoRecords.append(YouEchoRecord(
             turnID: turn.id,
-            rawText: rawText,
+            rawText: effectiveRawText,
             startSeconds: chunk.sessionStartSeconds,
             endSeconds: chunk.sessionEndSeconds,
             rms: chunk.rms
@@ -985,6 +1001,7 @@ public actor MeetingPipeline {
             startSeconds: chunk.sessionStartSeconds,
             endSeconds: chunk.sessionEndSeconds,
             rms: chunk.rms,
+            entries: entries,
             in: session
         )
 
@@ -1015,12 +1032,17 @@ public actor MeetingPipeline {
     ) async -> DiarizationTimeline? {
         guard let session = activeSession, session.generation == generation else { return nil }
 
+        var fetchedEntries: [DictionaryEntry]?
         if let fallback = chunk.fallbackRawText, !fallback.isEmpty {
+            let entries = await currentDictionaryEntries()
+            guard activeSession?.generation == generation else { return nil }
+            fetchedEntries = entries
             recordRemoteEchoCandidate(
                 rawText: fallback,
                 startSeconds: chunk.chunk.sessionStartSeconds,
                 endSeconds: chunk.chunk.sessionEndSeconds,
                 rms: chunk.chunk.rms,
+                entries: entries,
                 in: session
             )
         }
@@ -1030,11 +1052,7 @@ public actor MeetingPipeline {
         }
 
         if let fallback = chunk.fallbackRawText, !fallback.isEmpty {
-            let entries = await currentDictionaryEntries()
-            guard activeSession?.generation == generation else { return nil }
-            if session.currentTimeline.coveredDurationSeconds + 1e-9 >= chunk.chunk.diarizerEndSeconds {
-                return session.currentTimeline
-            }
+            let entries = fetchedEntries ?? []
             var mutableChunk = chunk
             mutableChunk.tentativeDisplayText = applyDictionary(
                 fallback,
@@ -1107,6 +1125,7 @@ public actor MeetingPipeline {
                 startSeconds: chunk.sessionStartSeconds,
                 endSeconds: chunk.sessionEndSeconds,
                 rms: chunk.rms,
+                entries: entries,
                 in: session
             )
 
@@ -1168,6 +1187,7 @@ public actor MeetingPipeline {
                 startSeconds: turnStart,
                 endSeconds: turnEnd,
                 rms: sliceRMS,
+                entries: entries,
                 in: session
             )
 
@@ -1258,6 +1278,7 @@ public actor MeetingPipeline {
         startSeconds: TimeInterval,
         endSeconds: TimeInterval,
         rms: Float,
+        entries: [DictionaryEntry],
         in session: ActiveSession
     ) {
         let candidate = EchoCandidate(
@@ -1268,19 +1289,42 @@ public actor MeetingPipeline {
         )
         session.remoteEchoCandidates.append(candidate)
 
-        // Retroactively drop any recent `.you` turn that was transcribed slightly before this overlapping remote echo.
+        // Retroactively drop or trim recent `.you` turns against all overlapping remote candidates.
         var droppedIDs = Set<UUID>()
-        for record in session.recentYouEchoRecords {
-            if EchoGate.isEchoedUtterance(
+        var trimmedCount = 0
+        for idx in session.recentYouEchoRecords.indices {
+            let record = session.recentYouEchoRecords[idx]
+            let strip = EchoGate.stripEchoedSpans(
                 micText: record.rawText,
                 micStart: record.startSeconds,
                 micEnd: record.endSeconds,
                 micRMS: record.rms,
-                remoteUtterances: [candidate]
-            ) {
+                remoteUtterances: session.remoteEchoCandidates
+            )
+            if strip.droppedEntirely {
                 droppedIDs.insert(record.turnID)
+            } else if strip.wasModified {
+                let cleaned = applyDictionary(strip.text, entries: entries, fuzzy: session.fuzzyDictionaryMatching)
+                if cleaned.isEmpty {
+                    droppedIDs.insert(record.turnID)
+                } else {
+                    session.recentYouEchoRecords[idx].rawText = strip.text
+                    if let turnIdx = session.finalizedTurns.firstIndex(where: { $0.id == record.turnID }) {
+                        let existing = session.finalizedTurns[turnIdx]
+                        session.finalizedTurns[turnIdx] = AlignedTurn(
+                            id: existing.id,
+                            speaker: existing.speaker,
+                            startSeconds: existing.startSeconds,
+                            endSeconds: existing.endSeconds,
+                            text: cleaned,
+                            isTentative: existing.isTentative
+                        )
+                        trimmedCount += 1
+                    }
+                }
             }
         }
+
         if !droppedIDs.isEmpty {
             session.finalizedTurns.removeAll { droppedIDs.contains($0.id) }
             session.recentYouEchoRecords.removeAll { droppedIDs.contains($0.turnID) }
@@ -1288,8 +1332,14 @@ public actor MeetingPipeline {
                session.customSpeakerNames[.you] == nil {
                 session.participantOrder.removeAll { $0 == .you }
             }
-            session.hasUnsavedChanges = true
             DiagnosticLog.log(.meeting, "retroactively dropped echoed mic turns count=\(droppedIDs.count)")
+        }
+        if trimmedCount > 0 {
+            DiagnosticLog.log(.meeting, "retroactively trimmed echoed spans from mic turns count=\(trimmedCount)")
+        }
+        if !droppedIDs.isEmpty || trimmedCount > 0 {
+            session.hasUnsavedChanges = true
+            emitSnapshot(for: session)
         }
 
         session.pruneEchoHistory(currentTime: endSeconds)
@@ -1541,7 +1591,7 @@ private struct BufferedCohereChunk: Sendable {
 
 private struct YouEchoRecord: Sendable {
     let turnID: UUID
-    let rawText: String
+    var rawText: String
     let startSeconds: TimeInterval
     let endSeconds: TimeInterval
     let rms: Float
@@ -1623,7 +1673,7 @@ private final class ActiveSession {
     }
 
     func pruneEchoHistory(currentTime: TimeInterval) {
-        let cutoff = currentTime - 30.0
+        let cutoff = currentTime - 35.0
         remoteEchoCandidates.removeAll { $0.endSeconds < cutoff }
         recentYouEchoRecords.removeAll { $0.endSeconds < cutoff }
     }
