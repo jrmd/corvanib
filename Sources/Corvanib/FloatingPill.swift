@@ -63,12 +63,13 @@ struct FloaterPosition: Equatable {
         UserDefaults.standard.removeObject(forKey: yKey)
     }
 
-    /// Safe screen bounds for the resting logo badge's bottom-left origin.
+    /// Safe screen bounds for the resting corvid's bottom-left origin.
+    /// Leaves enough room below for the compact dictation bar to open beneath the stationary bird.
     private static func safeBadgeBounds(badgeSize: CGFloat, on screen: NSScreen) -> (minX: CGFloat, maxX: CGFloat, minY: CGFloat, maxY: CGFloat) {
         let visible = screen.visibleFrame
         let minX = visible.minX + edgeInset
         let maxX = max(minX, visible.maxX - edgeInset - badgeSize)
-        let minY = visible.minY + edgeInset
+        let minY = max(visible.minY + edgeInset, screen.frame.minY + 46)
         let maxY = max(minY, visible.maxY - edgeInset - badgeSize)
         return (minX, maxX, minY, maxY)
     }
@@ -76,9 +77,10 @@ struct FloaterPosition: Equatable {
     /// Default resting badge origin: bottom-center above the Dock.
     static func defaultBadgeOrigin(badgeSize: CGFloat, on screen: NSScreen) -> NSPoint {
         let visible = screen.visibleFrame
+        let bounds = safeBadgeBounds(badgeSize: badgeSize, on: screen)
         return NSPoint(
             x: round(visible.midX - badgeSize / 2),
-            y: round(visible.minY + edgeInset)
+            y: round(bounds.minY)
         )
     }
 
@@ -163,6 +165,41 @@ struct FloaterPosition: Equatable {
     }
 }
 
+// MARK: - Companion Size
+
+enum FloaterSize: String, CaseIterable, Identifiable {
+    case small
+    case medium
+    case large
+    case extraLarge
+
+    var id: String { rawValue }
+
+    static let defaultsKey = "floaterSize"
+
+    static func load() -> FloaterSize {
+        FloaterSize(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "") ?? .medium
+    }
+
+    var points: CGFloat {
+        switch self {
+        case .small: 44
+        case .medium: 56
+        case .large: 72
+        case .extraLarge: 96
+        }
+    }
+
+    var localizedName: String {
+        switch self {
+        case .small: String(localized: "Small", comment: "Small size option for the floating crow companion.")
+        case .medium: String(localized: "Medium", comment: "Medium size option for the floating crow companion.")
+        case .large: String(localized: "Large", comment: "Large size option for the floating crow companion.")
+        case .extraLarge: String(localized: "XL", comment: "Extra-large size option for the floating crow companion.")
+        }
+    }
+}
+
 // MARK: - Model
 
 @MainActor
@@ -172,19 +209,25 @@ final class FloaterModel: ObservableObject {
     @Published var isHovered = false
     @Published var isDragging = false
     @Published var isContextMenuOpen = false
+    @Published var isCelebratingPaste = false
     @Published var horizontalAnchor: FloaterHorizontalAnchor = .center
     @Published var verticalAnchor: FloaterVerticalAnchor = .bottom
+    @Published var floaterSize: FloaterSize = FloaterSize.load()
+    @Published var corvidSpecies: CorvidSpecies = CorvidSpecies.load()
+    /// Vertical distance (in points) between the resting corvid's bottom edge and the physical bottom of its screen.
+    @Published var availableSpaceBelowCrow: CGFloat = 100
 
     /// Set briefly right after a drag finishes so releasing on top of a button never accidentally triggers it.
     var suppressNextClick = false
 
-    static let panelSize = CGSize(width: 380, height: 100)
-    static let badgeSize: CGFloat = 36
-    static let padX: CGFloat = 18
-    static let padY: CGFloat = 16
+    static let panelSize = CGSize(width: 440, height: 248)
+    static let padX: CGFloat = 20
+    static let padY: CGFloat = 18
+    /// Panel room reserved below `restingCrowRect` so the active bar can open directly beneath the stationary bird.
+    static let belowReserve: CGFloat = 76
 
-    var isExpandedIdle: Bool {
-        phase == .hidden && !isDragging && (isHovered || isContextMenuOpen)
+    var badgeSize: CGFloat {
+        floaterSize.points
     }
 
     var hasLivePreview: Bool {
@@ -194,30 +237,30 @@ final class FloaterModel: ObservableObject {
     var pillSize: CGSize {
         switch phase {
         case .hidden:
-            return isExpandedIdle
-                ? CGSize(width: 146, height: Self.badgeSize)
-                : CGSize(width: Self.badgeSize, height: Self.badgeSize)
+            return CGSize(width: badgeSize, height: badgeSize)
         case .listening:
-            return hasLivePreview ? CGSize(width: 314, height: 64) : CGSize(width: 274, height: 42)
+            return hasLivePreview ? CGSize(width: 326, height: 60) : CGSize(width: 286, height: 38)
         case .working(let label):
             let textWidth = ceil((label as NSString).size(withAttributes: [.font: Self.workingFont]).width)
-            let extra: CGFloat = isHovered ? 104 : 80
-            return CGSize(width: min(max(176, textWidth + extra), 340), height: 38)
+            let extra: CGFloat = isHovered ? 82 : 56
+            return CGSize(width: min(max(164, textWidth + extra), 330), height: 36)
         case .pasted:
             return CGSize(width: 340, height: 52)
         case .error:
-            return CGSize(width: 326, height: 64)
+            return CGSize(width: 330, height: 64)
         }
     }
 
     var cornerRadius: CGFloat {
         switch phase {
-        case .hidden, .working:
-            return pillSize.height / 2
+        case .hidden:
+            return badgeSize / 2
+        case .working:
+            return 11
         case .listening:
-            return hasLivePreview ? 20 : pillSize.height / 2
+            return hasLivePreview ? 13 : 12
         case .pasted, .error:
-            return 18
+            return 13
         }
     }
 
@@ -246,31 +289,87 @@ final class FloaterModel: ObservableObject {
         return NSRect(x: x, y: y, width: size.width, height: size.height)
     }
 
-    /// Rect of the resting 36×36 logo badge inside the panel for the given anchors.
+    /// Rect of the resting pixel crow inside the panel for the given size & anchors.
+    /// Leaves `belowReserve` space underneath when bottom-anchored so the dictation bar can appear below the bird.
     static func restingBadgeRectInPanel(
+        badgeSize: CGFloat,
         horizontal: FloaterHorizontalAnchor,
         vertical: FloaterVerticalAnchor
     ) -> NSRect {
-        rectInPanel(
-            size: CGSize(width: badgeSize, height: badgeSize),
-            horizontal: horizontal,
-            vertical: vertical
-        )
+        let x: CGFloat
+        switch horizontal {
+        case .leading:
+            x = padX
+        case .center:
+            x = (panelSize.width - badgeSize) / 2
+        case .trailing:
+            x = panelSize.width - padX - badgeSize
+        }
+        let y: CGFloat = vertical == .top
+            ? panelSize.height - padY - badgeSize
+            : belowReserve
+        return NSRect(x: x, y: y, width: badgeSize, height: badgeSize)
     }
 
-    /// Exact visual rect of the current pill in AppKit view coordinates.
+    /// Exact rect of the perched crow in AppKit coordinates — never moves when hovering.
+    var restingCrowRect: NSRect {
+        Self.restingBadgeRectInPanel(badgeSize: badgeSize, horizontal: horizontalAnchor, vertical: verticalAnchor)
+    }
+
+    /// Exact rect of the sleek bar during active phases (`listening`, `working`, `error`).
+    /// Opens directly beneath the stationary corvid's talons whenever there is room on screen;
+    /// only nudges upward if the bird is pinned right against the physical bottom edge of the display.
+    var activeBarRect: NSRect {
+        let crow = restingCrowRect
+        let barSize = pillSize
+        let footOverlap = round(badgeSize * 0.11)
+        let x: CGFloat
+        switch horizontalAnchor {
+        case .leading:
+            x = Self.padX
+        case .center:
+            x = (Self.panelSize.width - barSize.width) / 2
+        case .trailing:
+            x = Self.panelSize.width - Self.padX - barSize.width
+        }
+        let idealBarY = crow.minY + footOverlap - barSize.height
+        let minAllowedBarY = crow.minY - max(0, availableSpaceBelowCrow - 8)
+        let barY = max(Self.padY, max(idealBarY, minAllowedBarY))
+        return NSRect(x: round(x), y: round(barY), width: barSize.width, height: barSize.height)
+    }
+
+    /// Exact rect of the pixel corvid during active phases — stays planted at `restingCrowRect`
+    /// while the bar opens below its talons (lifting only if clamped at the bottom screen edge).
+    var activeCrowRect: NSRect {
+        let crow = restingCrowRect
+        let bar = activeBarRect
+        let footOverlap = round(badgeSize * 0.11)
+        let y = max(crow.minY, bar.maxY - footOverlap)
+        return NSRect(x: crow.minX, y: round(y), width: crow.width, height: crow.height)
+    }
+
+    /// Exact visual rect of the current active bar + perched corvid (or resting corvid) in AppKit coordinates.
     var visiblePillRect: NSRect {
-        Self.rectInPanel(size: pillSize, horizontal: horizontalAnchor, vertical: verticalAnchor)
+        if phase == .hidden {
+            return restingCrowRect
+        }
+        return activeBarRect.union(activeCrowRect)
     }
 
-    /// Tight tracking rect matching the visible logo/pill so hovering nearby never prematurely expands it.
+    /// Tight tracking rect matching the visible corvid silhouette (or active bar + perched corvid).
     var trackingRect: NSRect {
-        visiblePillRect
+        if phase == .hidden {
+            return restingCrowRect.insetBy(dx: badgeSize * 0.11, dy: badgeSize * 0.09)
+        }
+        return visiblePillRect
     }
 
     /// Exact clickable rect; outside this rect, clicks pass straight through to underlying apps.
     var hitRect: NSRect {
-        visiblePillRect
+        if phase == .hidden {
+            return restingCrowRect.insetBy(dx: badgeSize * 0.08, dy: badgeSize * 0.06)
+        }
+        return visiblePillRect
     }
 
     private static let workingFont = NSFont.systemFont(ofSize: 13, weight: .medium)
@@ -296,7 +395,15 @@ private final class FloaterHostingView<Content: View>: NSHostingView<Content>, N
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Converts an AppKit window-space (bottom-left) rect into `self`'s local coordinate space
+    /// (`NSHostingView` is flipped on macOS, so `NSTrackingArea` and `convert(..., from: nil)` use top-left origin).
+    private func viewRect(fromWindowRect rect: NSRect) -> NSRect {
+        guard isFlipped else { return rect }
+        return NSRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height)
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
+        // `hitTest(_:)` receives `point` in the superview's (unflipped window) coordinate space.
         guard hitRectProvider().contains(point) else { return nil }
         return super.hitTest(point)
     }
@@ -308,7 +415,7 @@ private final class FloaterHostingView<Content: View>: NSHostingView<Content>, N
 
     func refreshTrackingArea() {
         if let pillTrackingArea { removeTrackingArea(pillTrackingArea) }
-        let rect = trackingRectProvider()
+        let rect = viewRect(fromWindowRect: trackingRectProvider())
         var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .mouseMoved, .activeAlways]
         if let window {
             let local = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
@@ -323,23 +430,30 @@ private final class FloaterHostingView<Content: View>: NSHostingView<Content>, N
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        onHoverChange(true)
+        // Ignore NSHostingView's own internal full-bounds tracking area so wiggling the mouse nearby never triggers hover.
+        guard event.trackingArea === pillTrackingArea else { return }
+        let local = convert(event.locationInWindow, from: nil)
+        if viewRect(fromWindowRect: trackingRectProvider()).contains(local) {
+            onHoverChange(true)
+        }
     }
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        guard event.trackingArea === pillTrackingArea else { return }
         let local = convert(event.locationInWindow, from: nil)
-        onHoverChange(trackingRectProvider().contains(local))
+        onHoverChange(viewRect(fromWindowRect: trackingRectProvider()).contains(local))
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
+        guard event.trackingArea === pillTrackingArea else { return }
         onHoverChange(false)
     }
 
     override func rightMouseDown(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
-        guard hitRectProvider().contains(local), let menu = contextMenuProvider() else {
+        guard viewRect(fromWindowRect: hitRectProvider()).contains(local), let menu = contextMenuProvider() else {
             super.rightMouseDown(with: event)
             return
         }
@@ -372,6 +486,7 @@ final class FloatingPillController: NSObject {
 
     private var savedPosition: FloaterPosition? = FloaterPosition.load()
     private var hoverCollapseTask: Task<Void, Never>?
+    private var pasteCelebrationTask: Task<Void, Never>?
     private var dragBadgeOffset = CGPoint.zero
     private var currentDragBadgeOrigin: NSPoint?
     private var screenObserver: NSObjectProtocol?
@@ -385,6 +500,8 @@ final class FloatingPillController: NSObject {
 
     func activate(controller: AppController, screen: NSScreen?) {
         self.controller = controller
+        model.floaterSize = controller.floaterSize
+        model.corvidSpecies = controller.corvidSpecies
         ensurePanel(controller)
         guard let panel else { return }
         positionPanel(on: screen ?? targetFallbackScreen(), animated: false)
@@ -394,11 +511,25 @@ final class FloatingPillController: NSObject {
         hostingView?.refreshTrackingArea()
     }
 
+    func updateSize(_ size: FloaterSize, screen: NSScreen?) {
+        guard model.floaterSize != size else { return }
+        model.floaterSize = size
+        guard let panel, panel.isVisible else { return }
+        positionPanel(on: screen ?? panel.screen ?? targetFallbackScreen(), animated: true)
+    }
+
+    func updateSpecies(_ species: CorvidSpecies) {
+        guard model.corvidSpecies != species else { return }
+        model.corvidSpecies = species
+    }
+
     func deactivate() {
         hoverCollapseTask?.cancel()
+        pasteCelebrationTask?.cancel()
         model.isHovered = false
         model.isDragging = false
         model.isContextMenuOpen = false
+        model.isCelebratingPaste = false
         model.livePreview = ""
         model.phase = .hidden
         panel?.orderOut(nil)
@@ -424,15 +555,33 @@ final class FloatingPillController: NSObject {
             panel.orderFrontRegardless()
         } else if savedPosition == nil, !model.isDragging, let screen {
             // In default bottom-center mode, follow the screen that holds the focused window.
-            let targetBadge = FloaterPosition.defaultBadgeOrigin(badgeSize: FloaterModel.badgeSize, on: screen)
+            let targetBadge = FloaterPosition.defaultBadgeOrigin(badgeSize: model.badgeSize, on: screen)
             let targetOrigin = panelOrigin(for: targetBadge, horizontal: .center, vertical: .bottom)
             if abs(panel.frame.origin.x - targetOrigin.x) > 2 || abs(panel.frame.origin.y - targetOrigin.y) > 2 {
                 positionPanel(on: screen, animated: false)
             }
         }
+        pasteCelebrationTask?.cancel()
+        model.isCelebratingPaste = false
         model.phase = phase
         DispatchQueue.main.async { [weak self] in
             self?.hostingView?.refreshTrackingArea()
+        }
+    }
+
+    func celebratePaste() {
+        pasteCelebrationTask?.cancel()
+        model.livePreview = ""
+        model.phase = .hidden
+        model.isCelebratingPaste = true
+        DispatchQueue.main.async { [weak self] in
+            self?.hostingView?.refreshTrackingArea()
+            self?.recheckHoverUnderPointer()
+        }
+        pasteCelebrationTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1100))
+            guard !Task.isCancelled, let self else { return }
+            self.model.isCelebratingPaste = false
         }
     }
 
@@ -471,11 +620,11 @@ final class FloatingPillController: NSObject {
             model.suppressNextClick = true
             onDismissTimerPauseChange?(true)
 
-            let badgeRect = FloaterModel.restingBadgeRectInPanel(horizontal: model.horizontalAnchor, vertical: model.verticalAnchor)
+            let badgeRect = FloaterModel.restingBadgeRectInPanel(badgeSize: model.badgeSize, horizontal: model.horizontalAnchor, vertical: model.verticalAnchor)
             let badgeOrigin = NSPoint(x: panel.frame.origin.x + badgeRect.origin.x, y: panel.frame.origin.y + badgeRect.origin.y)
             if model.phase == .hidden {
-                // Center the compact 36×36 logo orb under the pointer so tucking it into any edge or corner is effortless.
-                dragBadgeOffset = CGPoint(x: -FloaterModel.badgeSize / 2, y: -FloaterModel.badgeSize / 2)
+                // Center the crow under the pointer so tucking it into any edge or corner is effortless.
+                dragBadgeOffset = CGPoint(x: -model.badgeSize / 2, y: -model.badgeSize / 2)
             } else {
                 dragBadgeOffset = CGPoint(x: badgeOrigin.x - mouse.x, y: badgeOrigin.y - mouse.y)
             }
@@ -485,7 +634,8 @@ final class FloatingPillController: NSObject {
         let screen = screenContaining(point: mouse) ?? panel.screen ?? targetFallbackScreen()
         let clampedBadge: NSPoint
         if let screen {
-            clampedBadge = FloaterPosition.clampBadgeOrigin(proposedBadge, badgeSize: FloaterModel.badgeSize, on: screen)
+            clampedBadge = FloaterPosition.clampBadgeOrigin(proposedBadge, badgeSize: model.badgeSize, on: screen)
+            model.availableSpaceBelowCrow = max(0, clampedBadge.y - screen.frame.minY)
         } else {
             clampedBadge = proposedBadge
         }
@@ -497,14 +647,14 @@ final class FloatingPillController: NSObject {
         guard model.isDragging, let panel else { return }
         model.isDragging = false
         let currentBadge = currentDragBadgeOrigin ?? {
-            let rect = FloaterModel.restingBadgeRectInPanel(horizontal: model.horizontalAnchor, vertical: model.verticalAnchor)
+            let rect = FloaterModel.restingBadgeRectInPanel(badgeSize: model.badgeSize, horizontal: model.horizontalAnchor, vertical: model.verticalAnchor)
             return NSPoint(x: panel.frame.origin.x + rect.origin.x, y: panel.frame.origin.y + rect.origin.y)
         }()
         currentDragBadgeOrigin = nil
 
-        let badgeCenter = NSPoint(x: currentBadge.x + FloaterModel.badgeSize / 2, y: currentBadge.y + FloaterModel.badgeSize / 2)
+        let badgeCenter = NSPoint(x: currentBadge.x + model.badgeSize / 2, y: currentBadge.y + model.badgeSize / 2)
         if let screen = screenContaining(point: badgeCenter) ?? panel.screen ?? targetFallbackScreen() {
-            let result = FloaterPosition.snapBadgeOrigin(currentBadge, badgeSize: FloaterModel.badgeSize, on: screen)
+            let result = FloaterPosition.snapBadgeOrigin(currentBadge, badgeSize: model.badgeSize, on: screen)
             savedPosition = result.position
             if let position = result.position {
                 position.save()
@@ -514,7 +664,8 @@ final class FloatingPillController: NSObject {
                 controller?.hasCustomFloaterPosition = false
             }
 
-            let (newH, newV) = FloaterPosition.anchors(for: result.badgeOrigin, badgeSize: FloaterModel.badgeSize, on: screen)
+            let (newH, newV) = FloaterPosition.anchors(for: result.badgeOrigin, badgeSize: model.badgeSize, on: screen)
+            model.availableSpaceBelowCrow = max(0, result.badgeOrigin.y - screen.frame.minY)
             if newH != model.horizontalAnchor || newV != model.verticalAnchor {
                 // Re-anchor without shifting the badge visually on screen before animating the snap.
                 CATransaction.begin()
@@ -549,7 +700,7 @@ final class FloatingPillController: NSObject {
         horizontal: FloaterHorizontalAnchor,
         vertical: FloaterVerticalAnchor
     ) -> NSPoint {
-        let badgeRect = FloaterModel.restingBadgeRectInPanel(horizontal: horizontal, vertical: vertical)
+        let badgeRect = FloaterModel.restingBadgeRectInPanel(badgeSize: model.badgeSize, horizontal: horizontal, vertical: vertical)
         return NSPoint(
             x: round(badgeOrigin.x - badgeRect.origin.x),
             y: round(badgeOrigin.y - badgeRect.origin.y)
@@ -662,11 +813,12 @@ final class FloatingPillController: NSObject {
         guard let panel, let screen else { return }
         let badgeOrigin: NSPoint
         if let savedPosition {
-            badgeOrigin = savedPosition.badgeOrigin(badgeSize: FloaterModel.badgeSize, on: screen)
+            badgeOrigin = savedPosition.badgeOrigin(badgeSize: model.badgeSize, on: screen)
         } else {
-            badgeOrigin = FloaterPosition.defaultBadgeOrigin(badgeSize: FloaterModel.badgeSize, on: screen)
+            badgeOrigin = FloaterPosition.defaultBadgeOrigin(badgeSize: model.badgeSize, on: screen)
         }
-        let (h, v) = FloaterPosition.anchors(for: badgeOrigin, badgeSize: FloaterModel.badgeSize, on: screen)
+        let (h, v) = FloaterPosition.anchors(for: badgeOrigin, badgeSize: model.badgeSize, on: screen)
+        model.availableSpaceBelowCrow = max(0, badgeOrigin.y - screen.frame.minY)
         if h != model.horizontalAnchor || v != model.verticalAnchor {
             var tx = Transaction()
             tx.disablesAnimations = true
@@ -736,6 +888,14 @@ final class FloatingPillController: NSObject {
                 action: #selector(menuToggleDictation)
             )
             menu.addItem(startItem)
+            let meetingItem = makeMenuItem(
+                title: controller.murderMode.isRecording
+                    ? String(localized: "Show Active Meeting…", comment: "Context menu item to bring up an ongoing Murder Mode recording.")
+                    : String(localized: "Start Murder Mode Meeting", comment: "Context menu item on the floating crow to start a new Murder Mode meeting."),
+                symbol: "waveform.and.person.filled",
+                action: #selector(menuStartMurderModeMeeting)
+            )
+            menu.addItem(meetingItem)
         case .preparing:
             let busyItem = NSMenuItem(
                 title: String(localized: "Preparing Models…", comment: "Disabled context menu item while local models load."),
@@ -792,6 +952,42 @@ final class FloatingPillController: NSObject {
         }
         styleSubmenuItem.submenu = styleSubmenu
         menu.addItem(styleSubmenuItem)
+
+        let companionSubmenuItem = NSMenuItem(
+            title: String(localized: "Companion", comment: "Context menu submenu for picking which UK corvid species is your companion."),
+            action: nil,
+            keyEquivalent: ""
+        )
+        companionSubmenuItem.image = controller.corvidSpecies.menuThumbnailImage()
+            ?? NSImage(systemSymbolName: "bird", accessibilityDescription: nil)
+        let companionSubmenu = NSMenu()
+        for species in CorvidSpecies.allCases {
+            let item = NSMenuItem(title: species.localizedName, action: #selector(menuSelectSpecies(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = species.rawValue
+            item.state = controller.corvidSpecies == species ? .on : .off
+            item.image = species.menuThumbnailImage()
+            companionSubmenu.addItem(item)
+        }
+        companionSubmenuItem.submenu = companionSubmenu
+        menu.addItem(companionSubmenuItem)
+
+        let sizeSubmenuItem = NSMenuItem(
+            title: String(localized: "Companion Size", comment: "Context menu submenu for resizing the floating pixel corvid companion."),
+            action: nil,
+            keyEquivalent: ""
+        )
+        sizeSubmenuItem.image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: nil)
+        let sizeSubmenu = NSMenu()
+        for option in FloaterSize.allCases {
+            let item = NSMenuItem(title: option.localizedName, action: #selector(menuSelectSize(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = option.rawValue
+            item.state = controller.floaterSize == option ? .on : .off
+            sizeSubmenu.addItem(item)
+        }
+        sizeSubmenuItem.submenu = sizeSubmenu
+        menu.addItem(sizeSubmenuItem)
 
         let resetItem = makeMenuItem(
             title: String(localized: "Reset Position", comment: "Context menu item to snap the floating pill back to bottom-center."),
@@ -857,6 +1053,23 @@ final class FloatingPillController: NSObject {
         controller?.overlayStyle = style
     }
 
+    @objc private func menuSelectSpecies(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let species = CorvidSpecies(rawValue: raw) else { return }
+        controller?.corvidSpecies = species
+    }
+
+    @objc private func menuSelectSize(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let size = FloaterSize(rawValue: raw) else { return }
+        controller?.floaterSize = size
+    }
+
+    @objc private func menuStartMurderModeMeeting() {
+        keepAppActiveAfterMenu = true
+        DispatchQueue.main.async { [weak self] in
+            self?.controller?.startMurderModeMeeting()
+        }
+    }
+
     @objc private func menuResetPosition() {
         resetPosition(screen: panel?.screen)
     }
@@ -877,104 +1090,153 @@ struct FloatingPillView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var animation: Animation {
-        reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.80)
-    }
-
-    private var pillAlignment: Alignment {
-        Alignment(horizontal: model.horizontalAnchor.swiftUIAlignment, vertical: model.verticalAnchor.swiftUIAlignment)
-    }
-
-    private var isRestingBadge: Bool {
-        model.phase == .hidden && !model.isExpandedIdle
+        reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.26, dampingFraction: 0.82)
     }
 
     private var borderStrokeColor: Color {
         switch model.phase {
         case .error:
-            return islandRed.opacity(0.45)
+            return islandRed.opacity(0.48)
+        case .pasted:
+            return Color.corvanibGreen.opacity(0.36)
         case .listening:
-            return Color.corvanibBone.opacity(0.28)
-        case .hidden where !model.isExpandedIdle:
-            return Color.corvanibBone.opacity(model.isDragging ? 0.34 : 0.20)
+            return Color.corvanibBone.opacity(0.30)
         default:
-            return Color.corvanibBone.opacity(0.20)
+            return Color.corvanibBone.opacity(0.22)
         }
     }
 
     private var surfaceFill: Color {
-        if isRestingBadge {
-            return Color(red: 0.055, green: 0.055, blue: 0.068).opacity(model.isDragging ? 0.96 : 0.86)
-        }
-        return Color(red: 0.055, green: 0.055, blue: 0.068).opacity(0.95)
+        Color(red: 0.055, green: 0.055, blue: 0.070).opacity(0.95)
+    }
+
+    private func swiftUICenter(for appKitRect: NSRect) -> CGPoint {
+        CGPoint(x: appKitRect.midX, y: FloaterModel.panelSize.height - appKitRect.midY)
     }
 
     var body: some View {
-        let size = model.pillSize
-        let radius = model.cornerRadius
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let panelSize = FloaterModel.panelSize
+        let crowRect = model.phase == .hidden ? model.restingCrowRect : model.activeCrowRect
+        let crowOnRight = model.horizontalAnchor == .trailing
 
-        ZStack(alignment: pillAlignment) {
+        ZStack(alignment: .topLeading) {
             Color.clear
-            ZStack {
-                shape
-                    .fill(surfaceFill)
-                    .overlay(
-                        shape.fill(
-                            LinearGradient(
-                                colors: [.white.opacity(isRestingBadge ? 0.10 : 0.09), .clear],
-                                startPoint: .top,
-                                endPoint: .center
-                            )
-                        )
-                        .allowsHitTesting(false)
-                    )
-                    .overlay(
-                        shape.strokeBorder(borderStrokeColor, lineWidth: model.phase == .listening ? 1.0 : 0.75)
-                            .allowsHitTesting(false)
-                    )
-                    .shadow(
-                        color: .black.opacity(isRestingBadge ? 0.34 : 0.46),
-                        radius: isRestingBadge ? 8 : 13,
-                        y: isRestingBadge ? 3 : 5
-                    )
-                    .shadow(
-                        color: model.phase == .listening ? Color.corvanibBone.opacity(0.12) : .clear,
-                        radius: 10,
-                        y: 0
-                    )
 
-                pillContent
-                    .clipShape(shape)
+            if model.phase != .hidden {
+                activeBarLayer(crowOnRight: crowOnRight)
             }
-            .frame(width: size.width, height: size.height)
-            .scaleEffect(model.isDragging && model.phase == .hidden ? 1.05 : 1.0)
-            .contentShape(shape)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 6)
-                    .onChanged { _ in onDragChanged() }
-                    .onEnded { _ in onDragEnded() }
-            )
+
+            // Single persistent corvid across resting & active phases — exact same size,
+            // smoothly lifting onto the bar's top rim as the bar glides in beneath its talons.
+            corvidCompanionLayer(crowRect: crowRect, facingLeft: crowOnRight)
         }
-        .padding(.horizontal, FloaterModel.padX)
-        .padding(.vertical, FloaterModel.padY)
-        .frame(width: FloaterModel.panelSize.width, height: FloaterModel.panelSize.height, alignment: pillAlignment)
+        .frame(width: panelSize.width, height: panelSize.height)
         .animation(animation, value: model.phase)
         .animation(animation, value: model.hasLivePreview)
-        .animation(animation, value: model.isExpandedIdle)
         .animation(animation, value: model.isHovered)
         .animation(animation, value: model.isDragging)
+        .animation(animation, value: model.floaterSize)
         .environment(\.colorScheme, .dark)
     }
 
-    @ViewBuilder private var pillContent: some View {
+    private func corvidCompanionLayer(crowRect: NSRect, facingLeft: Bool) -> some View {
+        let isResting = model.phase == .hidden
+        return Button {
+            guard !model.suppressNextClick else { return }
+            if model.phase == .hidden || model.phase == .listening {
+                controller.toggleDictationFromOverlay()
+            }
+        } label: {
+            companionCrow(
+                size: crowRect.width,
+                facingLeft: facingLeft,
+                showGroundShadow: isResting
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(FloaterPressButtonStyle())
+        .frame(width: crowRect.width, height: crowRect.height)
+        .overlay {
+            CrowPizazzOverlay(
+                phase: model.phase,
+                isHovered: model.isHovered,
+                isDragging: model.isDragging,
+                isCelebratingPaste: model.isCelebratingPaste,
+                audioLevel: controller.audioLevel,
+                crowOriginOffset: .zero,
+                species: model.corvidSpecies
+            )
+            .frame(width: crowRect.width + 44, height: crowRect.height + 44)
+            .allowsHitTesting(false)
+        }
+        .scaleEffect(model.isDragging && isResting ? 1.05 : 1.0)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 6)
+                .onChanged { _ in onDragChanged() }
+                .onEnded { _ in onDragEnded() }
+        )
+        .position(swiftUICenter(for: crowRect))
+        .help(String(localized: "Click to dictate. Drag to move to any edge or corner, or right-click for options.", comment: "Tooltip on the resting floating pixel crow."))
+        .accessibilityLabel(String(localized: "Start Dictation", comment: "Accessibility label for the resting floating Corvanib logo."))
+    }
+
+    private func activeBarLayer(crowOnRight: Bool) -> some View {
+        let barRect = model.activeBarRect
+        let shape = RoundedRectangle(cornerRadius: model.cornerRadius, style: .continuous)
+
+        return ZStack {
+            shape
+                .fill(surfaceFill)
+                .overlay(
+                    FloaterBayerSurface(
+                        phase: model.phase,
+                        audioLevel: controller.audioLevel,
+                        crowOnRight: crowOnRight
+                    )
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+                )
+                .overlay(
+                    shape.fill(
+                        LinearGradient(
+                            colors: [.white.opacity(0.09), .clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+                    .allowsHitTesting(false)
+                )
+                .overlay(
+                    shape.strokeBorder(borderStrokeColor, lineWidth: model.phase == .listening ? 1.0 : 0.85)
+                        .allowsHitTesting(false)
+                )
+                .shadow(color: .black.opacity(0.46), radius: 12, y: 4)
+                .shadow(
+                    color: model.phase == .listening ? Color.corvanibBone.opacity(0.11) : .clear,
+                    radius: 9,
+                    y: 0
+                )
+
+            activePillContent
+                .clipShape(shape)
+        }
+        .frame(width: barRect.width, height: barRect.height)
+        .contentShape(shape)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 6)
+                .onChanged { _ in onDragChanged() }
+                .onEnded { _ in onDragEnded() }
+        )
+        .position(swiftUICenter(for: barRect))
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+    }
+
+    @ViewBuilder private var activePillContent: some View {
         Group {
             switch model.phase {
             case .hidden:
-                if model.isExpandedIdle {
-                    readyContent
-                } else {
-                    restingBadgeContent
-                }
+                EmptyView()
             case .listening:
                 listeningContent
             case .working(let label):
@@ -991,7 +1253,7 @@ struct FloatingPillView: View {
 
     private var contentIdentity: String {
         switch model.phase {
-        case .hidden: model.isExpandedIdle ? "ready-\(model.horizontalAnchor == .trailing ? "r" : "l")" : "resting"
+        case .hidden: "hidden"
         case .listening: "listening"
         case .working: "working"
         case .pasted: "pasted"
@@ -999,85 +1261,19 @@ struct FloatingPillView: View {
         }
     }
 
-    /// Minimal Corvanib line-art mark with airy whitespace inside a 36×36 obsidian medallion.
-    private var logoGlyph: some View {
-        Image("MenuBarIcon")
-            .renderingMode(.template)
-            .resizable()
-            .interpolation(.high)
-            .aspectRatio(contentMode: .fit)
-            .frame(width: 17, height: 17)
-            .foregroundStyle(Color.corvanibBone)
-    }
-
-    private var restingBadgeContent: some View {
-        Button {
-            guard !model.suppressNextClick else { return }
-            controller.toggleDictationFromOverlay()
-        } label: {
-            ZStack {
-                Color.clear
-                logoGlyph
-                if !controller.permissionsReady || !controller.modelsReady {
-                    Circle()
-                        .fill(Color.corvanibAmber)
-                        .frame(width: 5, height: 5)
-                        .offset(x: 9, y: -9)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Circle())
-        }
-        .buttonStyle(FloaterPressButtonStyle())
-        .accessibilityLabel(String(localized: "Start Dictation", comment: "Accessibility label for the resting floating Corvanib logo."))
-    }
-
-    /// Expands smoothly from the logo; keeps the logo anchored on whichever edge the pill sits near.
-    private var readyContent: some View {
-        let logoOnRight = model.horizontalAnchor == .trailing
-        return Button {
-            guard !model.suppressNextClick else { return }
-            controller.toggleDictationFromOverlay()
-        } label: {
-            HStack(spacing: 8) {
-                if logoOnRight {
-                    startMicBadge
-                    Text("Dictate")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Spacer(minLength: 2)
-                    logoGlyph
-                        .frame(width: 24, height: 24)
-                } else {
-                    logoGlyph
-                        .frame(width: 24, height: 24)
-                    Text("Dictate")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Spacer(minLength: 2)
-                    startMicBadge
-                }
-            }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(FloaterPressButtonStyle())
-        .help(String(localized: "Click to start dictating. Drag to move to any edge or corner, or right-click for options.", comment: "Tooltip on the expanded floating pill."))
-        .accessibilityLabel(String(localized: "Start Dictation", comment: "Accessibility label for the start dictation button on the floating pill."))
-    }
-
-    private var startMicBadge: some View {
-        ZStack {
-            Circle()
-                .fill(LinearGradient(colors: [Color.corvanibBone, Color.corvanibAsh], startPoint: .top, endPoint: .bottom))
-            Image(systemName: "mic.fill")
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(Color.black)
-        }
-        .frame(width: 24, height: 24)
+    private func companionCrow(size: CGFloat, facingLeft: Bool, showGroundShadow: Bool = false) -> some View {
+        LivingPixelCrow(
+            phase: model.phase,
+            isHovered: model.isHovered,
+            isDragging: model.isDragging,
+            isCelebratingPaste: model.isCelebratingPaste,
+            audioLevel: controller.audioLevel,
+            facingLeft: facingLeft,
+            size: size,
+            species: model.corvidSpecies,
+            showGroundShadow: showGroundShadow,
+            needsSetup: !controller.permissionsReady || !controller.modelsReady
+        )
     }
 
     private var listeningContent: some View {
@@ -1085,10 +1281,10 @@ struct FloatingPillView: View {
             HStack(spacing: 8) {
                 FloaterCircleButton(
                     symbol: "xmark",
-                    symbolSize: 10,
-                    diameter: 26,
-                    foreground: .white.opacity(0.88),
-                    background: .white.opacity(0.12),
+                    symbolSize: 9.5,
+                    diameter: 24,
+                    foreground: .white.opacity(0.84),
+                    background: .white.opacity(0.11),
                     hoverBackground: .white.opacity(0.22),
                     help: String(localized: "Cancel dictation (Esc)", comment: "Tooltip on the cancel button while the floating pill is listening."),
                     accessibilityLabel: String(localized: "Cancel Dictation", comment: "Accessibility label for discarding a recording from the floating pill.")
@@ -1099,14 +1295,14 @@ struct FloatingPillView: View {
 
                 DitheredAudioWave(controller: controller, dotPitch: 2.0)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 28)
+                    .frame(height: 26)
 
                 ListeningTimer(start: controller.listeningStartedAt, limit: controller.activeMaximumDuration)
 
                 FloaterCircleButton(
                     symbol: "stop.fill",
-                    symbolSize: 10,
-                    diameter: 26,
+                    symbolSize: 9.5,
+                    diameter: 24,
                     foreground: .white,
                     background: islandRed,
                     hoverBackground: islandRed.opacity(0.85),
@@ -1118,12 +1314,12 @@ struct FloatingPillView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: 40)
+            .frame(height: 36)
 
             if model.hasLivePreview {
                 LivePreviewLine(text: model.livePreview, fontSize: 11.5)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 4)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 5)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1132,16 +1328,13 @@ struct FloatingPillView: View {
     private func workingContent(label: String) -> some View {
         HStack(spacing: 8) {
             IslandSpinner(leadingPadding: 2)
-            Image(systemName: "sparkles")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.corvanibBone)
             ShimmerText(text: label)
             if model.isHovered {
                 Spacer(minLength: 2)
                 FloaterCircleButton(
                     symbol: "xmark",
                     symbolSize: 9,
-                    diameter: 22,
+                    diameter: 20,
                     foreground: .white.opacity(0.75),
                     background: .white.opacity(0.10),
                     hoverBackground: .white.opacity(0.20),
@@ -1160,12 +1353,6 @@ struct FloatingPillView: View {
 
     private func pastedContent(preview: String, app: String?, seconds: Double?, verb: String) -> some View {
         HStack(spacing: 10) {
-            ZStack {
-                Circle().fill(LinearGradient(colors: [Color.corvanibBone, Color.corvanibAsh], startPoint: .top, endPoint: .bottom))
-                Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Color.black)
-            }
-            .frame(width: 20, height: 20)
-
             VStack(alignment: .leading, spacing: 2) {
                 Text(preview)
                     .font(.system(size: 13, weight: .medium))
@@ -1175,12 +1362,12 @@ struct FloatingPillView: View {
                 HStack(spacing: 6) {
                     Text(app.map { "\(verb) · \($0)" } ?? verb)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.58))
+                        .foregroundStyle(Color.corvanibGreen.opacity(0.92))
                         .lineLimit(1)
                     if let seconds {
                         Text(String(format: "%.1f s", seconds))
                             .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.38))
+                            .foregroundStyle(.white.opacity(0.42))
                     }
                 }
             }
@@ -1192,11 +1379,8 @@ struct FloatingPillView: View {
     }
 
     private func errorContent(title: String, message: String, action: IslandAction?) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: "mic.slash")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(islandRed)
                 Text(title)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(islandRed)
@@ -1217,8 +1401,8 @@ struct FloatingPillView: View {
             }
             HStack(spacing: 8) {
                 Text(message)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.90))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
@@ -1230,16 +1414,16 @@ struct FloatingPillView: View {
                         Text(action.label)
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .frame(height: 24)
-                            .background(.white.opacity(0.15), in: .capsule)
+                            .padding(.horizontal, 9)
+                            .frame(height: 23)
+                            .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

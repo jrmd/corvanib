@@ -288,7 +288,27 @@ private struct GeneralSettings: View {
                         }()
                     )
                 }
+                VStack(alignment: .leading, spacing: 10) {
+                    SettingLabel(
+                        title: "Companion",
+                        subtitle: "Pick any of the 8 UK corvid species for your floating companion and Murder Mode flock."
+                    )
+                    CorvidCompanionPicker(selection: $controller.corvidSpecies)
+                }
                 if controller.overlayStyle == .floater {
+                    LabeledContent {
+                        Picker("Companion size", selection: $controller.floaterSize) {
+                            ForEach(FloaterSize.allCases) { option in
+                                Text(verbatim: option.localizedName).tag(option)
+                            }
+                        }
+                        .labelsHidden().pickerStyle(.segmented).fixedSize().controlSize(.small)
+                    } label: {
+                        SettingLabel(
+                            title: "Size",
+                            subtitle: "Choose how big your perched pixel companion sits on your desktop."
+                        )
+                    }
                     LabeledContent {
                         Button("Reset to Bottom Center") { controller.resetFloaterPosition() }
                             .controlSize(.small)

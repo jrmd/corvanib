@@ -234,6 +234,22 @@ final class AppController: ObservableObject {
         }
     }
     @Published var hasCustomFloaterPosition = FloaterPosition.hasSaved
+    @Published var floaterSize: FloaterSize = FloaterSize.load() {
+        didSet {
+            guard floaterSize != oldValue else { return }
+            UserDefaults.standard.set(floaterSize.rawValue, forKey: FloaterSize.defaultsKey)
+            DiagnosticLog.log(.settings, "floater size \(floaterSize.rawValue)")
+            OverlayPresenter.shared.updateFloaterSize(floaterSize)
+        }
+    }
+    @Published var corvidSpecies: CorvidSpecies = CorvidSpecies.load() {
+        didSet {
+            guard corvidSpecies != oldValue else { return }
+            corvidSpecies.save()
+            DiagnosticLog.log(.settings, "corvid companion \(corvidSpecies.rawValue)")
+            OverlayPresenter.shared.updateCorvidSpecies(corvidSpecies)
+        }
+    }
     var openSettingsHandler: (() -> Void)?
     weak var menuBarWindow: NSWindow?
     private var lastTargetApplication: NSRunningApplication?
@@ -1214,6 +1230,15 @@ final class AppController: ObservableObject {
     func openMurderMode() {
         closeMenuBarWindowIfOpen()
         MurderModeWindowPresenter.shared.show(controller: self)
+    }
+
+    func startMurderModeMeeting() {
+        closeMenuBarWindowIfOpen()
+        MurderModeWindowPresenter.shared.show(controller: self)
+        // Wait one run-loop turn so the window is visible before the pixel-art crow flock sweeps across it.
+        DispatchQueue.main.async { [weak self] in
+            self?.murderMode.startMeeting()
+        }
     }
 
     func toggleMurderMode() {

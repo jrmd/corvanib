@@ -203,14 +203,27 @@ final class OverlayPresenter {
         floater.resetPosition(screen: targetScreen())
     }
 
+    func updateFloaterSize(_ size: FloaterSize) {
+        floater.updateSize(size, screen: targetScreen())
+    }
+
+    func updateCorvidSpecies(_ species: CorvidSpecies) {
+        floater.updateSpecies(species)
+    }
+
     /// Hides the active state at once, for a dictation the user abandoned (the floater returns to its resting sliver).
     func dismiss() { hide() }
 
     func showPasted(text: String, appName: String?, seconds: Double?,
                     verb: String = String(localized: "Pasted", comment: "Overlay label after a dictation was pasted into the frontmost app.")) {
+        if activeStyle == .floater {
+            dismissTask?.cancel()
+            floater.celebratePaste()
+            return
+        }
         let flat = text.replacingOccurrences(of: "\n", with: " ")
         show(.pasted(preview: String(flat.prefix(120)), app: appName, seconds: seconds, verb: verb))
-        scheduleDismiss(after: activeStyle == .floater ? 1.8 : 1.6)
+        scheduleDismiss(after: 1.6)
     }
 
     #if DEBUG
