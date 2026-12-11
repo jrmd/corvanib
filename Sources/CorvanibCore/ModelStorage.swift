@@ -377,10 +377,111 @@ public enum CleanupLevel: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Speaker diarization models Corvanib runs through FluidAudio (NVIDIA Nemotron 3 Diarization).
+public enum DiarizationModel: String, CaseIterable, Identifiable, Sendable {
+    /// 2.88 s latency streaming preset: recommended default for live Murder Mode speaker attribution.
+    case nemotron3Fast32
+    /// 10.56 s latency streaming preset: highest speaker counting accuracy among monolithic presets.
+    case nemotron3Fast128
+    /// Compact INT8 split-graph preset (~95 MB, 100% ANE, 10.56 s latency).
+    case nemotron3Compact128
+
+    public static let `default`: DiarizationModel = .nemotron3Fast32
+    public var id: String { rawValue }
+
+    public var nemotronConfig: Nemotron3Config {
+        switch self {
+        case .nemotron3Fast32: .fast32
+        case .nemotron3Fast128: .fast128
+        case .nemotron3Compact128:
+            Nemotron3Config.preset(named: "c128-split-w8a8")
+                ?? Nemotron3Config(
+                    chunkLen: 128, chunkRightContext: 4, fifoLen: 40, spkcacheUpdatePeriod: 40,
+                    modelFileName: "Nemotron3Diarizer_c128_split_w8a8.mlmodelc", splitGraph: true)
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .nemotron3Fast32: "Nemotron 3 Diarization (fast32)"
+        case .nemotron3Fast128: "Nemotron 3 Diarization (fast128)"
+        case .nemotron3Compact128: "Nemotron 3 Diarization Compact (c128)"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .nemotron3Fast32: "Nemotron 3 (fast32)"
+        case .nemotron3Fast128: "Nemotron 3 (fast128)"
+        case .nemotron3Compact128: "Nemotron 3 (c128-w8a8)"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .nemotron3Fast32: "NVIDIA · ~3 s latency · live speaker attribution"
+        case .nemotron3Fast128: "NVIDIA · ~10.6 s latency · highest speaker accuracy"
+        case .nemotron3Compact128: "NVIDIA · ~10.6 s latency · INT8 compact · ANE"
+        }
+    }
+
+    public var approximateBytes: Int64 {
+        switch self {
+        case .nemotron3Fast32: 190_000_000
+        case .nemotron3Fast128: 190_000_000
+        case .nemotron3Compact128: 95_000_000
+        }
+    }
+
+    public var licenceURL: URL {
+        URL(string: "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml")!
+    }
+
+    /// Root FluidAudio repository directory containing shared `.bin` assets and preset bundles.
+    public var directory: URL { ModelStorage.diarizationFolder }
+
+    /// Path to this preset's compiled `.mlmodelc` bundle inside `directory`.
+    public var bundleURL: URL { bundleURL(in: directory) }
+
+    public func bundleURL(in root: URL) -> URL {
+        let config = nemotronConfig
+        return root
+            .appendingPathComponent(config.hubSubdirectory, isDirectory: true)
+            .appendingPathComponent(config.modelFileName, isDirectory: true)
+    }
+
+    public var isInstalled: Bool { isInstalled(in: directory) }
+
+    /// Matches FluidAudio's `Nemotron3Models.loadFromHuggingFace` completeness and version checks.
+    public func isInstalled(in root: URL) -> Bool {
+        let fm = FileManager.default
+        let config = nemotronConfig
+        let bundle = bundleURL(in: root)
+        guard fm.fileExists(atPath: bundle.appendingPathComponent("coremldata.bin").path) else { return false }
+        guard fm.fileExists(atPath: root.appendingPathComponent(ModelNames.Nemotron3.silenceEmbeddingFile).path) else { return false }
+        if config.splitGraph {
+            guard fm.fileExists(atPath: root.appendingPathComponent(ModelNames.Nemotron3.preEncodeProjectionFile).path) else { return false }
+        }
+        let versionURL = root.appendingPathComponent(ModelNames.Nemotron3.weightsVersionFile)
+        guard let cached = try? String(contentsOf: versionURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            cached == ModelNames.Nemotron3.weightsVersion else { return false }
+        return true
+    }
+
+    public var installedBytes: Int64 { installedBytes(in: directory) }
+
+    public func installedBytes(in root: URL) -> Int64 {
+        ModelStorage.bytes(at: bundleURL(in: root))
+    }
+}
+
 public enum ModelStorage {
     public static var tidyFolder: URL { AppStorage.shared.modelsDirectory }
     /// Parent folder FluidAudio keeps its speech models in.
     public static var speechFolder: URL { MLModelConfigurationUtils.defaultModelsDirectory() }
+    /// FluidAudio cache folder holding Nemotron 3 diarization bundles and shared root assets.
+    public static var diarizationFolder: URL { MLModelConfigurationUtils.defaultModelsDirectory(for: .nemotron3Diarization) }
 
     public static func bytes(at url: URL) -> Int64 {
         let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey]
@@ -396,7 +497,37 @@ public enum ModelStorage {
     }
 
     public static var totalBytesUsed: Int64 {
-        SpeechModel.allCases.reduce(0) { $0 + $1.installedBytes } + bytes(at: tidyFolder)
+        SpeechModel.allCases.reduce(0) { $0 + $1.installedBytes } + bytes(at: diarizationFolder) + bytes(at: tidyFolder)
+    }
+
+    public static func remove(_ model: DiarizationModel, in root: URL = diarizationFolder) throws {
+        let fm = FileManager.default
+        let bundle = model.bundleURL(in: root)
+        if fm.fileExists(atPath: bundle.path) { try fm.removeItem(at: bundle) }
+        // Prune empty subdirectory levels (`monolithic/v2` -> `monolithic`, or `split`) up to `root`.
+        var parent = bundle.deletingLastPathComponent()
+        let rootPath = root.standardizedFileURL.path
+        while parent.standardizedFileURL.path != rootPath,
+              parent.standardizedFileURL.path.hasPrefix(rootPath + "/"),
+              let contents = try? fm.contentsOfDirectory(atPath: parent.path), contents.isEmpty {
+            try? fm.removeItem(at: parent)
+            parent = parent.deletingLastPathComponent()
+        }
+        // Drop split-only projection asset if no split preset remains, and drop shared root assets if all presets are gone.
+        let remaining = DiarizationModel.allCases.filter { fm.fileExists(atPath: $0.bundleURL(in: root).path) }
+        if !remaining.contains(where: \.nemotronConfig.splitGraph) {
+            let proj = root.appendingPathComponent(ModelNames.Nemotron3.preEncodeProjectionFile)
+            if fm.fileExists(atPath: proj.path) { try? fm.removeItem(at: proj) }
+        }
+        if remaining.isEmpty {
+            for asset in [ModelNames.Nemotron3.silenceEmbeddingFile, ModelNames.Nemotron3.weightsVersionFile] {
+                let path = root.appendingPathComponent(asset)
+                if fm.fileExists(atPath: path.path) { try? fm.removeItem(at: path) }
+            }
+            if let contents = try? fm.contentsOfDirectory(atPath: root.path), contents.isEmpty {
+                try? fm.removeItem(at: root)
+            }
+        }
     }
 
     public static func remove(_ model: SpeechModel) throws {

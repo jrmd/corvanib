@@ -54,6 +54,8 @@
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Corvanib uses system audio to transcribe meeting participants locally on your Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Corvanib uses the microphone to transcribe your dictation locally.</string>
 	<key>SUEnableAutomaticChecks</key>

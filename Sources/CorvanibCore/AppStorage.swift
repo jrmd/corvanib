@@ -10,6 +10,8 @@ public final class AppStorage: @unchecked Sendable {
     public static let devFolderName = "Corvanib (dev)"
     public static let legacyFolderName = "Murmur"
     public static let legacyDevFolderName = "Murmur (dev)"
+    public static let meetingsFolderName = "Corvanib Meetings"
+    public static let devMeetingsFolderName = "Corvanib Meetings (dev)"
 
     /// Legacy local GGUF file names mapped to their current Corvanib names.
     public static let legacyModelFileNames: [(legacy: String, current: String)] = [
@@ -98,6 +100,22 @@ public final class AppStorage: @unchecked Sendable {
     /// Folder holding `stats.json` (separate for Debug builds, matching `dictionary.json`).
     public func statsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
         dictionaryDirectory(isDev: isDev)
+    }
+
+    /// Default user-visible folder for saved Murder Mode meeting Markdown files.
+    public func defaultMeetingsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+        return documents.appendingPathComponent(isDev ? Self.devMeetingsFolderName : Self.meetingsFolderName, isDirectory: true)
+    }
+
+    /// Temporary crash-recovery audio scratch directory under `~/Library/Caches/Corvanib`, deleted on save.
+    public func meetingScratchDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true)
+        return caches
+            .appendingPathComponent(Self.folderName, isDirectory: true)
+            .appendingPathComponent(isDev ? "murder-mode-active-dev" : "murder-mode-active", isDirectory: true)
     }
 
     private func migrateLocked(isDev: Bool) -> MigrationReport {

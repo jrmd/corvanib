@@ -12,7 +12,7 @@ import Darwin
 /// marker file lives for the length of a session; if it is still there at the next launch, the previous run
 /// ended without a clean quit.
 public final class DiagnosticLog: @unchecked Sendable {
-    public enum Category: String { case app, settings, models, audio, pipeline, cleanup, insert, hotkey, crash }
+    public enum Category: String { case app, settings, models, audio, pipeline, cleanup, insert, hotkey, meeting, crash }
 
     public static let shared = DiagnosticLog()
     /// A log that has not begun a session ignores everything, so tests and previews never touch the real file.
