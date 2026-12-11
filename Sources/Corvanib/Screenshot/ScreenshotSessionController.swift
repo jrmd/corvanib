@@ -119,6 +119,10 @@ final class ScreenshotSessionController: ObservableObject {
         }
     }
 
+    var isEditorKeyWindow: Bool {
+        editorWindowController?.isEditorKeyWindow ?? false
+    }
+
     func closeEditor() {
         editorState?.cancelVoiceAnnotationIfNeeded()
         editorWindowController?.closeWindow()

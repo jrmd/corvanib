@@ -75,7 +75,9 @@ final class AppController: ObservableObject {
     @Published private(set) var liveTranscript = "" {
         didSet {
             guard liveTranscript != oldValue else { return }
-            OverlayPresenter.shared.updateLiveTranscript(controller: self)
+            if pendingVoiceAnnotation == nil {
+                OverlayPresenter.shared.updateLiveTranscript(controller: self)
+            }
         }
     }
     @Published private(set) var microphoneLevel: Float = 0
@@ -380,6 +382,7 @@ final class AppController: ObservableObject {
     let stats: DictationStatsStore
     let pipeline: DictationPipeline
     let murderMode: MurderModeController
+    private(set) lazy var screenshotSession: ScreenshotSessionController = makeScreenshotSession()
     private var appearanceObservation: NSKeyValueObservation?
     private var hotkeyMonitor: HotkeyMonitor?
     private var hotkeyTrigger = ShortcutTrigger()
@@ -581,6 +584,7 @@ final class AppController: ObservableObject {
         )
         murderMode = MurderModeController(dictationPipeline: pipeline, dictionary: store)
         murderMode.attach(appController: self)
+        configureScreenshots()
         Task.detached(priority: .utility) { MeetingPipeline.cleanupOrphanedScratch() }
         deviceObserver = AudioDevices.observeChanges { [weak self] in Task { @MainActor in self?.devicesChanged() } }
         refreshPermissions()
@@ -595,7 +599,17 @@ final class AppController: ObservableObject {
         hotkeyMonitor = HotkeyMonitor { [weak self] tracker in self?.handleShortcuts(tracker) }
         hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey, screenshotHotkey]
         hotkeyMonitor?.onEscape = { [weak self] in
-            Task { @MainActor in self?.cancelDictation() }
+            Task { @MainActor in
+                guard let self else { return }
+                if self.screenshotSession.isCapturing {
+                    self.screenshotSession.cancelCapture()
+                    return
+                }
+                if self.screenshotSession.isEditorKeyWindow && self.pendingVoiceAnnotation != nil {
+                    return
+                }
+                self.cancelDictation()
+            }
         }
         hotkeyMonitor?.onForceRelease = { [weak self] in
             self?.handleForcedHotkeyRelease()
@@ -963,6 +977,9 @@ final class AppController: ObservableObject {
         if rewriteAction == .stop {
             DiagnosticLog.log(.hotkey, "forced release ended active rewrite press")
             enqueueFlow { await self.finishRewriteRecording() }
+        }
+        if pendingVoiceAnnotation != nil {
+            _ = onGlobalDictationForScreenshotEditor?(false)
         }
     }
 
@@ -1377,6 +1394,10 @@ final class AppController: ObservableObject {
 
     func cancelActiveFlowForVoiceAnnotation() {
         flowTask?.cancel()
+    }
+
+    func suppressNextPipelineErrorForVoiceAnnotation() {
+        ignoreNextPipelineError = true
     }
 
     func bumpStorageRevision() {

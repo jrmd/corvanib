@@ -2,7 +2,7 @@ import AppKit
 import CorvanibCore
 import Foundation
 
-extension AppController {
+extension AppController: ScreenshotVoiceBridge {
     struct PendingVoiceAnnotation {
         let id: UUID
         let onComplete: @MainActor (String) -> Void
@@ -132,7 +132,7 @@ extension AppController {
             DiagnosticLog.log(.app, "voice annotation begin cancelled")
         } catch {
             DiagnosticLog.log(.app, "voice annotation begin failed: \(DiagnosticLog.describe(error))")
-            finishVoiceAnnotationWithError(id: id, message: AppController.localizedMessage(for: error))
+            finishVoiceAnnotationWithError(id: id, message: AppController.localizedMessage(for: error), fromPipelineError: true)
         }
     }
 
@@ -159,7 +159,7 @@ extension AppController {
             DiagnosticLog.log(.app, "voice annotation finish cancelled")
         } catch {
             DiagnosticLog.log(.app, "voice annotation finish failed: \(DiagnosticLog.describe(error))")
-            finishVoiceAnnotationWithError(id: pending.id, message: AppController.localizedMessage(for: error))
+            finishVoiceAnnotationWithError(id: pending.id, message: AppController.localizedMessage(for: error), fromPipelineError: true)
         }
     }
 
@@ -177,8 +177,11 @@ extension AppController {
         pending.onCancel()
     }
 
-    private func finishVoiceAnnotationWithError(id: UUID, message: String) {
+    private func finishVoiceAnnotationWithError(id: UUID, message: String, fromPipelineError: Bool = false) {
         guard let pending = pendingVoiceAnnotation, pending.id == id else { return }
+        if fromPipelineError {
+            suppressNextPipelineErrorForVoiceAnnotation()
+        }
         pendingVoiceAnnotation = nil
         voiceAnnotationPhase = .idle
         pending.onError(message)
