@@ -489,6 +489,14 @@ final class ScreenshotEditorState: ObservableObject {
         editingTextBeforeDoc = nil
         editingTextIsNewItem = false
 
+        // If voice transcription is still in flight for this empty item, keep it alive
+        // until transcription finishes (restoring `before` if it ends empty, errors, or cancels).
+        if trimmed.isEmpty, case .transcribing(let activeID, _) = voicePhase, activeID == id {
+            voicePhase = .transcribing(itemID: id, isNewCallout: true)
+            voiceBeforeDoc = before
+            return
+        }
+
         guard let item = document.items.first(where: { $0.id == id }) else { return }
 
         if trimmed.isEmpty {
@@ -917,6 +925,9 @@ final class ScreenshotEditorState: ObservableObject {
 
     @discardableResult
     func copyToClipboard() -> Bool {
+        if voicePhase.isActive {
+            cancelVoiceAnnotation()
+        }
         if editingTextItemID != nil {
             commitEditingText()
         }
@@ -966,6 +977,9 @@ final class ScreenshotEditorState: ObservableObject {
     }
 
     func saveQuick() {
+        if voicePhase.isActive {
+            cancelVoiceAnnotation()
+        }
         if editingTextItemID != nil {
             commitEditingText()
         }
@@ -1001,6 +1015,9 @@ final class ScreenshotEditorState: ObservableObject {
     }
 
     func saveAs(relativeTo window: NSWindow?) {
+        if voicePhase.isActive {
+            cancelVoiceAnnotation()
+        }
         if editingTextItemID != nil {
             commitEditingText()
         }

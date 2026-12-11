@@ -1268,6 +1268,7 @@ private struct EditorToastPill: View {
 @MainActor
 private final class CanvasRenderCache: ObservableObject {
     private struct Key: Equatable {
+        let baseImageID: ObjectIdentifier
         let document: AnnotationDocument
         let scale: CGFloat
     }
@@ -1290,7 +1291,7 @@ private final class CanvasRenderCache: ObservableObject {
             renderDoc = renderDoc.removing(itemID: hiddenItemID)
         }
 
-        let key = Key(document: renderDoc, scale: scale)
+        let key = Key(baseImageID: ObjectIdentifier(baseImage), document: renderDoc, scale: scale)
         if key == lastKey, let cached = lastImage {
             return cached
         }

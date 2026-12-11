@@ -52,7 +52,7 @@ final class AppController: ObservableObject {
         didSet {
             // Every way out of listening passes here, before the stop sound, so the speakers are back for it.
             if oldValue == .listening && status != .listening { restoreOutput() }
-            if pendingVoiceAnnotation == nil {
+            if !isVoiceAnnotationOverlaySuppressed {
                 OverlayPresenter.shared.update(controller: self)
             }
             // Every dictation restarts the countdown once it settles, and any work stops it.
@@ -75,7 +75,7 @@ final class AppController: ObservableObject {
     @Published private(set) var liveTranscript = "" {
         didSet {
             guard liveTranscript != oldValue else { return }
-            if pendingVoiceAnnotation == nil {
+            if !isVoiceAnnotationOverlaySuppressed {
                 OverlayPresenter.shared.updateLiveTranscript(controller: self)
             }
         }
@@ -399,6 +399,13 @@ final class AppController: ObservableObject {
     /// Active Screenshot Editor voice-annotation callbacks; nil during normal dictation.
     var pendingVoiceAnnotation: PendingVoiceAnnotation?
     @Published var voiceAnnotationPhase: VoiceAnnotationPhase = .idle
+    /// Keeps the main dictation overlay suppressed while a voice annotation is active or draining to `.idle`.
+    var isSuppressingOverlayForVoiceAnnotation = false
+    /// Tracks whether `stateTask` already consumed `.error` for the current voice annotation before its `catch` block ran.
+    var voiceAnnotationErrorConsumed = false
+    var isVoiceAnnotationOverlaySuppressed: Bool {
+        pendingVoiceAnnotation != nil || isSuppressingOverlayForVoiceAnnotation
+    }
     /// True while either dictation shortcut is down.
     private var heldHotkey: Bool { hotkeyTrigger.isActive || alternateTrigger.isActive }
     private var stateTask: Task<Void, Never>?
@@ -1037,6 +1044,8 @@ final class AppController: ObservableObject {
             showOnboarding = true
             return
         }
+        clearVoiceAnnotationOverlaySuppression()
+        ignoreNextPipelineError = false
         errorMessage = nil
         lastError = nil
         notice = nil
@@ -1396,8 +1405,18 @@ final class AppController: ObservableObject {
         flowTask?.cancel()
     }
 
-    func suppressNextPipelineErrorForVoiceAnnotation() {
-        ignoreNextPipelineError = true
+    func beginVoiceAnnotationOverlaySuppression() {
+        isSuppressingOverlayForVoiceAnnotation = true
+        voiceAnnotationErrorConsumed = false
+    }
+
+    func clearVoiceAnnotationOverlaySuppression() {
+        isSuppressingOverlayForVoiceAnnotation = false
+        voiceAnnotationErrorConsumed = false
+    }
+
+    func resetPipelineErrorSuppression() {
+        ignoreNextPipelineError = false
     }
 
     func bumpStorageRevision() {
@@ -1565,7 +1584,7 @@ final class AppController: ObservableObject {
     func clearErrorMessage() { errorMessage = nil }
     func setReloadingForDictation(_ active: Bool) {
         isReloadingForDictation = active
-        if pendingVoiceAnnotation == nil {
+        if !isVoiceAnnotationOverlaySuppressed {
             OverlayPresenter.shared.update(controller: self)
         }
     }
@@ -1850,6 +1869,9 @@ final class AppController: ObservableObject {
                 case .idle:
                     let wasListening = status == .listening
                     ignoreNextPipelineError = false
+                    if pendingVoiceAnnotation == nil {
+                        clearVoiceAnnotationOverlaySuppression()
+                    }
                     status = .idle
                     if wasListening { resetTriggerSessions() }
                 case .preparing:
@@ -1857,10 +1879,19 @@ final class AppController: ObservableObject {
                     status = .preparing
                 case .listening:
                     ignoreNextPipelineError = false
-                    listeningStartedAt = Date(); status = .listening; muteOutput(after: tick("Tink"))
+                    listeningStartedAt = Date()
+                    let staleCancelledVoice = isSuppressingOverlayForVoiceAnnotation && pendingVoiceAnnotation == nil
+                    status = .listening
+                    if !staleCancelledVoice {
+                        muteOutput(after: tick("Tink"))
+                    }
                 case .transcribing:
                     ignoreNextPipelineError = false
-                    status = .transcribing; tick("Pop")
+                    let staleCancelledVoice = isSuppressingOverlayForVoiceAnnotation && pendingVoiceAnnotation == nil
+                    status = .transcribing
+                    if !staleCancelledVoice {
+                        tick("Pop")
+                    }
                 case .tidying:
                     ignoreNextPipelineError = false
                     status = .tidying
@@ -1872,8 +1903,13 @@ final class AppController: ObservableObject {
                         // The download the user cancelled reports itself as an error; it is not one.
                         ignoreNextPipelineError = false
                         status = .idle
-                    } else if pendingVoiceAnnotation != nil {
+                    } else if isVoiceAnnotationOverlaySuppressed {
                         // Voice annotation surfaces failures directly inside the Screenshot Editor.
+                        if pendingVoiceAnnotation != nil {
+                            voiceAnnotationErrorConsumed = true
+                        } else {
+                            clearVoiceAnnotationOverlaySuppression()
+                        }
                         detachAndResetLiveStream()
                         resetTriggerSessions()
                         status = .idle

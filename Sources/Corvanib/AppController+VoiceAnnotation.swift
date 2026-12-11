@@ -53,12 +53,14 @@ extension AppController: ScreenshotVoiceBridge {
             pendingVoiceAnnotation = nil
             voiceAnnotationPhase = .idle
             previous.onCancel()
+            cancelActiveFlowForVoiceAnnotation()
             enqueueFlow { await self.pipeline.cancel() }
         } else if status != .idle && status != .error {
             onError(AppController.localizedMessage(for: DictationError(.busy, "Dictation is busy.")))
             return
         }
 
+        beginVoiceAnnotationOverlaySuppression()
         let id = UUID()
         pendingVoiceAnnotation = PendingVoiceAnnotation(
             id: id,
@@ -82,12 +84,12 @@ extension AppController: ScreenshotVoiceBridge {
         guard let pending = pendingVoiceAnnotation else { return }
         pendingVoiceAnnotation = nil
         voiceAnnotationPhase = .idle
+        // Keep overlay suppression active until `pipeline.state` settles back to `.idle`
+        // (or normal dictation begins) so in-flight `.listening`/`.transcribing`/`.error` events never pop the overlay.
+        isSuppressingOverlayForVoiceAnnotation = true
         pending.onCancel()
-        if status == .listening {
-            enqueueFlow { await self.pipeline.cancel() }
-        } else if status == .transcribing || status == .tidying {
-            cancelActiveFlowForVoiceAnnotation()
-        }
+        cancelActiveFlowForVoiceAnnotation()
+        enqueueFlow { await self.pipeline.cancel() }
     }
 
     private func beginVoiceAnnotationRecording(id: UUID) async {
@@ -145,6 +147,9 @@ extension AppController: ScreenshotVoiceBridge {
             guard pendingVoiceAnnotation?.id == pending.id else { return }
             pendingVoiceAnnotation = nil
             voiceAnnotationPhase = .idle
+            if status == .idle {
+                clearVoiceAnnotationOverlaySuppression()
+            }
             clearErrorMessage()
             let trimmed = result.final.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
@@ -179,11 +184,11 @@ extension AppController: ScreenshotVoiceBridge {
 
     private func finishVoiceAnnotationWithError(id: UUID, message: String, fromPipelineError: Bool = false) {
         guard let pending = pendingVoiceAnnotation, pending.id == id else { return }
-        if fromPipelineError {
-            suppressNextPipelineErrorForVoiceAnnotation()
-        }
         pendingVoiceAnnotation = nil
         voiceAnnotationPhase = .idle
+        if !fromPipelineError || voiceAnnotationErrorConsumed {
+            clearVoiceAnnotationOverlaySuppression()
+        }
         pending.onError(message)
     }
 }

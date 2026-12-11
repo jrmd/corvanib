@@ -354,6 +354,7 @@ private struct ScreenshotEditorRootView: View {
         VStack(spacing: 0) {
             ScreenshotToolbar(state: state, onSaveAs: onSaveAs)
             ScreenshotCanvasView(state: state)
+                .id(ObjectIdentifier(state))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .ignoresSafeArea(.container, edges: .top)

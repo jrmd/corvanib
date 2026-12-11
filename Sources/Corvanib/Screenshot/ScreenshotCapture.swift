@@ -439,7 +439,7 @@ final class ScreenshotCaptureCoordinator {
             // Exclude our own auxiliary/status windows if any slipped onto layer 0.
             if window.owningApplication?.processID == ownPID {
                 let isOverlay = NSApp.windows.contains {
-                    CGWindowID($0.windowNumber) == window.windowID && ($0 is NSPanel || $0.level != .normal)
+                    UInt32(exactly: $0.windowNumber) == window.windowID && ($0 is NSPanel || $0.level != .normal)
                 }
                 if isOverlay { continue }
             }

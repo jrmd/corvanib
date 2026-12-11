@@ -72,6 +72,8 @@ extension AppController {
             syncTriggerState()
             return
         }
+        clearVoiceAnnotationOverlaySuppression()
+        resetPipelineErrorSuppression()
         clearTransientMessages()
         if !modelsReady && modelsSkipped {
             resetTriggerSessions()
