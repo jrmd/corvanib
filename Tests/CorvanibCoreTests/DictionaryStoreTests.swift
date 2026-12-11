@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 @testable import CorvanibCore
 
 @MainActor
@@ -335,5 +336,141 @@ final class DictionaryStoreTests: XCTestCase {
         XCTAssertEqual(try reimported.importCSV(from: legacyURL), 1)
         XCTAssertEqual(reimported.entries.last?.replacement, "GPUI")
         XCTAssertEqual(reimported.entries.last?.heard, "g p u i")
+    }
+
+    // MARK: Live file-watching reload
+
+    private func waitUntil(timeout: TimeInterval = 3.0, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 25_000_000)
+        }
+        return condition()
+    }
+
+    private func openFileDescriptorCount() -> Int {
+        ((try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd")) ?? []).count
+    }
+
+    func testExternalAtomicWriteReloadsEntries() async throws {
+        let (store, url) = makeStore()
+        store.add(DictionaryEntry(heard: "initial", replacement: "Initial"))
+
+        let external = [
+            DictionaryEntry(heard: "corva nib", replacement: "Corvanib"),
+            DictionaryEntry(heard: "g p u i", replacement: "GPUI")
+        ]
+        try JSONEncoder().encode(external).write(to: url, options: .atomic)
+
+        let reloaded = await waitUntil { store.entries == external }
+        XCTAssertTrue(reloaded, "expected atomic external write to reload entries, got \(store.entries)")
+        XCTAssertNil(store.persistenceError)
+    }
+
+    func testExternalAtomicWriteCreatesMissingParentAndReloads() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("corvanib-dict-deferred-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        folders.append(root)
+        let nestedDir = root.appendingPathComponent("sub/folder", isDirectory: true)
+        let url = nestedDir.appendingPathComponent("dictionary.json")
+
+        let store = DictionaryStore(fileURL: url)
+        XCTAssertTrue(store.entries.isEmpty)
+
+        try FileManager.default.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+        let external = [DictionaryEntry(heard: "late", replacement: "Late")]
+        try JSONEncoder().encode(external).write(to: url, options: .atomic)
+
+        let reloaded = await waitUntil { store.entries == external }
+        XCTAssertTrue(reloaded, "expected watcher to detect newly created parent dir and file")
+    }
+
+    func testExternalNonAtomicWriteReloadsEntries() async throws {
+        let (store, url) = makeStore()
+        store.add(DictionaryEntry(heard: "first", replacement: "First"))
+
+        // Overwrite the existing file in place (non-atomic, same inode).
+        let external = [DictionaryEntry(heard: "in place", replacement: "InPlace")]
+        let data = try JSONEncoder().encode(external)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: data)
+        try handle.close()
+
+        let reloaded = await waitUntil { store.entries == external }
+        XCTAssertTrue(reloaded, "expected non-atomic in-place write to reload entries, got \(store.entries)")
+        XCTAssertNil(store.persistenceError)
+    }
+
+    func testOwnWriteDoesNotTriggerReloadLoop() async throws {
+        let (store, url) = makeStore()
+        var publications = 0
+        let cancellable = store.$entries.dropFirst().sink { _ in publications += 1 }
+        defer { cancellable.cancel() }
+
+        store.add(DictionaryEntry(heard: "mine", replacement: "Mine"))
+        XCTAssertEqual(publications, 1)
+        let attrsBefore = try FileManager.default.attributesOfItem(atPath: url.path)
+        let mtimeBefore = attrsBefore[.modificationDate] as? Date
+
+        // Wait well past both the watcher debounce (250ms) and writer debounce (300ms).
+        try await Task.sleep(nanoseconds: 750_000_000)
+
+        XCTAssertEqual(publications, 1, "own write must not trigger a reload or extra publish")
+        let attrsAfter = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertEqual(attrsAfter[.modificationDate] as? Date, mtimeBefore, "own write must not rewrite disk in a loop")
+    }
+
+    func testExternalInvalidJSONKeepsInMemoryEntriesAndRecovers() async throws {
+        let (store, url) = makeStore()
+        let original = DictionaryEntry(heard: "keep", replacement: "Keep")
+        store.add(original)
+
+        // Write partial/invalid JSON externally.
+        try Data("{\"broken\":".utf8).write(to: url, options: .atomic)
+
+        let warned = await waitUntil { store.persistenceError != nil }
+        XCTAssertTrue(warned, "expected non-destructive warning for invalid external JSON")
+        XCTAssertEqual(store.entries, [original], "in-memory entries must not be wiped on invalid external JSON")
+        XCTAssertTrue(quarantinedFiles(near: url).isEmpty, "transient external invalid JSON must not be quarantined")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "{\"broken\":", "store must not overwrite external invalid file")
+
+        // Now land valid JSON externally and verify recovery clears the warning.
+        let recovered = [DictionaryEntry(heard: "fixed", replacement: "Fixed")]
+        try JSONEncoder().encode(recovered).write(to: url, options: .atomic)
+
+        let didRecover = await waitUntil { store.entries == recovered && store.persistenceError == nil }
+        XCTAssertTrue(didRecover, "expected valid external JSON to reload and clear warning")
+    }
+
+    func testDisableFileWatchingAndDeinitCleanUpFileDescriptors() async throws {
+        let (store, url) = makeStore()
+        store.add(DictionaryEntry(heard: "before", replacement: "Before"))
+        store.enableFileWatching = false
+
+        let external = [DictionaryEntry(heard: "ignored", replacement: "Ignored")]
+        try JSONEncoder().encode(external).write(to: url, options: .atomic)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(store.entries.map(\.heard), ["before"], "disabled watcher must not reload")
+
+        // Verify repeated creation and deallocation does not leak file descriptors.
+        let baselineFDs = openFileDescriptorCount()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("corvanib-fd-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        folders.append(folder)
+        let fdURL = folder.appendingPathComponent("dictionary.json")
+        try JSONEncoder().encode(external).write(to: fdURL, options: .atomic)
+
+        for _ in 0..<30 {
+            autoreleasepool {
+                let transient = DictionaryStore(fileURL: fdURL, watchFile: true)
+                XCTAssertEqual(transient.entries.count, 1)
+            }
+        }
+
+        // Allow async DispatchSource cancel handlers to close FDs on the utility queue.
+        let settled = await waitUntil(timeout: 2.0) { self.openFileDescriptorCount() <= baselineFDs + 6 }
+        XCTAssertTrue(settled, "file descriptors leaked after DictionaryStore deinit (baseline=\(baselineFDs), current=\(openFileDescriptorCount()))")
     }
 }

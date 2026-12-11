@@ -102,6 +102,18 @@ public final class AppStorage: @unchecked Sendable {
         dictionaryDirectory(isDev: isDev)
     }
 
+    /// File holding the opt-in local dictation JSONL log (separate for Debug builds, matching `dictionary.json`).
+    public func dictationLogURL(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        dictionaryDirectory(isDev: isDev).appendingPathComponent("dictation-log.jsonl")
+    }
+
+    /// Default user-visible folder for saved screenshots (`~/Pictures/Corvanib` or `Corvanib (dev)`).
+    public func defaultScreenshotsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        let pictures = fileManager.urls(for: .picturesDirectory, in: .userDomainMask).first
+            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Pictures", isDirectory: true)
+        return pictures.appendingPathComponent(isDev ? Self.devFolderName : Self.folderName, isDirectory: true)
+    }
+
     /// Default user-visible folder for saved Murder Mode meeting Markdown files.
     public func defaultMeetingsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
         let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first

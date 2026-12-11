@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Darwin
 
 public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
     public enum Kind: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
@@ -74,35 +75,78 @@ public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
 }
 
 @MainActor public final class DictionaryStore: ObservableObject {
-    @Published public var entries: [DictionaryEntry] { didSet { schedulePersist() } }
+    @Published public var entries: [DictionaryEntry] {
+        didSet {
+            guard !isReloadingFromDisk else { return }
+            schedulePersist()
+        }
+    }
     /// Entries that will actually be persisted (excludes blank editing rows).
     public var persistedCount: Int { Self.persistable(entries).count }
     public let fileURL: URL
     @Published public private(set) var persistenceError: String?
+    /// When enabled, external edits to `fileURL` (atomic or in-place) automatically reload `entries`.
+    public var enableFileWatching: Bool {
+        didSet {
+            guard enableFileWatching != oldValue else { return }
+            if enableFileWatching {
+                watcher.start()
+            } else {
+                watcher.stop()
+            }
+        }
+    }
     private let writer: DictionaryWriter
+    private let watcher: DictionaryFileWatcher
     private var readError: String?
     private var writeError: String?
+    private var reloadError: String?
     private var deferringWrites = false
+    private var isReloadingFromDisk = false
     private static let debounce: TimeInterval = 0.3
 
-    public init(fileURL: URL? = nil) {
+    public init(fileURL: URL? = nil, watchFile: Bool = true) {
         // The dev build (bundle id ending in ".dev") keeps its own dictionary so testing never edits the real one.
         let url = fileURL ?? AppStorage.shared.dictionaryDirectory().appendingPathComponent("dictionary.json")
         self.fileURL = url
-        self.writer = DictionaryWriter(url: url)
+        var initialData: Data?
         if FileManager.default.fileExists(atPath: url.path) {
-            do { entries = try JSONDecoder().decode([DictionaryEntry].self, from: Data(contentsOf: url)) }
-            catch {
+            do {
+                let data = try Data(contentsOf: url)
+                entries = try JSONDecoder().decode([DictionaryEntry].self, from: data)
+                initialData = data
+            } catch {
                 // Never let a later write land on top of a file we couldn't read: move it aside first.
                 entries = []
                 readError = Self.quarantine(url).map { "Your dictionary couldn't be read; the original was saved as \($0.lastPathComponent)." }
                     ?? "Your dictionary couldn't be read: \(error.localizedDescription)"
             }
         } else { entries = [] }
+
+        let watcher = DictionaryFileWatcher(fileURL: url, initialData: initialData)
+        self.watcher = watcher
+        self.writer = DictionaryWriter(
+            url: url,
+            onBeforeWrite: { [weak watcher] data in watcher?.beginOwnWrite(data) },
+            onAfterWrite: { [weak watcher] data, succeeded in watcher?.endOwnWrite(data, succeeded: succeeded) }
+        )
+        self.enableFileWatching = watchFile
         persistenceError = readError
+
+        watcher.setEventHandler { [weak self] event in
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.handleWatchEvent(event) }
+            }
+        }
+        if watchFile {
+            watcher.start()
+        }
     }
 
-    deinit { _ = writer.flush() }
+    deinit {
+        watcher.stop()
+        _ = writer.flush()
+    }
 
     public func add(_ entry: DictionaryEntry) { entries.append(entry); flushIfNeeded() }
     public func remove(_ entry: DictionaryEntry) { entries.removeAll { $0.id == entry.id }; flushIfNeeded() }
@@ -169,6 +213,7 @@ public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
         let result = writer.flush()
         guard result.wrote else { return }
         writeError = result.error.map { "Your dictionary couldn't be saved: \($0)" }
+        if result.error == nil { reloadError = nil }
         refreshError()
     }
 
@@ -186,7 +231,26 @@ public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
 
     private func flushIfNeeded() { if !deferringWrites { flush() } }
 
-    private func refreshError() { persistenceError = writeError ?? readError }
+    private func refreshError() { persistenceError = writeError ?? readError ?? reloadError }
+
+    private func handleWatchEvent(_ event: DictionaryFileWatcher.Event) {
+        guard enableFileWatching else { return }
+        switch event {
+        case .updated(let decoded):
+            writer.cancel()
+            reloadError = nil
+            if entries != decoded {
+                isReloadingFromDisk = true
+                defer { isReloadingFromDisk = false }
+                entries = decoded
+            }
+            refreshError()
+        case .invalid(let message):
+            // Keep in-memory entries intact and never quarantine or overwrite on transient external edits.
+            reloadError = "External change to dictionary couldn't be read: \(message)"
+            refreshError()
+        }
+    }
 
     /// Coalesces keystroke-rate edits into one write per debounce window.
     private func schedulePersist() {
@@ -216,11 +280,21 @@ public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
 /// Holds the newest encoded dictionary and writes it at most once per debounce window.
 private final class DictionaryWriter: @unchecked Sendable {
     private let url: URL
+    private let onBeforeWrite: ((Data) -> Void)?
+    private let onAfterWrite: ((Data, Bool) -> Void)?
     private let lock = NSLock()
     private var pending: Data?
     private var scheduled = false
 
-    init(url: URL) { self.url = url }
+    init(
+        url: URL,
+        onBeforeWrite: ((Data) -> Void)? = nil,
+        onAfterWrite: ((Data, Bool) -> Void)? = nil
+    ) {
+        self.url = url
+        self.onBeforeWrite = onBeforeWrite
+        self.onAfterWrite = onAfterWrite
+    }
 
     /// Stores the newest payload. Returns true when the caller must schedule a flush.
     func stage(_ data: Data) -> Bool {
@@ -231,6 +305,13 @@ private final class DictionaryWriter: @unchecked Sendable {
         return true
     }
 
+    /// Drops any pending write that has not been flushed yet.
+    func cancel() {
+        lock.lock(); defer { lock.unlock() }
+        pending = nil
+        scheduled = false
+    }
+
     /// Writes the pending payload, if any.
     func flush() -> (wrote: Bool, error: String?) {
         lock.lock()
@@ -239,11 +320,320 @@ private final class DictionaryWriter: @unchecked Sendable {
         scheduled = false
         lock.unlock()
         guard let data else { return (false, nil) }
+        onBeforeWrite?(data)
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
+            onAfterWrite?(data, true)
             return (true, nil)
-        } catch { return (true, error.localizedDescription) }
+        } catch {
+            onAfterWrite?(data, false)
+            return (true, error.localizedDescription)
+        }
+    }
+}
+
+/// Event-driven watcher for `dictionary.json` using kqueue (`DispatchSourceFileSystemObject`).
+/// Watches both the parent directory (for atomic rename/replace and creation) and the file itself
+/// (for non-atomic in-place writes), with zero polling timers.
+private final class DictionaryFileWatcher: @unchecked Sendable {
+    enum Event: Sendable {
+        case updated([DictionaryEntry])
+        case invalid(String)
+    }
+
+    private struct FileIdentity: Equatable {
+        let dev: dev_t
+        let ino: ino_t
+    }
+
+    private struct FileStat: Equatable {
+        let dev: dev_t
+        let ino: ino_t
+        let size: off_t
+        let mtimeSec: Int
+        let mtimeNsec: Int
+    }
+
+    private let fileURL: URL
+    private let parentURL: URL
+    private let debounce: TimeInterval
+    private let queue = DispatchQueue(label: "com.corvanib.dictionary-watcher", qos: .utility)
+    private let lock = NSLock()
+
+    private var isActive = false
+    private var dirSource: DispatchSourceFileSystemObject?
+    private var watchedDirPath: String?
+    private var watchedDirID: FileIdentity?
+    private var fileSource: DispatchSourceFileSystemObject?
+    private var watchedFileID: FileIdentity?
+    private var debounceItem: DispatchWorkItem?
+    private var fileEventPending = false
+    private var inFlightWrite = false
+    private var lastKnownData: Data?
+    private var lastStat: FileStat?
+    private var lastReadWasInvalid = false
+    private var eventHandler: ((Event) -> Void)?
+
+    init(fileURL: URL, initialData: Data?, debounce: TimeInterval = 0.25) {
+        self.fileURL = fileURL
+        self.parentURL = fileURL.deletingLastPathComponent()
+        self.debounce = debounce
+        self.lastKnownData = initialData
+        self.lastStat = initialData != nil ? Self.fileStat(atPath: fileURL.path) : nil
+    }
+
+    deinit {
+        stop()
+    }
+
+    func setEventHandler(_ handler: @escaping (Event) -> Void) {
+        lock.lock()
+        eventHandler = handler
+        lock.unlock()
+    }
+
+    func start() {
+        lock.lock()
+        guard !isActive else { lock.unlock(); return }
+        isActive = true
+        let toCancel = attachLocked()
+        lock.unlock()
+        for source in toCancel { source.cancel() }
+    }
+
+    func stop() {
+        lock.lock()
+        isActive = false
+        debounceItem?.cancel()
+        debounceItem = nil
+        fileEventPending = false
+        let sources = [dirSource, fileSource].compactMap { $0 }
+        dirSource = nil
+        watchedDirPath = nil
+        watchedDirID = nil
+        fileSource = nil
+        watchedFileID = nil
+        lock.unlock()
+        for source in sources { source.cancel() }
+    }
+
+    func beginOwnWrite(_ data: Data) {
+        lock.lock()
+        inFlightWrite = true
+        lock.unlock()
+    }
+
+    func endOwnWrite(_ data: Data, succeeded: Bool) {
+        lock.lock()
+        inFlightWrite = false
+        var toCancel: [DispatchSourceFileSystemObject] = []
+        if succeeded {
+            lastKnownData = data
+            lastReadWasInvalid = false
+            lastStat = Self.fileStat(atPath: fileURL.path)
+            if isActive {
+                toCancel = attachLocked()
+            }
+        }
+        lock.unlock()
+        for source in toCancel { source.cancel() }
+    }
+
+    private func handleDirectoryEvent() {
+        lock.lock()
+        guard isActive else { lock.unlock(); return }
+        let targetParentPath = parentURL.standardizedFileURL.path
+        if watchedDirPath != targetParentPath {
+            // Watching an ancestor while parentURL doesn't exist yet; ignore unrelated sibling activity.
+            let nearestPath = Self.nearestExistingDirectory(startingAt: parentURL)?.url.path
+            if nearestPath == watchedDirPath {
+                lock.unlock()
+                return
+            }
+        }
+        scheduleDebouncedEvaluateLocked()
+        lock.unlock()
+    }
+
+    private func handleFileEvent() {
+        lock.lock()
+        guard isActive else { lock.unlock(); return }
+        fileEventPending = true
+        scheduleDebouncedEvaluateLocked()
+        lock.unlock()
+    }
+
+    private func scheduleDebouncedEvaluateLocked() {
+        guard isActive else { return }
+        debounceItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.evaluate()
+        }
+        debounceItem = item
+        queue.asyncAfter(deadline: .now() + debounce, execute: item)
+    }
+
+    private func evaluate() {
+        lock.lock()
+        guard isActive else { lock.unlock(); return }
+        debounceItem = nil
+        if inFlightWrite {
+            scheduleDebouncedEvaluateLocked()
+            lock.unlock()
+            return
+        }
+        let hadFileEvent = fileEventPending
+        fileEventPending = false
+        let toCancel = attachLocked()
+        let currentStat = Self.fileStat(atPath: fileURL.path)
+        let previousStat = lastStat
+        let previousData = lastKnownData
+        let previousWasInvalid = lastReadWasInvalid
+        let handler = eventHandler
+        lock.unlock()
+
+        for source in toCancel { source.cancel() }
+
+        guard let currentStat else {
+            return
+        }
+
+        // Skip reading dictionary.json when a sibling file changed (e.g. stats.json) and our stat is unchanged.
+        if !hadFileEvent, let previousStat, currentStat == previousStat {
+            return
+        }
+
+        guard let diskData = try? Data(contentsOf: fileURL) else { return }
+
+        if diskData == previousData && !previousWasInvalid {
+            lock.lock()
+            lastStat = currentStat
+            lock.unlock()
+            return
+        }
+
+        do {
+            let decoded = try JSONDecoder().decode([DictionaryEntry].self, from: diskData)
+            lock.lock()
+            guard isActive else { lock.unlock(); return }
+            if inFlightWrite || lastKnownData != previousData {
+                lock.unlock()
+                return
+            }
+            lastKnownData = diskData
+            lastStat = currentStat
+            lastReadWasInvalid = false
+            lock.unlock()
+            handler?(.updated(decoded))
+        } catch {
+            lock.lock()
+            guard isActive else { lock.unlock(); return }
+            if inFlightWrite || lastKnownData != previousData {
+                lock.unlock()
+                return
+            }
+            lastStat = currentStat
+            lastReadWasInvalid = true
+            lock.unlock()
+            handler?(.invalid(error.localizedDescription))
+        }
+    }
+
+    private func attachLocked() -> [DispatchSourceFileSystemObject] {
+        var cancelled: [DispatchSourceFileSystemObject] = []
+
+        if let targetDir = Self.nearestExistingDirectory(startingAt: parentURL) {
+            if watchedDirPath != targetDir.url.path || watchedDirID != targetDir.identity || dirSource == nil {
+                if let old = dirSource { cancelled.append(old) }
+                dirSource = nil
+                watchedDirPath = nil
+                watchedDirID = nil
+
+                let fd = open(targetDir.url.path, O_EVTONLY)
+                if fd >= 0 {
+                    let source = DispatchSource.makeFileSystemObjectSource(
+                        fileDescriptor: fd,
+                        eventMask: [.write, .delete, .rename],
+                        queue: queue
+                    )
+                    source.setEventHandler { [weak self] in
+                        self?.handleDirectoryEvent()
+                    }
+                    source.setCancelHandler { Darwin.close(fd) }
+                    dirSource = source
+                    watchedDirPath = targetDir.url.path
+                    watchedDirID = targetDir.identity
+                    source.resume()
+                }
+            }
+        } else if let old = dirSource {
+            cancelled.append(old)
+            dirSource = nil
+            watchedDirPath = nil
+            watchedDirID = nil
+        }
+
+        if let stat = Self.fileStat(atPath: fileURL.path) {
+            let fileID = FileIdentity(dev: stat.dev, ino: stat.ino)
+            if watchedFileID != fileID || fileSource == nil {
+                if let old = fileSource { cancelled.append(old) }
+                fileSource = nil
+                watchedFileID = nil
+
+                let fd = open(fileURL.path, O_EVTONLY)
+                if fd >= 0 {
+                    let source = DispatchSource.makeFileSystemObjectSource(
+                        fileDescriptor: fd,
+                        eventMask: [.write, .extend, .delete, .rename, .attrib],
+                        queue: queue
+                    )
+                    source.setEventHandler { [weak self] in
+                        self?.handleFileEvent()
+                    }
+                    source.setCancelHandler { Darwin.close(fd) }
+                    fileSource = source
+                    watchedFileID = fileID
+                    source.resume()
+                }
+            }
+        } else if let old = fileSource {
+            cancelled.append(old)
+            fileSource = nil
+            watchedFileID = nil
+        }
+
+        return cancelled
+    }
+
+    private static func fileStat(atPath path: String) -> FileStat? {
+        var st = stat()
+        guard stat(path, &st) == 0 else { return nil }
+        return FileStat(
+            dev: st.st_dev,
+            ino: st.st_ino,
+            size: st.st_size,
+            mtimeSec: st.st_mtimespec.tv_sec,
+            mtimeNsec: st.st_mtimespec.tv_nsec
+        )
+    }
+
+    private static func directoryIdentity(atPath path: String) -> FileIdentity? {
+        var st = stat()
+        guard stat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { return nil }
+        return FileIdentity(dev: st.st_dev, ino: st.st_ino)
+    }
+
+    private static func nearestExistingDirectory(startingAt dir: URL) -> (url: URL, identity: FileIdentity)? {
+        var candidate = dir.standardizedFileURL
+        while true {
+            if let identity = directoryIdentity(atPath: candidate.path) {
+                return (candidate, identity)
+            }
+            let parent = candidate.deletingLastPathComponent()
+            if parent.path == candidate.path { return nil }
+            candidate = parent
+        }
     }
 }
 
