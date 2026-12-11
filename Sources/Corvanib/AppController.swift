@@ -624,18 +624,30 @@ final class AppController: ObservableObject {
         }
     }
 
-    func refreshPermissions() {
-        let before = (microphoneGranted, inputMonitoringGranted, accessibilityGranted)
-        microphoneGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    private nonisolated static func readPermissionSnapshot() -> (microphone: Bool, inputMonitoring: Bool, accessibility: Bool) {
+        let mic = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         let access = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)
-        inputMonitoringGranted = CGPreflightListenEventAccess() || access == kIOHIDAccessTypeGranted
-        accessibilityGranted = AXIsProcessTrusted()
-        if before != (microphoneGranted, inputMonitoringGranted, accessibilityGranted) {
+        let input = CGPreflightListenEventAccess() || access == kIOHIDAccessTypeGranted
+        let ax = AXIsProcessTrusted()
+        return (mic, input, ax)
+    }
+
+    private func applyPermissionSnapshot(_ snapshot: (microphone: Bool, inputMonitoring: Bool, accessibility: Bool)) {
+        let before = (microphoneGranted, inputMonitoringGranted, accessibilityGranted)
+        // Guard each `@Published` write so unchanged polls never broadcast `objectWillChange` or force menu bar / Settings relayouts.
+        if microphoneGranted != snapshot.microphone { microphoneGranted = snapshot.microphone }
+        if inputMonitoringGranted != snapshot.inputMonitoring { inputMonitoringGranted = snapshot.inputMonitoring }
+        if accessibilityGranted != snapshot.accessibility { accessibilityGranted = snapshot.accessibility }
+        if before != snapshot {
             DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted)")
         }
         if accessibilityGranted && !(hotkeyMonitor?.isUsingEventTap ?? true) {
             hotkeyMonitor?.upgradeToEventTap()
         }
+    }
+
+    func refreshPermissions() {
+        applyPermissionSnapshot(Self.readPermissionSnapshot())
     }
 
     /// The choices that change which code paths dictation takes; none of them identify the user.
@@ -660,7 +672,12 @@ final class AppController: ObservableObject {
                 let interval = self.needsFastPermissionPolling ? 1.0 : 5.0
                 try? await Task.sleep(for: .seconds(interval))
                 guard !Task.isCancelled else { return }
-                self.refreshPermissions()
+                // Perform synchronous TCC/IOHID/AX IPC off the main actor so polling never stalls UI or event delivery.
+                let snapshot = await Task.detached(priority: .utility) {
+                    AppController.readPermissionSnapshot()
+                }.value
+                guard !Task.isCancelled else { return }
+                self.applyPermissionSnapshot(snapshot)
             }
         }
     }
