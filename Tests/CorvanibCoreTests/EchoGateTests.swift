@@ -441,6 +441,134 @@ import Testing
         #expect(lateSlice[11_999] == 4.0)
     }
 
+    @Test func passesIndependentHarmonicVoicedHeadphoneSpeechUntouched() {
+        /// Generates a realistic glottal harmonic vowel train with pitch fundamental `f0` and slow vibrato.
+        func harmonicVoice(count: Int, f0: Double, amplitude: Float, syllableHz: Double, phase: Double) -> [Float] {
+            let sr = 16_000.0
+            var out = [Float](repeating: 0, count: count)
+            for i in 0..<count {
+                let t = Double(i) / sr
+                let env = max(0.15, 0.58 + 0.42 * sin(2.0 * .pi * syllableHz * t + phase))
+                var sample = 0.0
+                for h in 1...10 {
+                    let freq = f0 * Double(h)
+                    let weight = 1.0 / Double(h)
+                    sample += weight * sin(2.0 * .pi * freq * t + Double(h) * 0.37)
+                }
+                out[i] = Float(sample * env) * amplitude * 0.45
+            }
+            return out
+        }
+
+        let totalSamples = 32_000 // 2.0 s (~92 frames after lead)
+        let remote = harmonicVoice(count: totalSamples, f0: 135.0, amplitude: 0.30, syllableHz: 3.7, phase: 0.0)
+        let local = harmonicVoice(count: totalSamples, f0: 168.0, amplitude: 0.22, syllableHz: 2.3, phase: 1.9)
+
+        var gate = EchoGate()
+        let frameSize = gate.config.frameSize
+        let lead = gate.requiredRemoteLeadSamples
+        var falseBleedFrames = 0
+        var totalFrames = 0
+
+        var pos = 2_560
+        while pos + frameSize <= totalSamples {
+            let micFrame = Array(local[pos..<(pos + frameSize)])
+            let hist = Array(remote[max(0, pos - lead)..<(pos + frameSize)])
+            let out = gate.processMicFrame(mic: micFrame, remoteHistory: hist)
+            totalFrames += 1
+            if gate.lastAnalysis.isBleed {
+                falseBleedFrames += 1
+            }
+            #expect(out == micFrame)
+            pos += frameSize
+        }
+
+        #expect(totalFrames >= 90)
+        #expect(falseBleedFrames == 0)
+        #expect(gate.estimatedCouplingGain == 0)
+    }
+
+    @Test func processMicSamplesHandlesNon320Aligned341SampleHeadphoneChunksWithoutStubFalseBleed() {
+        let totalSamples = 33_000 // > 86 chunks of 341 samples after lead
+        let remote = Self.speechBurstSignal(count: totalSamples, seed: 505, amplitude: 0.26, syllableHz: 4.2, phraseHz: 1.7, phaseOffset: 0.0)
+        let local = Self.speechBurstSignal(count: totalSamples, seed: 9191, amplitude: 0.24, syllableHz: 2.9, phraseHz: 1.1, phaseOffset: 2.1)
+
+        var gate = EchoGate()
+        let chunkSize = 341 // 1024 @ 48 kHz resampled to 16 kHz -> 320 + 21-sample stub
+        let lead = gate.requiredRemoteLeadSamples
+        var falseBleedChunks = 0
+        var totalChunks = 0
+
+        var pos = 2_560
+        while pos + chunkSize <= totalSamples {
+            let micChunk = Array(local[pos..<(pos + chunkSize)])
+            let hist = Array(remote[max(0, pos - lead)..<(pos + chunkSize)])
+            let out = gate.processMicSamples(micChunk, remoteHistory: hist)
+            totalChunks += 1
+            if gate.lastAnalysis.isBleed {
+                falseBleedChunks += 1
+            }
+            #expect(out == micChunk)
+            pos += chunkSize
+        }
+
+        #expect(totalChunks >= 85)
+        #expect(falseBleedChunks == 0)
+        #expect(gate.estimatedCouplingGain == 0)
+    }
+
+    @Test func micEchoAlignmentBufferReframesAndHolds100msChunksUntilRemoteArrivesOrWaitExpires() {
+        var queue = MicEchoAlignmentBuffer(
+            frameSize: 320,
+            sampleRate: 16_000,
+            maxHoldSeconds: 0.045,
+            remoteFutureMarginSeconds: 0.020
+        )
+
+        // 1. 341-sample chunks reframe cleanly into exact 320-sample frames with zero 21-sample stubs.
+        queue.append(samples: [Float](repeating: 0.1, count: 341), startSeconds: 0.0, arrivalSeconds: 0.021)
+        #expect(queue.pendingFrameCount == 1)
+        #expect(queue.remainderSampleCount == 21)
+
+        // With remote only at 0.020 (< 0.020 + 0.020 margin) and wait = 0 ms, frame holds.
+        #expect(queue.drainReady(nowSeconds: 0.021, latestRemoteEnd: 0.020).isEmpty)
+
+        // As soon as remote advances to 0.040, the exact 320-sample frame drains immediately.
+        let drained1 = queue.drainReady(nowSeconds: 0.030, latestRemoteEnd: 0.040)
+        #expect(drained1.count == 1)
+        #expect(drained1[0].samples.count == 320)
+        #expect(abs(drained1[0].startSeconds - 0.0) < 1e-6)
+
+        // 2. A 100 ms (1600-sample) AVAudioEngine chunk splits into five 20 ms frames; trailing frame
+        //    MUST NOT fire immediately on arrival just because chunk duration (100 ms) >= 45 ms!
+        queue.reset()
+        queue.append(samples: [Float](repeating: 0.2, count: 1_600), startSeconds: 1.0, arrivalSeconds: 1.100)
+        #expect(queue.pendingFrameCount == 5)
+        #expect(queue.remainderSampleCount == 0)
+
+        // Remote covers up to 1.100 -> first 4 frames ([1.00..1.08], needing <= 1.100) drain;
+        // 5th frame ([1.08..1.10], needing 1.120) waits because actual wait time is 0 ms (< 45 ms).
+        let drainedBatch = queue.drainReady(nowSeconds: 1.100, latestRemoteEnd: 1.100)
+        #expect(drainedBatch.count == 4)
+        #expect(queue.pendingFrameCount == 1)
+
+        // Remote advances to 1.120 -> 5th frame drains immediately with full remote coverage (no 20 ms zero hole).
+        let drainedFifth = queue.drainReady(nowSeconds: 1.115, latestRemoteEnd: 1.120)
+        #expect(drainedFifth.count == 1)
+        #expect(abs(drainedFifth[0].startSeconds - 1.08) < 1e-6)
+
+        // 3. When remote is absent, frame releases after 45 ms of actual wait time; flushAll drains remainder on stop.
+        queue.append(samples: [Float](repeating: 0.3, count: 380), startSeconds: 2.0, arrivalSeconds: 2.024)
+        #expect(queue.drainReady(nowSeconds: 2.050, latestRemoteEnd: nil).isEmpty)
+        let timedOut = queue.drainReady(nowSeconds: 2.070, latestRemoteEnd: nil)
+        #expect(timedOut.count == 1)
+        #expect(timedOut[0].samples.count == 320)
+
+        let flushed = queue.flushAll(nowSeconds: 2.070)
+        #expect(flushed.count == 1)
+        #expect(flushed[0].samples.count == 60)
+    }
+
     // MARK: - Layer 2: Word-Level Transcript Span Echo Stripping
 
     @Test func stripsEchoedTailFromMixedUtterancePreservingLocalWordsAndPunctuation() {

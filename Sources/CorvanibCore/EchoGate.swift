@@ -188,6 +188,7 @@ public struct EchoGate: Sendable {
     private var nlmsWeights: [Float]
     private var nlmsAnchorLag: Int?
     private var nlmsConverged = false
+    private var nlmsGoodPriorFrames = 0
     private var nlmsLowERLEFrames = 0
     private var hasNonZeroWeights = false
 
@@ -218,6 +219,7 @@ public struct EchoGate: Sendable {
         }
         nlmsAnchorLag = nil
         nlmsConverged = false
+        nlmsGoodPriorFrames = 0
         nlmsLowERLEFrames = 0
         hasNonZeroWeights = false
         previousBestLag = nil
@@ -508,10 +510,8 @@ public struct EchoGate: Sendable {
         }
 
         // Pass 2: Causal NLMS adaptation (only when acoustic evidence exists and no double-talk is present).
-        var nlmsResidual: [Float]? = priorEval?.residual
-        var nlmsResidualRMS = priorResidualRMS
-        var effectiveERLE = priorERLE
-
+        // Out-of-sample frozen `priorERLE` (never in-frame adapting `post.erle`) gates convergence and bleed
+        // decisions so narrowband/harmonic headphone speech cannot overfit within a single frame.
         let acousticEvidence =
             base.correlation >= 0.22 ||
             (envCorr >= 0.72 && consistentEnvLagCount >= 3) ||
@@ -525,15 +525,18 @@ public struct EchoGate: Sendable {
            base.micToRemoteRatio <= config.maxBleedEnergyRatio,
            acousticEvidence,
            remoteHistory.count >= frameCount + anchor + config.nlmsFilterLength {
-            let post = adaptNLMS(mic: mic, remoteHistory: remoteHistory, anchorLag: anchor)
-            nlmsResidual = post.residual
-            nlmsResidualRMS = post.rms
-            effectiveERLE = max(priorERLE, post.erle)
+            _ = adaptNLMS(mic: mic, remoteHistory: remoteHistory, anchorLag: anchor)
 
-            if post.erle >= 0.35 || priorERLE >= 0.35 {
-                nlmsConverged = true
+            if priorERLE >= 0.35 {
+                nlmsGoodPriorFrames = min(nlmsGoodPriorFrames + 1, 16)
                 nlmsLowERLEFrames = 0
+                if nlmsGoodPriorFrames >= 2 {
+                    nlmsConverged = true
+                }
             } else {
+                if priorERLE < 0.25 {
+                    nlmsGoodPriorFrames = 0
+                }
                 nlmsLowERLEFrames += 1
                 if nlmsLowERLEFrames >= 12 {
                     // Gentle leakage prevents random drift if no real linear echo exists.
@@ -549,7 +552,7 @@ public struct EchoGate: Sendable {
             }
         }
 
-        // Evaluate the three complementary bleed criteria (waveform, NLMS cancellation, phase-invariant envelope).
+        // Evaluate the three complementary bleed criteria (waveform, out-of-sample NLMS, phase-invariant envelope).
         let bleedReferenceRMS = max(base.remoteRMS, expectedBleedRMS)
         let doubleTalkLimit = max(config.doubleTalkResidualFloor, bleedReferenceRMS * config.doubleTalkResidualRatio)
 
@@ -559,14 +562,15 @@ public struct EchoGate: Sendable {
             base.residualRMS <= doubleTalkLimit
 
         let nlmsBleed =
-            effectiveERLE >= 0.40 &&
+            nlmsConverged &&
+            priorERLE >= 0.40 &&
             base.micToRemoteRatio <= config.maxBleedEnergyRatio &&
-            nlmsResidualRMS <= max(doubleTalkLimit, base.micRMS * 0.78)
+            priorResidualRMS <= max(doubleTalkLimit, base.micRMS * 0.78)
 
         let envelopeBleed =
             envCorr >= config.envelopeCorrelationThreshold &&
             consistentEnvLagCount >= 5 &&
-            (base.correlation >= 0.35 || effectiveERLE >= 0.15 || (envCorr >= 0.88 && consistentEnvLagCount >= 6)) &&
+            (base.correlation >= 0.35 || (nlmsConverged && priorERLE >= 0.15) || (envCorr >= 0.88 && consistentEnvLagCount >= 6)) &&
             base.micToRemoteRatio <= config.maxBleedEnergyRatio &&
             (!hasCalibratedCoupling || base.micRMS <= expectedBleedRMS * 1.45)
 
@@ -589,7 +593,7 @@ public struct EchoGate: Sendable {
             hangoverRemainingFrames = 0
         }
 
-        let reportedResidualRMS = min(base.residualRMS, nlmsResidualRMS)
+        let reportedResidualRMS = min(base.residualRMS, priorResidualRMS)
         let finalAnalysis = FrameAnalysis(
             isBleed: isBleed,
             correlation: base.correlation,
@@ -600,17 +604,17 @@ public struct EchoGate: Sendable {
             residualRMS: reportedResidualRMS,
             gain: isBleed ? config.bleedAttenuation : 1.0,
             envelopeCorrelation: envCorr,
-            nlmsERLE: effectiveERLE,
+            nlmsERLE: priorERLE,
             estimatedCouplingGain: estimatedCouplingGain
         )
         lastAnalysis = finalAnalysis
 
         if isBleed {
             guard config.bleedAttenuation < 0.999 else { return mic }
-            // Prefer attenuating the NLMS residual when NLMS already reduced echo energy.
+            // Prefer attenuating the out-of-sample NLMS residual when frozen weights reduced echo energy.
             let source: [Float]
-            if let residual = nlmsResidual, effectiveERLE >= 0.35, nlmsResidualRMS < base.micRMS {
-                source = residual
+            if let prior = priorEval, priorERLE >= 0.35, prior.rms < base.micRMS {
+                source = prior.residual
             } else {
                 source = mic
             }
@@ -631,10 +635,16 @@ public struct EchoGate: Sendable {
     }
 
     /// Processes an arbitrary-length microphone chunk by slicing into `config.frameSize` (20 ms) frames aligned
-    /// against the trailing end of `remoteHistory`.
+    /// against the trailing end of `remoteHistory`. Tiny trailing stubs (`< frameSize / 2`) reuse `lastAnalysis.gain`
+    /// rather than running short-window correlation or advancing stateful counters.
     public mutating func processMicSamples(_ mic: [Float], remoteHistory: [Float]) -> [Float] {
         guard !mic.isEmpty else { return [] }
         let step = config.frameSize
+        let minAnalyzableSamples = max(16, step / 2)
+
+        if mic.count < minAnalyzableSamples {
+            return lastAnalysis.gain < 0.999 ? Self.scaled(mic, by: lastAnalysis.gain) : mic
+        }
         if mic.count <= step {
             return processMicFrame(mic: mic, remoteHistory: remoteHistory)
         }
@@ -647,14 +657,18 @@ public struct EchoGate: Sendable {
         while offset < totalMic {
             let end = min(offset + step, totalMic)
             let frame = Array(mic[offset..<end])
-            let trailingMic = totalMic - end
-            let remoteEnd = remoteHistory.count - trailingMic
-            if remoteEnd >= frame.count {
-                let historyStart = max(0, remoteEnd - frame.count - leadSamples)
-                let historySlice = Array(remoteHistory[historyStart..<remoteEnd])
-                output.append(contentsOf: processMicFrame(mic: frame, remoteHistory: historySlice))
+            if frame.count < minAnalyzableSamples {
+                output.append(contentsOf: lastAnalysis.gain < 0.999 ? Self.scaled(frame, by: lastAnalysis.gain) : frame)
             } else {
-                output.append(contentsOf: frame)
+                let trailingMic = totalMic - end
+                let remoteEnd = remoteHistory.count - trailingMic
+                if remoteEnd >= frame.count {
+                    let historyStart = max(0, remoteEnd - frame.count - leadSamples)
+                    let historySlice = Array(remoteHistory[historyStart..<remoteEnd])
+                    output.append(contentsOf: processMicFrame(mic: frame, remoteHistory: historySlice))
+                } else {
+                    output.append(contentsOf: frame)
+                }
             }
             offset = end
         }
@@ -691,7 +705,9 @@ public struct EchoGate: Sendable {
                 for i in nlmsWeights.indices { nlmsWeights[i] = 0 }
                 hasNonZeroWeights = false
                 nlmsConverged = false
+                nlmsGoodPriorFrames = 0
                 nlmsLowERLEFrames = 0
+                nlmsWeightNorm = 0
             }
         } else {
             nlmsAnchorLag = target
@@ -799,6 +815,7 @@ public struct EchoGate: Sendable {
             for i in nlmsWeights.indices { nlmsWeights[i] = 0 }
             hasNonZeroWeights = false
             nlmsConverged = false
+            nlmsGoodPriorFrames = 0
             nlmsWeightNorm = 0
             let rms = Float(sqrt(Self.energy(of: mic) / Double(frameCount)))
             return (mic, rms, 0)

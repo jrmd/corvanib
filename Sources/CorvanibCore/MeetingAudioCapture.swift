@@ -444,6 +444,132 @@ struct TimestampedRemoteAudioBuffer: Sendable {
     }
 }
 
+/// Sample-level FIFO that reframes arbitrary `AVAudioEngine` mic tap chunks (e.g. 341 or 1600 samples at 16 kHz)
+/// into exact `EchoGate` frame-sized slices (20 ms / 320 samples) and tracks actual wall-clock arrival time so
+/// each frame waits up to `maxHoldSeconds` for the remote tap to cover its `[start, end + futureMargin]` window.
+struct MicEchoAlignmentBuffer: Sendable {
+    struct PendingFrame: Sendable, Equatable {
+        let samples: [Float]
+        let startSeconds: TimeInterval
+        let arrivalSeconds: TimeInterval
+        let sampleRate: Int
+
+        var endSeconds: TimeInterval {
+            startSeconds + Double(samples.count) / Double(sampleRate)
+        }
+    }
+
+    let frameSize: Int
+    let sampleRate: Int
+    let maxHoldSeconds: TimeInterval
+    let remoteFutureMarginSeconds: TimeInterval
+
+    private var remainder: [Float] = []
+    private var remainderStartSeconds: TimeInterval?
+    private var remainderArrivalSeconds: TimeInterval?
+    private var frames: [PendingFrame] = []
+
+    var pendingFrameCount: Int { frames.count }
+    var remainderSampleCount: Int { remainder.count }
+
+    init(
+        frameSize: Int = 320,
+        sampleRate: Int = MeetingAudioConstants.sampleRate,
+        maxHoldSeconds: TimeInterval = 0.045,
+        remoteFutureMarginSeconds: TimeInterval = 0.020
+    ) {
+        self.frameSize = max(16, frameSize)
+        self.sampleRate = max(1, sampleRate)
+        self.maxHoldSeconds = max(0, maxHoldSeconds)
+        self.remoteFutureMarginSeconds = max(0, remoteFutureMarginSeconds)
+    }
+
+    mutating func append(samples: [Float], startSeconds: TimeInterval, arrivalSeconds: TimeInterval) {
+        guard !samples.isEmpty else { return }
+        let rate = Double(sampleRate)
+
+        if !remainder.isEmpty, let remStart = remainderStartSeconds {
+            let expectedStart = remStart + Double(remainder.count) / rate
+            if abs(startSeconds - expectedStart) > 0.05 {
+                frames.append(PendingFrame(
+                    samples: remainder,
+                    startSeconds: remStart,
+                    arrivalSeconds: remainderArrivalSeconds ?? arrivalSeconds,
+                    sampleRate: sampleRate
+                ))
+                remainder.removeAll(keepingCapacity: true)
+                remainderStartSeconds = startSeconds
+                remainderArrivalSeconds = arrivalSeconds
+            }
+        } else {
+            remainderStartSeconds = startSeconds
+            remainderArrivalSeconds = arrivalSeconds
+        }
+
+        remainder.append(contentsOf: samples)
+        let frameDuration = Double(frameSize) / rate
+
+        while remainder.count >= frameSize {
+            let slice = Array(remainder.prefix(frameSize))
+            remainder.removeFirst(frameSize)
+            let frameStart = remainderStartSeconds ?? startSeconds
+            frames.append(PendingFrame(
+                samples: slice,
+                startSeconds: frameStart,
+                arrivalSeconds: arrivalSeconds,
+                sampleRate: sampleRate
+            ))
+            remainderStartSeconds = frameStart + frameDuration
+            remainderArrivalSeconds = arrivalSeconds
+        }
+
+        if remainder.isEmpty {
+            remainderStartSeconds = nil
+            remainderArrivalSeconds = nil
+        }
+    }
+
+    /// Pops frames whose remote reference window is covered or whose actual wait time since arrival reached `maxHoldSeconds`.
+    mutating func drainReady(nowSeconds: TimeInterval, latestRemoteEnd: TimeInterval?) -> [PendingFrame] {
+        var ready: [PendingFrame] = []
+        while let head = frames.first {
+            let targetRemoteEnd = head.endSeconds + remoteFutureMarginSeconds
+            let remoteCovered = (latestRemoteEnd ?? -.infinity) >= targetRemoteEnd
+            let waited = max(0, nowSeconds - head.arrivalSeconds)
+            let holdExceeded = waited >= maxHoldSeconds || frames.count > 16
+            guard remoteCovered || holdExceeded else { break }
+            frames.removeFirst()
+            ready.append(head)
+        }
+        return ready
+    }
+
+    /// Flushes all remaining queued frames plus any trailing partial remainder (used cleanly on stop).
+    mutating func flushAll(nowSeconds: TimeInterval = 0) -> [PendingFrame] {
+        var drained = frames
+        frames.removeAll(keepingCapacity: false)
+        if !remainder.isEmpty {
+            drained.append(PendingFrame(
+                samples: remainder,
+                startSeconds: remainderStartSeconds ?? nowSeconds,
+                arrivalSeconds: remainderArrivalSeconds ?? nowSeconds,
+                sampleRate: sampleRate
+            ))
+            remainder.removeAll(keepingCapacity: false)
+            remainderStartSeconds = nil
+            remainderArrivalSeconds = nil
+        }
+        return drained
+    }
+
+    mutating func reset(keepingCapacity: Bool = false) {
+        frames.removeAll(keepingCapacity: keepingCapacity)
+        remainder.removeAll(keepingCapacity: keepingCapacity)
+        remainderStartSeconds = nil
+        remainderArrivalSeconds = nil
+    }
+}
+
 /// Coordinates simultaneous microphone capture (`MicrophoneInput.start` + route-change auto-restart, never muting
 /// system output) and `SystemAudioTap` capture on a single shared monotonic clock, running laptop-speaker bleed
 /// suppression via `EchoGate` and incremental crash-recovery WAV spooling via `MeetingAudioSpool`.
@@ -459,26 +585,16 @@ public final class MeetingAudioCapture: @unchecked Sendable {
     private static let micRestartDelay: TimeInterval = 0.2
     /// Keep 1.5 s of timestamp-indexed remote 16 kHz audio for aligned lag search and NLMS history.
     private static let remoteRetentionSeconds: TimeInterval = 1.5
-    /// Cap mic alignment hold at 45 ms so callback jitter between AVAudioEngine and HAL tap is absorbed
-    /// without noticeably delaying live transcription when remote audio is absent.
+    /// Cap actual mic alignment wait time at 45 ms so callback jitter between AVAudioEngine and HAL tap is
+    /// absorbed without noticeably delaying live transcription when remote audio is absent.
     private static let micAlignmentMaxHoldSeconds: TimeInterval = 0.045
     /// Small lookahead margin on the remote window so slight negative clock offsets remain inside `[0, maxLag]`.
     private static let remoteFutureMarginSeconds: TimeInterval = 0.020
 
-    private struct PendingMicChunk: Sendable {
-        let samples: [Float]
-        let startSeconds: TimeInterval
-
-        var durationSeconds: TimeInterval {
-            Double(samples.count) / Double(MeetingAudioConstants.sampleRate)
-        }
-
-        var endSeconds: TimeInterval {
-            startSeconds + durationSeconds
-        }
-    }
-
     private let control: DispatchQueue
+    /// Serial FIFO queue for mic chunk delivery (`spool.appendMic` + `onMicChunk`) so both `handleMicAudio`
+    /// and `handleRemoteAudio` can drain ready frames without ever reordering output or blocking `stateLock`.
+    private let micDeliveryQueue = DispatchQueue(label: "corvanib.meeting.capture.micDelivery", qos: .userInteractive)
     private let stateLock = NSLock()
     private let systemTap: SystemAudioTap
 
@@ -502,7 +618,7 @@ public final class MeetingAudioCapture: @unchecked Sendable {
         sampleRate: MeetingAudioConstants.sampleRate,
         maxRetentionSeconds: MeetingAudioCapture.remoteRetentionSeconds
     )
-    private var pendingMicChunks: [PendingMicChunk] = []
+    private var micAlignmentBuffer: MicEchoAlignmentBuffer
     private var latestMicLevel: Float = 0
     private var latestRemoteLevel: Float = 0
     private var onMicChunk: ChunkHandler?
@@ -519,6 +635,12 @@ public final class MeetingAudioCapture: @unchecked Sendable {
         queue.setSpecific(key: Self.controlQueueKey, value: 1)
         self.control = queue
         self.echoGate = EchoGate(config: echoGateConfig)
+        self.micAlignmentBuffer = MicEchoAlignmentBuffer(
+            frameSize: echoGateConfig.frameSize,
+            sampleRate: MeetingAudioConstants.sampleRate,
+            maxHoldSeconds: Self.micAlignmentMaxHoldSeconds,
+            remoteFutureMarginSeconds: Self.remoteFutureMarginSeconds
+        )
         self.systemTap = SystemAudioTap(silentTapThresholdSeconds: silentTapThresholdSeconds)
     }
 
@@ -567,7 +689,7 @@ public final class MeetingAudioCapture: @unchecked Sendable {
             paused = true
             clock.pause()
             remoteRingBuffer.reset(keepingCapacity: true)
-            pendingMicChunks.removeAll(keepingCapacity: true)
+            micAlignmentBuffer.reset(keepingCapacity: true)
             echoGate.reset()
             latestMicLevel = 0
             latestRemoteLevel = 0
@@ -585,7 +707,7 @@ public final class MeetingAudioCapture: @unchecked Sendable {
             paused = false
             clock.resume()
             remoteRingBuffer.reset(keepingCapacity: true)
-            pendingMicChunks.removeAll(keepingCapacity: true)
+            micAlignmentBuffer.reset(keepingCapacity: true)
             echoGate.reset()
             return true
         }
@@ -599,7 +721,7 @@ public final class MeetingAudioCapture: @unchecked Sendable {
             guard micMuted != muted else { return nil }
             micMuted = muted
             if muted {
-                pendingMicChunks.removeAll(keepingCapacity: true)
+                micAlignmentBuffer.reset(keepingCapacity: true)
                 latestMicLevel = 0
             }
             return (onLevels, latestRemoteLevel)
@@ -667,7 +789,7 @@ public final class MeetingAudioCapture: @unchecked Sendable {
             self.echoGate.reset()
             self.micNormalizer = nil
             self.remoteRingBuffer.reset(keepingCapacity: true)
-            self.pendingMicChunks.removeAll(keepingCapacity: true)
+            self.micAlignmentBuffer.reset(keepingCapacity: true)
             self.latestMicLevel = 0
             self.latestRemoteLevel = 0
             self.paused = false
@@ -712,6 +834,10 @@ public final class MeetingAudioCapture: @unchecked Sendable {
         let (wasRunning, elapsed, levelsCallback, activeSpool) = stateLock.withLock { () -> (Bool, TimeInterval, LevelsHandler?, MeetingAudioSpool?) in
             let was = running
             let seconds = clock.elapsedSeconds()
+            if was, !paused, !micMuted {
+                // Flush the final 20–45 ms held in the mic alignment buffer so stop never drops trailing speech.
+                drainAndEnqueueMicFramesLocked(nowSeconds: seconds, flushAll: true)
+            }
             running = false
             paused = false
             latestMicLevel = 0
@@ -721,13 +847,15 @@ public final class MeetingAudioCapture: @unchecked Sendable {
             onRemoteChunk = nil
             onLevels = nil
             remoteRingBuffer.reset(keepingCapacity: false)
-            pendingMicChunks.removeAll(keepingCapacity: false)
+            micAlignmentBuffer.reset(keepingCapacity: false)
             echoGate.reset()
             return (was, seconds, cb, spool)
         }
 
         systemTap.stop()
         tearDownMicEngineLocked()
+        // Wait for any already-enqueued mic deliveries (including the final stop flush) before closing WAV spool.
+        micDeliveryQueue.sync {}
         activeSpool?.finish()
 
         if wasRunning {
@@ -888,68 +1016,25 @@ public final class MeetingAudioCapture: @unchecked Sendable {
     // MARK: - Dual-Stream Audio Processing
 
     private func handleMicAudio(samples rawSamples: [Float], hostTime: UInt64) {
-        enum Action {
-            case ignore
-            case muted(LevelsHandler?, MeetingAudioLevels)
-            case emit([MeetingAudioChunk], ChunkHandler?, LevelsHandler?, MeetingAudioLevels, MeetingAudioSpool?)
-        }
-
-        let action: Action = stateLock.withLock {
-            guard running, !paused else { return .ignore }
+        let mutedDelivery: (LevelsHandler?, MeetingAudioLevels)? = stateLock.withLock {
+            guard running, !paused else { return nil }
             if micMuted {
                 latestMicLevel = 0
-                return .muted(onLevels, MeetingAudioLevels(mic: 0, remote: latestRemoteLevel))
+                return (onLevels, MeetingAudioLevels(mic: 0, remote: latestRemoteLevel))
             }
 
             let startSeconds = clock.elapsedSeconds(at: hostTime)
+            let nowSeconds = clock.elapsedSeconds()
             var working = rawSamples
             if micNormalizer != nil {
                 micNormalizer?.process(&working)
             }
-            pendingMicChunks.append(PendingMicChunk(samples: working, startSeconds: startSeconds))
-
-            let leadSamples = echoGate.requiredRemoteLeadSamples
-            var readyChunks: [MeetingAudioChunk] = []
-
-            while let head = pendingMicChunks.first {
-                let bufferedDuration = pendingMicChunks.reduce(0.0) { $0 + $1.durationSeconds }
-                let targetRemoteEnd = head.endSeconds + Self.remoteFutureMarginSeconds
-                let remoteCovered = (remoteRingBuffer.latestEndSeconds ?? -.infinity) >= targetRemoteEnd
-                let holdExceeded = bufferedDuration >= Self.micAlignmentMaxHoldSeconds || pendingMicChunks.count > 4
-                guard remoteCovered || holdExceeded else { break }
-
-                pendingMicChunks.removeFirst()
-                let neededRemoteSamples = head.samples.count + leadSamples
-                let alignedRemote = remoteRingBuffer.slice(
-                    endingAt: targetRemoteEnd,
-                    sampleCount: neededRemoteSamples
-                )
-                let gated = echoGate.processMicSamples(head.samples, remoteHistory: alignedRemote)
-                let rms = WhisperGainNormalizer.rms(of: gated)
-                latestMicLevel = min(1, rms * 5)
-                readyChunks.append(MeetingAudioChunk(samples: gated, startSeconds: head.startSeconds, rms: rms))
-            }
-
-            guard !readyChunks.isEmpty else { return .ignore }
-            return .emit(
-                readyChunks,
-                onMicChunk,
-                onLevels,
-                MeetingAudioLevels(mic: latestMicLevel, remote: latestRemoteLevel),
-                spool
-            )
+            micAlignmentBuffer.append(samples: working, startSeconds: startSeconds, arrivalSeconds: nowSeconds)
+            drainAndEnqueueMicFramesLocked(nowSeconds: nowSeconds, flushAll: false)
+            return nil
         }
 
-        switch action {
-        case .ignore:
-            break
-        case .muted(let levelsHandler, let levels):
-            levelsHandler?(levels)
-        case .emit(let chunks, let micHandler, let levelsHandler, let levels, let activeSpool):
-            for chunk in chunks {
-                activeSpool?.appendMic(chunk.samples)
-                micHandler?(chunk)
-            }
+        if let (levelsHandler, levels) = mutedDelivery {
             levelsHandler?(levels)
         }
     }
@@ -958,11 +1043,18 @@ public final class MeetingAudioCapture: @unchecked Sendable {
         let delivery: (MeetingAudioChunk, ChunkHandler?, LevelsHandler?, MeetingAudioLevels, MeetingAudioSpool?)? = stateLock.withLock {
             guard running, !paused else { return nil }
             let startSeconds = clock.elapsedSeconds(at: hostTime)
+            let nowSeconds = clock.elapsedSeconds()
 
             remoteRingBuffer.append(samples: samples, startSeconds: startSeconds)
 
             let remoteLevel = min(1, rms * 5)
             latestRemoteLevel = remoteLevel
+
+            // Drain any pending mic frames whose reference window just became covered by this remote chunk.
+            if !micMuted {
+                drainAndEnqueueMicFramesLocked(nowSeconds: nowSeconds, flushAll: false)
+            }
+
             let chunk = MeetingAudioChunk(samples: samples, startSeconds: startSeconds, rms: rms)
             return (chunk, onRemoteChunk, onLevels, MeetingAudioLevels(mic: latestMicLevel, remote: remoteLevel), spool)
         }
@@ -971,5 +1063,64 @@ public final class MeetingAudioCapture: @unchecked Sendable {
         activeSpool?.appendRemote(chunk.samples)
         remoteHandler?(chunk)
         levelsHandler?(levels)
+    }
+
+    /// Must be called while holding `stateLock`. Enqueues drained mic chunks onto the serial `micDeliveryQueue`
+    /// before releasing `stateLock` so delivery to `spool` and `onMicChunk` stays strictly FIFO across threads.
+    private func drainAndEnqueueMicFramesLocked(nowSeconds: TimeInterval, flushAll: Bool) {
+        let ready = flushAll
+            ? micAlignmentBuffer.flushAll(nowSeconds: nowSeconds)
+            : micAlignmentBuffer.drainReady(nowSeconds: nowSeconds, latestRemoteEnd: remoteRingBuffer.latestEndSeconds)
+        guard !ready.isEmpty else { return }
+
+        let leadSamples = echoGate.requiredRemoteLeadSamples
+        let rate = Double(MeetingAudioConstants.sampleRate)
+        var chunks: [MeetingAudioChunk] = []
+
+        var batchSamples: [Float] = []
+        var batchStart: TimeInterval?
+        var batchExpectedNextStart: TimeInterval = 0
+
+        func flushBatch() {
+            guard !batchSamples.isEmpty, let start = batchStart else { return }
+            let rms = WhisperGainNormalizer.rms(of: batchSamples)
+            latestMicLevel = min(1, rms * 5)
+            chunks.append(MeetingAudioChunk(samples: batchSamples, startSeconds: start, rms: rms))
+            batchSamples.removeAll(keepingCapacity: true)
+            batchStart = nil
+        }
+
+        for frame in ready {
+            let targetRemoteEnd = frame.endSeconds + Self.remoteFutureMarginSeconds
+            let neededRemoteSamples = frame.samples.count + leadSamples
+            let alignedRemote = remoteRingBuffer.slice(
+                endingAt: targetRemoteEnd,
+                sampleCount: neededRemoteSamples
+            )
+            let gated = echoGate.processMicSamples(frame.samples, remoteHistory: alignedRemote)
+
+            if batchStart != nil, abs(frame.startSeconds - batchExpectedNextStart) > 0.02 {
+                flushBatch()
+            }
+            if batchStart == nil {
+                batchStart = frame.startSeconds
+            }
+            batchSamples.append(contentsOf: gated)
+            batchExpectedNextStart = frame.startSeconds + Double(gated.count) / rate
+        }
+        flushBatch()
+
+        guard !chunks.isEmpty else { return }
+        let micHandler = onMicChunk
+        let levelsHandler = onLevels
+        let activeSpool = spool
+        let levels = MeetingAudioLevels(mic: latestMicLevel, remote: latestRemoteLevel)
+        micDeliveryQueue.async {
+            for chunk in chunks {
+                activeSpool?.appendMic(chunk.samples)
+                micHandler?(chunk)
+            }
+            levelsHandler?(levels)
+        }
     }
 }

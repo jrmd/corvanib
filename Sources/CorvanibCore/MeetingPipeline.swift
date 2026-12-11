@@ -972,9 +972,11 @@ public actor MeetingPipeline {
             isTentative: false
         )
         session.finalizedTurns.append(turn)
+        // Preserve the original untrimmed ASR text so multi-chunk remote splits (e.g. 4 + 2 words)
+        // continue to match contiguously once subsequent remote chunks arrive.
         session.recentYouEchoRecords.append(YouEchoRecord(
             turnID: turn.id,
-            rawText: effectiveRawText,
+            rawText: rawText,
             startSeconds: chunk.sessionStartSeconds,
             endSeconds: chunk.sessionEndSeconds,
             rms: chunk.rms
@@ -1289,11 +1291,11 @@ public actor MeetingPipeline {
         )
         session.remoteEchoCandidates.append(candidate)
 
-        // Retroactively drop or trim recent `.you` turns against all overlapping remote candidates.
+        // Retroactively drop or monotonically trim recent `.you` turns using each turn's original untrimmed rawText
+        // against all overlapping remote candidates so cross-chunk splits (e.g. 4 + 2 words) match contiguously.
         var droppedIDs = Set<UUID>()
         var trimmedCount = 0
-        for idx in session.recentYouEchoRecords.indices {
-            let record = session.recentYouEchoRecords[idx]
+        for record in session.recentYouEchoRecords {
             let strip = EchoGate.stripEchoedSpans(
                 micText: record.rawText,
                 micStart: record.startSeconds,
@@ -1307,10 +1309,9 @@ public actor MeetingPipeline {
                 let cleaned = applyDictionary(strip.text, entries: entries, fuzzy: session.fuzzyDictionaryMatching)
                 if cleaned.isEmpty {
                     droppedIDs.insert(record.turnID)
-                } else {
-                    session.recentYouEchoRecords[idx].rawText = strip.text
-                    if let turnIdx = session.finalizedTurns.firstIndex(where: { $0.id == record.turnID }) {
-                        let existing = session.finalizedTurns[turnIdx]
+                } else if let turnIdx = session.finalizedTurns.firstIndex(where: { $0.id == record.turnID }) {
+                    let existing = session.finalizedTurns[turnIdx]
+                    if cleaned != existing.text, cleaned.count < existing.text.count {
                         session.finalizedTurns[turnIdx] = AlignedTurn(
                             id: existing.id,
                             speaker: existing.speaker,
@@ -1591,7 +1592,7 @@ private struct BufferedCohereChunk: Sendable {
 
 private struct YouEchoRecord: Sendable {
     let turnID: UUID
-    var rawText: String
+    let rawText: String
     let startSeconds: TimeInterval
     let endSeconds: TimeInterval
     let rms: Float

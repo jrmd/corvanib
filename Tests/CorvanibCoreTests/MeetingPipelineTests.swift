@@ -670,6 +670,95 @@ final class MeetingPipelineTests: XCTestCase {
         XCTAssertEqual(youTurns.map(\.text), ["Sure"])
     }
 
+    func testCrossChunkRetroactiveEchoTrimmingFourPlusTwoWordSplit() async throws {
+        let store = makeStore()
+        let scratchBase = tempRoot.appendingPathComponent("Scratch", isDirectory: true)
+        let capture = FakeMeetingAudioCapture()
+        let diarizer = ScriptedFakeDiarizer(
+            lookaheadSeconds: 0.0,
+            activity: [
+                (0.0, 3.0, 0, 0.90),
+                (3.9, 6.9, 0, 0.90),
+            ]
+        )
+
+        let transcriber = ClosureMeetingTranscriber(
+            speechModel: .parakeetV3,
+            transcribe: { samples in
+                let freq = Self.dominantFrequencyHz(of: samples)
+                if abs(freq - 420) < 40 {
+                    return TimedTranscription(
+                        text: "Okay, let's launch the new API Friday.",
+                        words: []
+                    )
+                } else if abs(freq - 620) < 40 {
+                    // Remote chunk 1: 4 words (strips first, leaving "Okay, API Friday.")
+                    return TimedTranscription(
+                        text: "Let's launch the new",
+                        words: [
+                            TimedWord(word: "Let's", startTime: 0.1, endTime: 0.7),
+                            TimedWord(word: "launch", startTime: 0.7, endTime: 1.4),
+                            TimedWord(word: "the", startTime: 1.4, endTime: 1.9),
+                            TimedWord(word: "new", startTime: 1.9, endTime: 2.5),
+                        ]
+                    )
+                } else {
+                    // Remote chunk 2: only 2 words ("API Friday.") — MUST still strip against immutable original rawText!
+                    return TimedTranscription(
+                        text: "API Friday.",
+                        words: [
+                            TimedWord(word: "API", startTime: 0.1, endTime: 0.9),
+                            TimedWord(word: "Friday.", startTime: 0.9, endTime: 2.2),
+                        ]
+                    )
+                }
+            }
+        )
+
+        let pipeline = MeetingPipeline(
+            transcriber: transcriber,
+            store: store,
+            diarizer: diarizer,
+            captureFactory: { capture },
+            scratchBaseDirectory: scratchBase
+        )
+
+        _ = try await pipeline.start(title: "Cross-Chunk 4+2 Split")
+
+        // 1. Mic commits full mixed utterance first.
+        capture.pushMic(Self.speechTone(frequencyHz: 420, durationSeconds: 5.5, amplitude: 0.22), startSeconds: 0.0)
+        capture.pushMic(Self.silence(durationSeconds: 1.1), startSeconds: 5.5)
+        let sawInitialMic = await waitUntil {
+            guard let snap = await pipeline.currentSnapshot else { return false }
+            return snap.turns.contains {
+                $0.speaker == .you && $0.text == "Okay, let's launch the new API Friday."
+            }
+        }
+        XCTAssertTrue(sawInitialMic)
+
+        // 2. Remote chunk 1 (4 words) arrives -> partially trims .you to "Okay, API Friday."
+        capture.pushRemote(Self.speechTone(frequencyHz: 620, durationSeconds: 2.8, amplitude: 0.15), startSeconds: 0.0)
+        capture.pushRemote(Self.silence(durationSeconds: 1.1), startSeconds: 2.8)
+        let sawPartialTrim = await waitUntil {
+            guard let snap = await pipeline.currentSnapshot else { return false }
+            return snap.turns.contains { $0.speaker == .you && $0.text == "Okay, API Friday." }
+        }
+        XCTAssertTrue(sawPartialTrim)
+
+        // 3. Remote chunk 2 (2 words) arrives -> stitching with chunk 1 against original rawText trims .you all the way to "Okay"!
+        capture.pushRemote(Self.speechTone(frequencyHz: 820, durationSeconds: 2.8, amplitude: 0.15), startSeconds: 3.9)
+        capture.pushRemote(Self.silence(durationSeconds: 1.1), startSeconds: 6.7)
+        let sawFullTrim = await waitUntil {
+            guard let snap = await pipeline.currentSnapshot else { return false }
+            return snap.turns.contains { $0.speaker == .you && $0.text == "Okay" }
+        }
+        XCTAssertTrue(sawFullTrim, "Immutable YouEchoRecord.rawText must let 4+2 word cross-chunk splits trim all the way to 'Okay'")
+
+        let saved = try await pipeline.stopAndSave()
+        let youTurns = saved.turns.filter { $0.speaker == .you }
+        XCTAssertEqual(youTurns.map(\.text), ["Okay"])
+    }
+
     func testScratchCleanupOnCancelAndOrphanedScratchRemovalAndAlerts() async throws {
         let store = makeStore()
         let scratchBase = tempRoot.appendingPathComponent("Scratch", isDirectory: true)
