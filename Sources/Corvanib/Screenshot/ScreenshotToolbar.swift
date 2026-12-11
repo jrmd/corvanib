@@ -173,6 +173,9 @@ struct TalonTopBar: View {
 
     private var copyAndCloseButton: some View {
         Button {
+            if state.selectedTool == .crop && state.draftCropRect != nil {
+                state.applyCrop()
+            }
             state.copyAndClose()
         } label: {
             HStack(spacing: 6) {
@@ -180,6 +183,11 @@ struct TalonTopBar: View {
                     .font(.system(size: 11, weight: .bold))
                 Text(String(localized: "Copy & Close", comment: "Primary button that copies the screenshot and closes the editor."))
                     .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text("⌘↵")
+                    .font(.system(size: 11, weight: .medium))
+                    .opacity(0.72)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }

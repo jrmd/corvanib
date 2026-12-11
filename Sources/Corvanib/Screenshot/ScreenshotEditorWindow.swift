@@ -258,6 +258,16 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         let keyCode = event.keyCode
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
 
+        // 0. Universal Copy & Close shortcut (⌘↵) works from every mode
+        //    (inline text editing, pending crop, active voice recording, or idle).
+        if hasCommand && !hasShift && !hasOption && !hasControl && (keyCode == 36 || keyCode == 76) {
+            if state.selectedTool == .crop && state.draftCropRect != nil {
+                state.applyCrop()
+            }
+            state.copyAndClose()
+            return nil
+        }
+
         let isTypingText = state.editingTextItemID != nil || (window.firstResponder is NSTextView)
 
         // 1. Active voice recording / transcribing controls
@@ -278,10 +288,6 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         // 2. While editing inline text, preserve normal typing & standard text commands
         if isTypingText {
             if keyCode == 53 { // Escape finishes inline edit (removes empty new text box)
-                state.commitEditingText()
-                return nil
-            }
-            if hasCommand && !hasOption && !hasControl && (keyCode == 36 || keyCode == 76) {
                 state.commitEditingText()
                 return nil
             }
@@ -316,10 +322,6 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
                 } else {
                     state.saveQuick()
                 }
-                return nil
-            }
-            if (keyCode == 36 || keyCode == 76) && !hasShift { // ⌘↵
-                state.copyAndClose()
                 return nil
             }
             return event

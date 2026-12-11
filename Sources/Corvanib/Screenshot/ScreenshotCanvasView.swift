@@ -1470,6 +1470,9 @@ private struct MultilineAnnotationTextView: NSViewRepresentable {
                     textView.insertNewlineIgnoringFieldEditor(nil)
                     return true
                 }
+                if mods.contains(.command) {
+                    return false
+                }
                 parent.onCommit()
                 return true
             }
@@ -1530,7 +1533,7 @@ private final class AnnotationInlineNSTextView: NSTextView {
                     insertNewlineIgnoringFieldEditor(nil)
                     return
                 }
-                if mods.isEmpty || mods == .command {
+                if mods.isEmpty {
                     onCommit?()
                     return
                 }
