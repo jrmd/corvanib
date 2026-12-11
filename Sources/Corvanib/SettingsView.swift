@@ -117,7 +117,7 @@ private func openPane(_ pane: String) {
 // MARK: - General
 
 private struct GeneralSettings: View {
-    private enum CaptureTarget { case primary, alternate, paste, pasteRaw, rewrite }
+    private enum CaptureTarget { case primary, alternate, paste, pasteRaw, rewrite, murderMode }
 
     @ObservedObject var controller: AppController
     @State private var capturing: CaptureTarget?
@@ -229,6 +229,22 @@ private struct GeneralSettings: View {
                     )
                 }
                 ModifierSideRow(shortcut: $controller.rewriteHotkey)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        ShortcutField(controller: controller, capturing: captureBinding(.murderMode), shortcut: $controller.murderModeHotkey)
+                        ResetShortcutButton(title: "Clear Murder Mode shortcut", symbol: "xmark") {
+                            if capturing == .murderMode { capturing = nil }
+                            controller.murderModeHotkey = Shortcut()
+                        }
+                        .disabled(controller.murderModeHotkey.isEmpty)
+                    }
+                } label: {
+                    SettingLabel(
+                        title: "Murder Mode",
+                        subtitle: "Optional. Opens or focuses the standalone Murder Mode meeting window."
+                    )
+                }
+                ModifierSideRow(shortcut: $controller.murderModeHotkey)
             } header: { Text("Shortcut") } footer: {
                 Text("Changes save automatically. Corvanib listens for the shortcut even when it’s in the background.")
             }
@@ -340,6 +356,7 @@ private struct GeneralSettings: View {
                 PermissionRow(symbol: "keyboard", colors: [Color(red: 0.62, green: 0.48, blue: 1), Color(red: 0.45, green: 0.3, blue: 0.9)], title: "Input Monitoring", subtitle: "Notice when you hold the \(shortcutName) key.", granted: controller.inputMonitoringGranted) {
                     controller.requestInputMonitoring(); openPane("Privacy_ListenEvent")
                 }
+                SystemAudioPermissionRow(murderMode: controller.murderMode)
             }
         }
         .formStyle(.grouped)
@@ -459,6 +476,26 @@ private struct PermissionRow: View {
             else { PrimaryButton(title: "Grant…", action: action).controlSize(.small).scaleEffect(0.86) }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct SystemAudioPermissionRow: View {
+    @ObservedObject var murderMode: MurderModeController
+
+    var body: some View {
+        PermissionRow(
+            symbol: "speaker.wave.2.fill",
+            colors: [Color(red: 0.16, green: 0.62, blue: 0.46), Color(red: 0.09, green: 0.43, blue: 0.32)],
+            title: "System Audio",
+            subtitle: "Capture remote voices in Murder Mode (no screen recording).",
+            granted: murderMode.systemAudioGranted
+        ) {
+            if murderMode.systemAudioDenied {
+                murderMode.openSystemAudioSettings()
+            } else {
+                murderMode.requestSystemAudioAccess()
+            }
+        }
     }
 }
 
@@ -638,6 +675,7 @@ private struct ModelsSettings: View {
                 }
                 LanguageRoutingSettingsRows(controller: controller)
             }
+            DiarizationModelsSection(murderMode: controller.murderMode, storageRevision: controller.storageRevision)
             Section("Storage") {
                 LabeledContent {
                     Picker("Unload from memory when idle", selection: $controller.idleUnload) {
@@ -659,6 +697,7 @@ private struct ModelsSettings: View {
                 LabeledContent {
                     Button("Show in Finder") { reveal(ModelStorage.tidyFolder) }.controlSize(.small)
                 } label: { SettingLabel(title: "Clean-up model", verbatimSubtitle: ModelStorage.tidyFolder.path.abbreviatingHome) }
+                MeetingsFolderStorageRow(murderMode: controller.murderMode)
                 LabeledContent("Space used") { Text(ByteCountFormatter.string(fromByteCount: ModelStorage.totalBytesUsed, countStyle: .file)).foregroundStyle(.secondary).monospacedDigit() }
             }
             if let error = controller.modelErrorMessage, !controller.isPreparing {
@@ -767,6 +806,83 @@ private struct ModelsSettings: View {
 
 private extension String {
     var abbreviatingHome: String { (self as NSString).abbreviatingWithTildeInPath }
+}
+
+private struct DiarizationModelsSection: View {
+    @ObservedObject var murderMode: MurderModeController
+    let storageRevision: Int
+    @State private var pendingRemoval: DiarizationModel?
+
+    private var inUse: String {
+        String(localized: "In use", comment: "Badge on the model row that dictation is currently using.")
+    }
+
+    var body: some View {
+        let _ = storageRevision
+        let _ = murderMode.diarizerStorageRevision
+        Section("Speaker Diarization (Murder Mode)") {
+            ForEach(DiarizationModel.allCases) { model in
+                let active = model == murderMode.diarizationModel
+                let preparing = murderMode.isPreparingDiarizer && murderMode.preparingDiarizerModel == model
+                let installed = model.isInstalled
+                let sizeValue = installed && model.installedBytes > 0 ? model.installedBytes : model.approximateBytes
+                let sizeText = (installed ? "" : "~") + ByteCountFormatter.string(fromByteCount: sizeValue, countStyle: .file)
+                ModelLine(
+                    symbol: "person.2.wave.2.fill",
+                    tint: diarizerTint(for: model),
+                    title: model.displayName,
+                    detail: [model.detail, sizeText, active && installed ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
+                    state: installed ? (active ? .ready : .installed) : .missing,
+                    busy: preparing,
+                    locked: murderMode.isPreparingDiarizer,
+                    progress: preparing ? murderMode.diarizerDownloadProgress : nil,
+                    note: preparing ? String(localized: "Downloading \(model.shortName)", comment: "Progress note while downloading a Nemotron 3 diarization model.") : nil,
+                    cancel: preparing ? { murderMode.cancelDiarizerDownload() } : nil,
+                    primary: { murderMode.selectDiarizationModel(model) },
+                    remove: { pendingRemoval = model }
+                )
+            }
+            if let error = murderMode.diarizerErrorMessage, !murderMode.isPreparingDiarizer {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(OB.amberText)
+                    .font(.callout)
+            }
+        }
+        .confirmationDialog(
+            pendingRemoval.map { Text("Remove \($0.displayName)?") } ?? Text(verbatim: ""),
+            isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                if let model = pendingRemoval {
+                    murderMode.removeDiarizationModel(model)
+                }
+                pendingRemoval = nil
+            }
+        } message: {
+            Text("You can download it again at any time. Murder Mode needs a diarization model to separate remote speakers.")
+        }
+    }
+
+    private func diarizerTint(for model: DiarizationModel) -> Color {
+        switch model {
+        case .nemotron3Fast32: Color(red: 0.16, green: 0.45, blue: 0.36)
+        case .nemotron3Fast128: Color(red: 0.24, green: 0.36, blue: 0.50)
+        case .nemotron3Compact128: Color(red: 0.36, green: 0.34, blue: 0.44)
+        }
+    }
+}
+
+private struct MeetingsFolderStorageRow: View {
+    @ObservedObject var murderMode: MurderModeController
+
+    var body: some View {
+        LabeledContent {
+            Button("Show in Finder") { murderMode.revealMeetingsFolder() }.controlSize(.small)
+        } label: {
+            SettingLabel(title: "Meetings folder", verbatimSubtitle: murderMode.abbreviatedFolderPath)
+        }
+    }
 }
 
 private struct ModelLine: View {

@@ -34,6 +34,8 @@ struct MenuContent: View {
                 }
                 Rule()
             }
+            MurderModeMenuSection(controller: controller, murderMode: controller.murderMode)
+            Rule()
             MenuToggleRow(symbol: "sparkles", title: "Clean-up", isOn: $controller.cleanupEnabled)
                 .disabled(!controller.modelsReady).opacity(controller.modelsReady ? 1 : 0.45)
             MenuRow(symbol: "doc.on.clipboard", title: "Paste Last Dictation", subtitle: controller.lastInserted.map { "“\($0.replacingOccurrences(of: "\n", with: " "))”" },
@@ -57,7 +59,7 @@ struct MenuContent: View {
             }
             MenuRow(symbol: "arrow.triangle.2.circlepath", title: "Check for Updates…", enabled: updates.canCheck) { updates.check() }
             Rule()
-            MenuRow(symbol: "power", title: "Quit Corvanib", shortcut: "⌘Q") { NSApplication.shared.terminate(nil) }
+            MenuRow(symbol: "power", title: "Quit Corvanib", shortcut: "⌘Q") { controller.requestQuit() }
                 .keyboardShortcut("q")
             MenuStatsFooter(stats: controller.stats)
         }
@@ -222,6 +224,51 @@ struct MenuContent: View {
 
 private struct Rule: View {
     var body: some View { Divider().opacity(0.5).padding(.vertical, 6).padding(.horizontal, 4) }
+}
+
+private struct MurderModeMenuSection: View {
+    let controller: AppController
+    @ObservedObject var murderMode: MurderModeController
+
+    var body: some View {
+        if murderMode.isRecording {
+            let statusSubtitle = murderMode.recordingState == .paused
+                ? String(localized: "Paused · \(murderMode.formattedElapsed)", comment: "Subtitle in menu bar when a Murder Mode meeting is paused.")
+                : String(localized: "Recording · \(murderMode.formattedElapsed)", comment: "Subtitle in menu bar showing active Murder Mode recording elapsed time.")
+            MenuRow(
+                symbol: "record.circle.fill",
+                title: "Murder Mode…",
+                subtitle: statusSubtitle,
+                shortcut: "⌘M",
+                tint: MurderUI.crimson
+            ) {
+                controller.openMurderMode()
+            }
+            .keyboardShortcut("m")
+
+            if murderMode.recordingState == .recording || murderMode.recordingState == .paused {
+                MenuRow(
+                    symbol: "stop.circle.fill",
+                    title: "Stop & Save Meeting",
+                    subtitle: String(localized: "Finalize and save Markdown transcript", comment: "Subtitle under the Stop & Save Meeting menu item."),
+                    tint: MurderUI.crimson
+                ) {
+                    murderMode.stopAndSave()
+                    controller.openMurderMode()
+                }
+            }
+        } else {
+            MenuRow(
+                symbol: "waveform.and.person.filled",
+                title: "Murder Mode…",
+                subtitle: String(localized: "On-device meeting transcription", comment: "Subtitle under Murder Mode menu bar item."),
+                shortcut: "⌘M"
+            ) {
+                controller.openMurderMode()
+            }
+            .keyboardShortcut("m")
+        }
+    }
 }
 
 private struct StatusBadge: View {

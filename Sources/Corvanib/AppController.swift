@@ -302,10 +302,18 @@ final class AppController: ObservableObject {
             save(rewriteHotkey, forKey: "rewriteShortcut")
         }
     }
+    /// Optional shortcut that opens or focuses the standalone Murder Mode window. Empty until recorded.
+    @Published var murderModeHotkey = AppController.storedShortcut("murderModeShortcut", legacyKeyCode: "", legacyModifiers: "", fallback: Shortcut()) {
+        didSet {
+            murderModeTrigger.reset()
+            save(murderModeHotkey, forKey: "murderModeShortcut")
+        }
+    }
 
     let dictionary: DictionaryStore
     let stats: DictationStatsStore
     let pipeline: DictationPipeline
+    let murderMode: MurderModeController
     private var appearanceObservation: NSKeyValueObservation?
     private var hotkeyMonitor: HotkeyMonitor?
     private var hotkeyTrigger = ShortcutTrigger()
@@ -313,6 +321,7 @@ final class AppController: ObservableObject {
     private var pasteTrigger = ShortcutTrigger()
     private var pasteRawTrigger = ShortcutTrigger()
     var rewriteTrigger = ShortcutTrigger()
+    private var murderModeTrigger = ShortcutTrigger()
     var dictationTriggerMachine = DictationTriggerMachine()
     var rewriteTriggerMachine = DictationTriggerMachine()
     /// Selected text captured when a Voice Rewrite session starts; nil during normal dictation.
@@ -357,7 +366,7 @@ final class AppController: ObservableObject {
 
     private func save(_ shortcut: Shortcut, forKey key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: key)
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey]
     }
 
     private static func storedHistoryLimit() -> Int {
@@ -492,6 +501,9 @@ final class AppController: ObservableObject {
             useCustomCleanupFallback: AppController.storedUseCustomCleanupFallback(),
             fuzzyDictionaryMatching: AppController.storedFuzzyDictionaryMatching()
         )
+        murderMode = MurderModeController(dictationPipeline: pipeline, dictionary: store)
+        murderMode.attach(appController: self)
+        Task.detached(priority: .utility) { MeetingPipeline.cleanupOrphanedScratch() }
         deviceObserver = AudioDevices.observeChanges { [weak self] in Task { @MainActor in self?.devicesChanged() } }
         refreshPermissions()
         logSettings()
@@ -503,7 +515,7 @@ final class AppController: ObservableObject {
             UserDefaults.standard.set(3, forKey: "onboardingStep")
         }
         hotkeyMonitor = HotkeyMonitor { [weak self] tracker in self?.handleShortcuts(tracker) }
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey]
         hotkeyMonitor?.onEscape = { [weak self] in
             Task { @MainActor in self?.cancelDictation() }
         }
@@ -563,10 +575,31 @@ final class AppController: ObservableObject {
             audioLevel = 0.6
             Task { try? await Task.sleep(for: .seconds(1.5)); OverlayPresenter.shared.debugShowFloater(name, controller: self) }
         }
+        let debugMurderMode: MurderModeController.DebugMode? = {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-obMurderModeSetup") { return .setup }
+            if args.contains("-obMurderModeLive") { return .live }
+            if args.contains("-obMurderModeReader") { return .reader }
+            if args.contains("-obMurderMode") { return .empty }
+            return nil
+        }()
+        if let debugMurderMode {
+            murderMode.applyDebugMode(debugMurderMode)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(350))
+                guard let self else { return }
+                MurderModeWindowPresenter.shared.show(controller: self)
+            }
+        }
         #endif
         DispatchQueue.main.async { [weak self] in
-            let debugOnboarding = ProcessInfo.processInfo.arguments.contains("-obStep")
-            guard let self else { return }
+            let args = ProcessInfo.processInfo.arguments
+            let debugOnboarding = args.contains("-obStep")
+            let debugMurder = args.contains("-obMurderMode")
+                || args.contains("-obMurderModeSetup")
+                || args.contains("-obMurderModeLive")
+                || args.contains("-obMurderModeReader")
+            guard let self, !debugMurder else { return }
             let modelsPending = !self.modelsReady && !self.modelsSkipped
             guard debugOnboarding || !self.permissionsReady || modelsPending || !UserDefaults.standard.bool(forKey: "onboardingFinished") || self.resumeSetupAfterInputGrant else { return }
             self.resumeSetupAfterInputGrant = false
@@ -769,6 +802,9 @@ final class AppController: ObservableObject {
         if !pasteRawLast.isEmpty, pasteRawTrigger.update(pasteRawLast, with: tracker) == .pressed {
             Task { @MainActor in self.pasteRawLastDictation() }
         }
+        if !murderModeHotkey.isEmpty, murderModeTrigger.update(murderModeHotkey, with: tracker) == .pressed {
+            Task { @MainActor in self.toggleMurderMode() }
+        }
         handleRewriteShortcut(tracker)
         // Both shortcuts drive one dictation: it starts on the first press and, in hold mode, ends once both are up.
         let wasHeld = heldHotkey
@@ -801,6 +837,7 @@ final class AppController: ObservableObject {
         pasteTrigger.reset()
         pasteRawTrigger.reset()
         rewriteTrigger.reset()
+        murderModeTrigger.reset()
         let dictationAction = dictationTriggerMachine.forceRelease()
         let rewriteAction = rewriteTriggerMachine.forceRelease()
         syncTriggerState()
@@ -824,7 +861,7 @@ final class AppController: ObservableObject {
         }
         if rewriteTriggerMachine.isHolding { return }
 
-        let canStart = status == .idle || status == .error
+        let canStart = (status == .idle || status == .error) && !murderMode.isRecording
         let previousPhase = dictationTriggerMachine.phase
         let action = dictationTriggerMachine.handle(edge, mode: mode, at: now, canStart: canStart)
         syncTriggerState()
@@ -857,6 +894,11 @@ final class AppController: ObservableObject {
     }
 
     func beginRecording() async {
+        guard !murderMode.isRecording else {
+            DiagnosticLog.log(.app, "begin ignored: Murder Mode recording is active")
+            resetTriggerSessions()
+            return
+        }
         guard permissionsReady else {
             DiagnosticLog.log(.app, "begin ignored: permissions missing (mic \(microphoneGranted), input monitoring \(inputMonitoringGranted), accessibility \(accessibilityGranted))")
             resetTriggerSessions()
@@ -1168,6 +1210,47 @@ final class AppController: ObservableObject {
         }
     }
 
+    func openMurderMode() {
+        closeMenuBarWindowIfOpen()
+        MurderModeWindowPresenter.shared.show(controller: self)
+    }
+
+    func toggleMurderMode() {
+        closeMenuBarWindowIfOpen()
+        MurderModeWindowPresenter.shared.toggle(controller: self)
+    }
+
+    func bumpStorageRevision() {
+        storageRevision += 1
+    }
+
+    func onMurderModeRecordingEnded() {
+        scheduleIdleUnload()
+    }
+
+    /// Prompts before quitting if a Murder Mode meeting is currently recording so nothing is lost.
+    func requestQuit() {
+        guard murderMode.isRecording else {
+            NSApplication.shared.terminate(nil)
+            return
+        }
+        closeMenuBarWindowIfOpen()
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "A Murder Mode meeting is still recording", comment: "Alert title when quitting Corvanib while a meeting is being recorded.")
+        alert.informativeText = String(localized: "Save your Markdown transcript before quitting, or keep recording in the background.", comment: "Alert body when quitting Corvanib while a meeting is being recorded.")
+        alert.addButton(withTitle: String(localized: "Stop & Save", comment: "Primary button to save the active meeting and quit Corvanib."))
+        alert.addButton(withTitle: String(localized: "Cancel", comment: "Button to cancel quitting and keep recording."))
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            Task { @MainActor in
+                await self.murderMode.stopAndSaveForTermination()
+                NSApplication.shared.terminate(nil)
+            }
+        }
+    }
+
     private func cancelListening() async {
         DiagnosticLog.log(.app, "Esc pressed while listening")
         isPracticing = false
@@ -1336,7 +1419,7 @@ final class AppController: ObservableObject {
     /// Starts (or restarts) the idle countdown; does nothing unless the models are loaded and the user chose a timeout.
     private func scheduleIdleUnload() {
         idleUnloadTask?.cancel(); idleUnloadTask = nil
-        guard let interval = idleUnload.interval, pipelineLoaded, status == .idle || status == .error else { return }
+        guard let interval = idleUnload.interval, pipelineLoaded, !murderMode.isRecording, status == .idle || status == .error else { return }
         idleUnloadTask = Task { [weak self] in
             try? await Task.sleep(for: interval)
             guard !Task.isCancelled, let self else { return }
@@ -1347,7 +1430,7 @@ final class AppController: ObservableObject {
     /// Frees the models from memory. They stay on disk (`modelsReady` is untouched), so the next dictation reloads them
     /// through the `!pipelineLoaded` branch of `beginRecording()`. Runs on the flow chain so it cannot interleave with a press.
     private func unloadModels(reason: String) async {
-        guard pipelineLoaded, !isPreparing, !heldHotkey, !rewriteTrigger.isActive, !dictationTriggerMachine.isSessionActive, !rewriteTriggerMachine.isSessionActive, status == .idle || status == .error else { return }
+        guard pipelineLoaded, !isPreparing, !murderMode.isRecording, !heldHotkey, !rewriteTrigger.isActive, !dictationTriggerMachine.isSessionActive, !rewriteTriggerMachine.isSessionActive, status == .idle || status == .error else { return }
         if await pipeline.unloadIfIdle(reason: reason) { pipelineLoaded = false }
     }
 
