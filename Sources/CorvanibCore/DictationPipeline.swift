@@ -2,6 +2,30 @@ import Foundation
 import AVFoundation
 import FluidAudio
 
+/// A single transcribed word with chunk-relative timestamps in seconds.
+public struct TimedWord: Sendable, Equatable {
+    public let word: String
+    public let startTime: TimeInterval
+    public let endTime: TimeInterval
+
+    public init(word: String, startTime: TimeInterval, endTime: TimeInterval) {
+        self.word = word
+        self.startTime = startTime
+        self.endTime = endTime
+    }
+}
+
+/// Transcription result carrying full text and optional word-level timings (populated for Parakeet; empty for Cohere).
+public struct TimedTranscription: Sendable, Equatable {
+    public let text: String
+    public let words: [TimedWord]
+
+    public init(text: String, words: [TimedWord] = []) {
+        self.text = text
+        self.words = words
+    }
+}
+
 public struct DictationResult: Sendable {
     public let raw: String
     public let final: String
@@ -119,8 +143,9 @@ enum PipelineRules {
         min(0.95, max(0, raw * 1.9))
     }
     /// Whether the models may be freed: only when nothing is being recorded, transcribed or loaded.
-    static func canUnload(in state: DictationState) -> Bool {
-        switch state {
+    static func canUnload(in state: DictationState, externalBusy: Bool = false) -> Bool {
+        guard !externalBusy else { return false }
+        return switch state {
         case .idle, .error: true
         case .preparing, .listening, .transcribing, .tidying, .rewriting: false
         }
@@ -510,6 +535,10 @@ public actor DictationPipeline {
     private var modelGeneration = 0
     /// Bumped by every start(), stop() and cancel(), so a start() still waiting for the microphone can tell it was overtaken.
     private var startToken = 0
+    /// True while an external caller (such as Murder Mode) is actively sharing the speech engine or microphone.
+    private var externalBusy = false
+    /// Active `transcribeForMeeting` calls in flight, preventing idle unload mid-inference.
+    private var activeExternalTranscriptions = 0
     private static let emptyResult = DictationResult(raw: "", final: "")
     public init(cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, autoRouteCleanupByLanguage: Bool = true, useCustomCleanupFallback: Bool = false) {
         self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled; self.autoRouteCleanupByLanguage = autoRouteCleanupByLanguage; self.useCustomCleanupFallback = useCustomCleanupFallback
@@ -568,6 +597,16 @@ public actor DictationPipeline {
         self.makeRewriter = makeRewriter
     }
     public var isSpeechLoaded: Bool { speechReady }
+    /// The speech model currently configured on this pipeline.
+    public var activeSpeechModel: SpeechModel { speechModel }
+    /// Marks the pipeline as busy for an external consumer (such as Murder Mode) so idle unload skips freeing models
+    /// and quick dictation avoids contending for the microphone.
+    public func setExternalBusy(_ busy: Bool) {
+        guard busy != externalBusy else { return }
+        externalBusy = busy
+        DiagnosticLog.log(.pipeline, "external busy \(busy ? "on" : "off")")
+    }
+    public var isExternalBusy: Bool { externalBusy }
     /// Switch the clean-up pass on or off; turning it off unloads the clean-up model to free GPU memory.
     public func setCleanupEnabled(_ enabled: Bool) async {
         guard enabled != cleanupEnabled else { return }
@@ -642,8 +681,9 @@ public actor DictationPipeline {
     /// The files stay on disk; `prepare()` loads them again. Returns whether anything was unloaded.
     @discardableResult
     public func unloadIfIdle(reason: String) async -> Bool {
-        guard PipelineRules.canUnload(in: currentState) else {
-            DiagnosticLog.log(.models, "unload skipped (\(reason)): busy · state \(currentState)")
+        let busyExternally = externalBusy || activeExternalTranscriptions > 0
+        guard PipelineRules.canUnload(in: currentState, externalBusy: busyExternally) else {
+            DiagnosticLog.log(.models, "unload skipped (\(reason)): busy · state \(currentState) · external \(busyExternally)")
             return false
         }
         DiagnosticLog.log(.models, "unloading (\(reason)) · \(DiagnosticLog.memory())")
@@ -790,6 +830,7 @@ public actor DictationPipeline {
     }
     var isError: Bool { if case .error = currentState { return true }; return false }
     public func start(liveStreaming: Bool? = nil) async throws {
+        guard !externalBusy else { throw DictationError(.busy, "Cannot start dictation while a meeting recording is active.") }
         guard (currentState == .idle || isError), speechEngine != nil else { throw DictationError(.modelsNotReady, "Prepare models before recording, and wait for any current dictation to finish.") }
         startToken &+= 1
         let token = startToken
@@ -1127,6 +1168,67 @@ public actor DictationPipeline {
             autoRouteByLanguage: autoRouteCleanupByLanguage,
             customFallbackAvailable: isCustomFallbackAvailable
         )
+    }
+    /// Transcribes a 16 kHz mono meeting chunk using the shared speech engine without mutating quick-dictation state.
+    /// Returns word-level timestamps for Parakeet models and text-only output for Cohere models.
+    public func transcribeForMeeting(_ samples: [Float]) async throws -> TimedTranscription {
+        guard currentState != .listening && currentState != .transcribing else {
+            throw DictationError(.busy, "Quick dictation is currently active.")
+        }
+        if speechEngine == nil {
+            guard currentState == .idle || isError else {
+                throw DictationError(.modelsNotReady, "Speech model is not ready.")
+            }
+            try await prepare()
+        }
+        guard let activeEngine = speechEngine else {
+            throw DictationError(.modelsNotReady, "Speech model is not loaded.")
+        }
+        guard PipelineRules.isTranscribable(samples.count) else {
+            return TimedTranscription(text: "", words: [])
+        }
+        let model = speechModel
+        let mode = currentEffectiveCohereMode()
+        let language = speechLanguage
+        activeExternalTranscriptions += 1
+        defer { activeExternalTranscriptions -= 1 }
+        return try await Self.transcribeSamplesTimed(
+            samples,
+            using: activeEngine,
+            model: model,
+            mode: mode,
+            language: language
+        )
+    }
+    private static func transcribeSamplesTimed(
+        _ samples: [Float],
+        using speechEngine: SpeechEngine,
+        model: SpeechModel,
+        mode: SpeechTranscriptMode,
+        language: SpeechLanguage
+    ) async throws -> TimedTranscription {
+        switch speechEngine {
+        case .parakeet(let manager, _):
+            var decoderState = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
+            let result = try await manager.transcribe(samples, decoderState: &decoderState)
+            let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let words = (result.tokenTimings.map { buildWordTimings(from: $0) } ?? []).map {
+                TimedWord(word: $0.word, startTime: $0.startTime, endTime: $0.endTime)
+            }
+            return TimedTranscription(text: trimmed, words: words)
+        case .cohere(let coherePipeline, let models):
+            DiagnosticLog.log(.pipeline, "cohere meeting transcribe · model \(model.shortName) · mode \(mode.rawValue) · language \(language.rawValue)")
+            let result = try await coherePipeline.transcribeLong(
+                audio: samples,
+                models: models,
+                language: language.cohereLanguage,
+                transcriptMode: mode.cohereMode
+            )
+            if result.cappedWindows > 0 {
+                DiagnosticLog.log(.pipeline, "cohere meeting transcribe hit decode cap on \(result.cappedWindows) window(s)")
+            }
+            return TimedTranscription(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines), words: [])
+        }
     }
     private static func transcribeSamples(
         _ samples: [Float],
