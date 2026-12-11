@@ -58,6 +58,8 @@ public struct AnnotationColor: Codable, Equatable, Hashable, Sendable {
     public static let ink = AnnotationColor(red: 0.11, green: 0.12, blue: 0.15)
     public static let white = AnnotationColor(red: 1.0, green: 1.0, blue: 1.0)
     public static let highlighterYellow = AnnotationColor(red: 1.0, green: 0.90, blue: 0.18)
+    /// Default studio backdrop painted around expanded canvases when annotations extend outside the screenshot.
+    public static let canvasBackdrop = AnnotationColor(red: 0.11, green: 0.11, blue: 0.125, alpha: 1.0)
 
     public static let presets: [AnnotationColor] = [
         .coralRed, .amber, .emerald, .skyBlue, .violet, .ink, .white, .highlighterYellow
@@ -111,29 +113,84 @@ public struct AnnotationDocument: Equatable, Sendable {
     public var items: [AnnotationItem]
     public var cropRect: CGRect? {
         didSet {
-            let normalized = Self.normalizeCropRect(cropRect, canvasSize: canvasSize)
+            let normalized = Self.normalizeCropRect(cropRect, within: contentBounds)
             if cropRect != normalized {
                 cropRect = normalized
             }
         }
     }
     public var spotlightDimOpacity: CGFloat
+    public var autoExpandMargin: CGFloat
+    public var expandedBackgroundColor: AnnotationColor
 
     public init(
         canvasSize: CGSize,
         items: [AnnotationItem] = [],
         cropRect: CGRect? = nil,
-        spotlightDimOpacity: CGFloat = 0.58
+        spotlightDimOpacity: CGFloat = 0.58,
+        autoExpandMargin: CGFloat = 24,
+        expandedBackgroundColor: AnnotationColor = .canvasBackdrop
     ) {
         let safeSize = CGSize(width: max(0, canvasSize.width), height: max(0, canvasSize.height))
         self.canvasSize = safeSize
         self.items = items
-        self.cropRect = Self.normalizeCropRect(cropRect, canvasSize: safeSize)
         self.spotlightDimOpacity = min(max(spotlightDimOpacity, 0), 1)
+        self.autoExpandMargin = max(0, autoExpandMargin)
+        self.expandedBackgroundColor = expandedBackgroundColor
+        self.cropRect = nil
+        self.cropRect = Self.normalizeCropRect(cropRect, within: self.contentBounds)
+    }
+
+    /// Original screenshot bounds anchored at `(0, 0)...canvasSize`.
+    public var baseRect: CGRect {
+        CGRect(origin: .zero, size: canvasSize)
+    }
+
+    /// Bounds covering the base screenshot plus any out-of-bounds annotations.
+    ///
+    /// Edges crossed by an annotation expand by `autoExpandMargin` past the outermost item;
+    /// edges with no out-of-bounds annotations stay flush with `baseRect`.
+    public var contentBounds: CGRect {
+        let base = baseRect
+        guard !items.isEmpty else { return base }
+
+        var itemsUnion = CGRect.null
+        for item in items {
+            let box = boundingBox(of: item)
+            guard !box.isNull,
+                  box.origin.x.isFinite, box.origin.y.isFinite,
+                  box.size.width.isFinite, box.size.height.isFinite else {
+                continue
+            }
+            itemsUnion = itemsUnion.union(box)
+        }
+        guard !itemsUnion.isNull else { return base }
+
+        let margin = max(0, autoExpandMargin)
+        let minX = itemsUnion.minX < base.minX ? itemsUnion.minX - margin : base.minX
+        let minY = itemsUnion.minY < base.minY ? itemsUnion.minY - margin : base.minY
+        let maxX = itemsUnion.maxX > base.maxX ? itemsUnion.maxX + margin : base.maxX
+        let maxY = itemsUnion.maxY > base.maxY ? itemsUnion.maxY + margin : base.maxY
+
+        return CGRect(
+            x: minX,
+            y: minY,
+            width: max(0, maxX - minX),
+            height: max(0, maxY - minY)
+        )
+    }
+
+    /// `true` when one or more annotations extend outside the original screenshot bounds.
+    public var isExpanded: Bool {
+        contentBounds != baseRect
     }
 
     public var effectiveRect: CGRect {
-        cropRect ?? CGRect(origin: .zero, size: canvasSize)
+        let bounds = contentBounds
+        if let cropRect, let normalized = Self.normalizeCropRect(cropRect, within: bounds) {
+            return normalized
+        }
+        return bounds
     }
 
     public func nextCalloutNumber() -> Int {
@@ -149,16 +206,27 @@ public struct AnnotationDocument: Equatable, Sendable {
     public func boundingBox(of item: AnnotationItem) -> CGRect {
         switch item.kind {
         case .arrow(let start, let end):
-            return CGRect(
-                x: min(start.x, end.x),
-                y: min(start.y, end.y),
-                width: abs(end.x - start.x),
-                height: abs(end.y - start.y)
-            )
-        case .rectangle(let rect, _), .ellipse(let rect), .blur(let rect, _), .spotlight(let rect, _):
+            return Self.arrowBounds(start: start, end: end, strokeWidth: item.strokeWidth)
+        case .rectangle(let rect, _), .ellipse(let rect):
+            let r = rect.standardized
+            guard r.width > 0 || r.height > 0 else { return r }
+            let pad = max(1, item.strokeWidth) * 0.5
+            return r.insetBy(dx: -pad, dy: -pad)
+        case .blur(let rect, _):
             return rect.standardized
-        case .freehand(let points), .highlighter(let points):
-            return Self.pointsBounds(points)
+        case .spotlight(let rect, _):
+            let r = rect.standardized
+            guard r.width > 0, r.height > 0 else { return r }
+            let ringWidth = max(1.5, min(item.strokeWidth, 3))
+            return r.insetBy(dx: -ringWidth, dy: -ringWidth)
+        case .freehand(let points):
+            guard !points.isEmpty else { return .zero }
+            let pad = max(1, item.strokeWidth) * 0.5
+            return Self.pointsBounds(points).insetBy(dx: -pad, dy: -pad)
+        case .highlighter(let points):
+            guard !points.isEmpty else { return .zero }
+            let pad = Self.highlighterStrokeWidth(for: item.strokeWidth) * 0.5
+            return Self.pointsBounds(points).insetBy(dx: -pad, dy: -pad)
         case .text(let origin, let text, let maxWidth):
             return AnnotationTextMetrics.textCardRect(
                 origin: origin,
@@ -167,13 +235,24 @@ public struct AnnotationDocument: Equatable, Sendable {
                 fontSize: item.fontSize
             )
         case .callout(let anchor, let labelOrigin, let text, let number):
-            let anchorRect = Self.calloutAnchorRect(anchor: anchor, number: number)
-            let bubbleRect = AnnotationTextMetrics.calloutBubbleRect(
+            // Account for anchor pin (+2pt white border stroke), bubble (+1.5pt border stroke),
+            // and the connector stem + halo between anchor and bubble perimeter.
+            let anchorRect = Self.calloutAnchorRect(anchor: anchor, number: number).insetBy(dx: -1, dy: -1)
+            let rawBubbleRect = AnnotationTextMetrics.calloutBubbleRect(
                 labelOrigin: labelOrigin,
                 text: text,
                 fontSize: item.fontSize
             )
-            return anchorRect.union(bubbleRect)
+            let bubbleRect = rawBubbleRect.insetBy(dx: -0.75, dy: -0.75)
+            let target = AnnotationTextMetrics.connectorTarget(from: anchor, to: rawBubbleRect)
+            let haloPad = (max(2, item.strokeWidth * 0.75) + 2) * 0.5
+            let tailRect = CGRect(
+                x: min(anchor.x, target.x),
+                y: min(anchor.y, target.y),
+                width: abs(target.x - anchor.x),
+                height: abs(target.y - anchor.y)
+            ).insetBy(dx: -haloPad, dy: -haloPad)
+            return anchorRect.union(bubbleRect).union(tailRect)
         }
     }
 
@@ -310,14 +389,49 @@ public struct AnnotationDocument: Equatable, Sendable {
         CGPoint(x: point.x + delta.width, y: point.y + delta.height)
     }
 
-    private static func normalizeCropRect(_ rect: CGRect?, canvasSize: CGSize) -> CGRect? {
+    private static func normalizeCropRect(_ rect: CGRect?, within bounds: CGRect) -> CGRect? {
         guard let rect else { return nil }
         let standardized = rect.standardized
-        let bounds = CGRect(origin: .zero, size: canvasSize)
-        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        guard bounds.width > 0, bounds.height > 0,
+              standardized.origin.x.isFinite, standardized.origin.y.isFinite,
+              standardized.size.width.isFinite, standardized.size.height.isFinite else {
+            return nil
+        }
         let clamped = standardized.intersection(bounds)
         guard !clamped.isNull, clamped.width > 0, clamped.height > 0 else { return nil }
         return clamped
+    }
+
+    private static func arrowBounds(start: CGPoint, end: CGPoint, strokeWidth: CGFloat) -> CGRect {
+        let width = max(1, strokeWidth)
+        let halfWidth = width * 0.5
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let length = hypot(dx, dy)
+
+        let startRect = CGRect(x: start.x - halfWidth, y: start.y - halfWidth, width: width, height: width)
+        if length < 0.5 {
+            return startRect
+        }
+
+        let ux = dx / length
+        let uy = dy / length
+        let px = -uy
+        let py = ux
+
+        let headLength = min(length * 0.65, max(12, width * 4.2))
+        let headHalfWidth = headLength * 0.52
+
+        let leftWing = CGPoint(
+            x: end.x - ux * headLength + px * headHalfWidth,
+            y: end.y - uy * headLength + py * headHalfWidth
+        )
+        let rightWing = CGPoint(
+            x: end.x - ux * headLength - px * headHalfWidth,
+            y: end.y - uy * headLength - py * headHalfWidth
+        )
+
+        return startRect.union(pointsBounds([end, leftWing, rightWing]))
     }
 
     private static func pointsBounds(_ points: [CGPoint]) -> CGRect {
@@ -342,7 +456,16 @@ public struct AnnotationDocument: Equatable, Sendable {
         return CGRect(x: anchor.x - r, y: anchor.y - r, width: r * 2, height: r * 2)
     }
 
-    internal static func highlighterStrokeWidth(for strokeWidth: CGFloat) -> CGFloat {
+    /// Default maximum opacity for highlighter strokes rendered with normal blending.
+    public static let highlighterMaxOpacity: Double = 0.40
+
+    /// Effective alpha used for highlighter strokes (respects lower color alpha, capped at `highlighterMaxOpacity`).
+    public static func highlighterAlpha(for colorAlpha: Double) -> Double {
+        min(max(colorAlpha, 0), highlighterMaxOpacity)
+    }
+
+    /// Stroke width used when drawing and hit-testing highlighter strokes.
+    public static func highlighterStrokeWidth(for strokeWidth: CGFloat) -> CGFloat {
         max(strokeWidth * 4, 16)
     }
 

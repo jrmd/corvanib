@@ -201,10 +201,13 @@ final class ScreenshotAnnotationTests: XCTestCase {
         var doc = AnnotationDocument(canvasSize: CGSize(width: 400, height: 300), items: [rect, arrow, text, callout])
 
         doc = doc.translated(itemID: rect.id, by: CGSize(width: 15, height: -5))
-        XCTAssertEqual(doc.boundingBox(of: doc.items[0]), CGRect(x: 25, y: 15, width: 50, height: 40))
+        XCTAssertEqual(doc.items[0].kind, .rectangle(rect: CGRect(x: 25, y: 15, width: 50, height: 40), cornerRadius: 4))
+        // Default strokeWidth is 3 -> boundingBox expands by half-stroke (1.5) on each side.
+        XCTAssertEqual(doc.boundingBox(of: doc.items[0]), CGRect(x: 23.5, y: 13.5, width: 53, height: 43))
 
         doc = doc.resized(itemID: rect.id, to: CGRect(x: 30, y: 20, width: 90, height: 70))
-        XCTAssertEqual(doc.boundingBox(of: doc.items[0]), CGRect(x: 30, y: 20, width: 90, height: 70))
+        XCTAssertEqual(doc.items[0].kind, .rectangle(rect: CGRect(x: 30, y: 20, width: 90, height: 70), cornerRadius: 4))
+        XCTAssertEqual(doc.boundingBox(of: doc.items[0]), CGRect(x: 28.5, y: 18.5, width: 93, height: 73))
 
         doc = doc.updatedEndpoint(itemID: arrow.id, start: CGPoint(x: 12, y: 14), end: nil)
         XCTAssertEqual(doc.items[1].kind, .arrow(start: CGPoint(x: 12, y: 14), end: CGPoint(x: 30, y: 40)))
@@ -332,11 +335,12 @@ final class ScreenshotAnnotationTests: XCTestCase {
             AnnotationItem(kind: .arrow(start: CGPoint(x: 200, y: 175), end: CGPoint(x: 270, y: 145)), color: .amber, strokeWidth: 4),
             AnnotationItem(kind: .text(origin: CGPoint(x: 20, y: 210), text: "Multi-line crisp annotation card that wraps cleanly", maxWidth: 160), color: .coralRed, fontSize: 15),
             AnnotationItem(kind: .text(origin: CGPoint(x: 200, y: 210), text: "", maxWidth: 120), color: .ink, fontSize: 14),
-            AnnotationItem(kind: .callout(anchor: CGPoint(x: 135, y: 105), labelOrigin: CGPoint(x: 260, y: 215), text: "Click-to-speak callout with wrapped note", number: 1), color: .skyBlue, strokeWidth: 3, fontSize: 14),
+            AnnotationItem(kind: .callout(anchor: CGPoint(x: 135, y: 105), labelOrigin: CGPoint(x: 130, y: 215), text: "Click-to-speak callout with wrapped note", number: 1), color: .skyBlue, strokeWidth: 3, fontSize: 14),
             AnnotationItem(kind: .callout(anchor: CGPoint(x: 340, y: 40), labelOrigin: CGPoint(x: 300, y: 70), text: "", number: nil), color: .white, strokeWidth: 2, fontSize: 13)
         ]
 
         let doc = AnnotationDocument(canvasSize: CGSize(width: 400, height: 300), items: items)
+        XCTAssertFalse(doc.isExpanded, "all items fit inside base screenshot so canvas should remain exact size")
         let pngData = try XCTUnwrap(ScreenshotRenderer.renderPNG(baseImage: base, document: doc, scale: 2))
 
         // Verify PNG magic signature: 89 50 4E 47 0D 0A 1A 0A
@@ -348,6 +352,235 @@ final class ScreenshotAnnotationTests: XCTestCase {
         let decoded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
         XCTAssertEqual(decoded.width, 800)
         XCTAssertEqual(decoded.height, 600)
+    }
+
+    // MARK: - Highlighter Visibility (Dark & Light Mode)
+
+    func testRenderHighlighterVisibleOnDarkAndLightBackgrounds() throws {
+        let stroke = AnnotationItem(
+            kind: .highlighter(points: [CGPoint(x: 20, y: 50), CGPoint(x: 100, y: 50), CGPoint(x: 180, y: 50)]),
+            color: .highlighterYellow,
+            strokeWidth: 4
+        )
+
+        // 1. Dark-mode background: rgb(24, 24, 28)
+        let darkBase = try makeSolidImage(width: 200, height: 100, r: 24, g: 24, b: 28)
+        let darkDoc = AnnotationDocument(canvasSize: CGSize(width: 200, height: 100), items: [stroke])
+        let darkRendered = try XCTUnwrap(ScreenshotRenderer.render(baseImage: darkBase, document: darkDoc, scale: 1))
+
+        let darkOutside = try pixelRGBA(in: darkRendered, x: 100, y: 10)
+        XCTAssertEqual(darkOutside.r, 24)
+        XCTAssertEqual(darkOutside.g, 24)
+        XCTAssertEqual(darkOutside.b, 28)
+
+        let darkOnStroke = try pixelRGBA(in: darkRendered, x: 60, y: 50)
+        let darkAtJoint = try pixelRGBA(in: darkRendered, x: 100, y: 50)
+        // Normal-blended yellow at ~0.40 alpha over rgb(24,24,28) lifts R & G dramatically (~116, ~106, ~35).
+        XCTAssertGreaterThan(darkOnStroke.r, 100, "highlighter must visibly brighten dark-mode pixels")
+        XCTAssertGreaterThan(darkOnStroke.g, 90, "highlighter must preserve yellow-green warmth on dark mode")
+        XCTAssertGreaterThan(Int(darkOnStroke.r) - Int(darkOnStroke.b), 50, "highlight should stay distinctly yellow on dark mode")
+        // Multi-segment stroke rendered as a single path must not double-composite at interior joints.
+        XCTAssertLessThanOrEqual(abs(Int(darkOnStroke.r) - Int(darkAtJoint.r)), 2)
+        XCTAssertLessThanOrEqual(abs(Int(darkOnStroke.g) - Int(darkAtJoint.g)), 2)
+
+        // 2. Light-mode background: rgb(250, 250, 250)
+        let lightBase = try makeSolidImage(width: 200, height: 100, r: 250, g: 250, b: 250)
+        let lightDoc = AnnotationDocument(canvasSize: CGSize(width: 200, height: 100), items: [stroke])
+        let lightRendered = try XCTUnwrap(ScreenshotRenderer.render(baseImage: lightBase, document: lightDoc, scale: 1))
+
+        let lightOutside = try pixelRGBA(in: lightRendered, x: 100, y: 10)
+        XCTAssertEqual(lightOutside.r, 250)
+        XCTAssertEqual(lightOutside.g, 250)
+        XCTAssertEqual(lightOutside.b, 250)
+
+        let lightOnStroke = try pixelRGBA(in: lightRendered, x: 100, y: 50)
+        // Normal-blended yellow at ~0.40 alpha over rgb(250,250,250) tints cleanly (~252, ~242, ~168).
+        XCTAssertGreaterThan(lightOnStroke.r, 240)
+        XCTAssertGreaterThan(lightOnStroke.g, 225)
+        XCTAssertLessThan(lightOnStroke.b, 190, "highlighter must visibly tint light-mode background yellow")
+        XCTAssertGreaterThan(Int(lightOnStroke.r) - Int(lightOnStroke.b), 60)
+
+        // 3. Respect lower explicit alpha while capping opaque colors at highlighterMaxOpacity
+        let subtleStroke = AnnotationItem(
+            kind: .highlighter(points: [CGPoint(x: 100, y: 50)]),
+            color: AnnotationColor.highlighterYellow.withAlpha(0.18),
+            strokeWidth: 4
+        )
+        let subtleDoc = AnnotationDocument(canvasSize: CGSize(width: 200, height: 100), items: [subtleStroke])
+        let subtleRendered = try XCTUnwrap(ScreenshotRenderer.render(baseImage: darkBase, document: subtleDoc, scale: 1))
+        let subtlePixel = try pixelRGBA(in: subtleRendered, x: 100, y: 50)
+        XCTAssertGreaterThan(subtlePixel.r, 50)
+        XCTAssertLessThan(subtlePixel.r, darkOnStroke.r, "lower color alpha should be respected")
+    }
+
+    // MARK: - Auto-Expanding Canvas Bounds & Rendering
+
+    func testContentBoundsStaysFlushInsideAndExpandsOnlyCrossedEdges() {
+        let baseSize = CGSize(width: 400, height: 300)
+        let baseRect = CGRect(origin: .zero, size: baseSize)
+
+        // Empty doc stays exact canvasSize
+        let emptyDoc = AnnotationDocument(canvasSize: baseSize)
+        XCTAssertEqual(emptyDoc.contentBounds, baseRect)
+        XCTAssertEqual(emptyDoc.effectiveRect, baseRect)
+        XCTAssertFalse(emptyDoc.isExpanded)
+
+        // All-inside items stay exact canvasSize with zero added margin
+        let insideItems: [AnnotationItem] = [
+            AnnotationItem(kind: .rectangle(rect: CGRect(x: 20, y: 20, width: 100, height: 60), cornerRadius: 4), strokeWidth: 4),
+            AnnotationItem(kind: .arrow(start: CGPoint(x: 150, y: 50), end: CGPoint(x: 260, y: 80)), strokeWidth: 3),
+            AnnotationItem(kind: .text(origin: CGPoint(x: 30, y: 120), text: "Inside", maxWidth: 120), fontSize: 14),
+            AnnotationItem(kind: .callout(anchor: CGPoint(x: 200, y: 180), labelOrigin: CGPoint(x: 230, y: 200), text: "Note", number: 1), fontSize: 14)
+        ]
+        var doc = AnnotationDocument(canvasSize: baseSize, items: insideItems, autoExpandMargin: 24)
+        XCTAssertEqual(doc.contentBounds, baseRect)
+        XCTAssertEqual(doc.effectiveRect, baseRect)
+        XCTAssertFalse(doc.isExpanded)
+
+        // Move rectangle strictly past the LEFT edge via translated (no clamping!)
+        let rectID = insideItems[0].id
+        doc = doc.translated(itemID: rectID, by: CGSize(width: -80, height: 0))
+        let movedRectBox = doc.boundingBox(of: doc.items[0])
+        XCTAssertEqual(movedRectBox.minX, -62, accuracy: 0.01) // x=-60 minus half strokeWidth 2
+        XCTAssertEqual(doc.contentBounds.minX, -86, accuracy: 0.01) // -62 - 24
+        XCTAssertEqual(doc.contentBounds.minY, 0, accuracy: 0.01, "uncrossed top edge must stay flush")
+        XCTAssertEqual(doc.contentBounds.maxX, 400, accuracy: 0.01, "uncrossed right edge must stay flush")
+        XCTAssertEqual(doc.contentBounds.maxY, 300, accuracy: 0.01, "uncrossed bottom edge must stay flush")
+        XCTAssertTrue(doc.isExpanded)
+        XCTAssertEqual(doc.effectiveRect, doc.contentBounds)
+
+        // Move arrow endpoint past the RIGHT edge via updatedEndpoint (no clamping!)
+        let arrowID = insideItems[1].id
+        doc = doc.updatedEndpoint(itemID: arrowID, end: CGPoint(x: 450, y: 80))
+        XCTAssertEqual(doc.contentBounds.minX, -86, accuracy: 0.01)
+        XCTAssertEqual(doc.contentBounds.minY, 0, accuracy: 0.01)
+        XCTAssertEqual(doc.contentBounds.maxX, 474, accuracy: 0.01) // 450 + 24
+        XCTAssertEqual(doc.contentBounds.maxY, 300, accuracy: 0.01)
+
+        // Move text card above the TOP edge
+        let textID = insideItems[2].id
+        doc = doc.translated(itemID: textID, by: CGSize(width: 0, height: -155)) // origin.y = -35
+        XCTAssertEqual(doc.contentBounds.minY, -59, accuracy: 0.01) // -35 - 24
+        XCTAssertEqual(doc.contentBounds.maxY, 300, accuracy: 0.01)
+
+        // Move callout bubble past the BOTTOM edge via updatedCallout (no clamping!)
+        let calloutID = insideItems[3].id
+        doc = doc.updatedCallout(itemID: calloutID, labelOrigin: CGPoint(x: 230, y: 315))
+        let calloutBox = doc.boundingBox(of: doc.items[3])
+        XCTAssertGreaterThan(calloutBox.maxY, 300)
+        XCTAssertEqual(doc.contentBounds.maxY, calloutBox.maxY + 24, accuracy: 0.01)
+
+        // Crop rect normalizes against expanded contentBounds, allowing crops in negative / expanded coordinates
+        doc.cropRect = CGRect(x: -120, y: -10, width: 200, height: 150)
+        XCTAssertEqual(doc.cropRect, CGRect(x: -86, y: -10, width: 166, height: 150))
+        XCTAssertEqual(doc.effectiveRect, CGRect(x: -86, y: -10, width: 166, height: 150))
+    }
+
+    func testRenderExpandedCanvasDimensionsBackdropOffsetAndOutOfBoundsAnnotation() throws {
+        // Logical 100x50 screenshot @ 2x = 200x100 bright blue image
+        let base = try makeSolidImage(width: 200, height: 100, r: 30, g: 120, b: 230)
+        let outRect = AnnotationItem(
+            kind: .rectangle(rect: CGRect(x: -50, y: 10, width: 30, height: 30), cornerRadius: 0),
+            color: .coralRed,
+            strokeWidth: 4
+        )
+        let doc = AnnotationDocument(
+            canvasSize: CGSize(width: 100, height: 50),
+            items: [outRect],
+            autoExpandMargin: 20
+        )
+
+        // outRect box.minX = -50 - 2 = -52 -> expanded minX = -52 - 20 = -72; other edges stay flush
+        XCTAssertEqual(doc.contentBounds, CGRect(x: -72, y: 0, width: 172, height: 50))
+        XCTAssertEqual(doc.effectiveRect, doc.contentBounds)
+
+        let pngData = try XCTUnwrap(ScreenshotRenderer.renderPNG(baseImage: base, document: doc, scale: 2))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(pngData as CFData, nil))
+        let rendered = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+
+        // Output PNG dimensions = effectiveRect.size * scale = 172*2 x 50*2 = 344 x 100
+        XCTAssertEqual(rendered.width, 344)
+        XCTAssertEqual(rendered.height, 100)
+
+        // Margin pixel far from screenshot shadow & rect: logical (-66, 5) -> pixel (12, 10)
+        // Default canvasBackdrop = (0.11, 0.11, 0.125) ≈ rgb(28, 28, 32)
+        let marginPixel = try pixelRGBA(in: rendered, x: 12, y: 10)
+        XCTAssertEqual(Int(marginPixel.r), 28, accuracy: 3)
+        XCTAssertEqual(Int(marginPixel.g), 28, accuracy: 3)
+        XCTAssertEqual(Int(marginPixel.b), 32, accuracy: 3)
+        XCTAssertEqual(marginPixel.a, 255)
+
+        // Base screenshot placed at exact offset: logical (0, 0) lands at pixel x = 72*2 = 144
+        let baseCenter = try pixelRGBA(in: rendered, x: 144 + 100, y: 50)
+        XCTAssertEqual(baseCenter.r, 30)
+        XCTAssertEqual(baseCenter.g, 120)
+        XCTAssertEqual(baseCenter.b, 230)
+
+        let baseLeftEdge = try pixelRGBA(in: rendered, x: 144 + 2, y: 50)
+        XCTAssertEqual(baseLeftEdge.r, 30)
+        XCTAssertEqual(baseLeftEdge.g, 120)
+        XCTAssertEqual(baseLeftEdge.b, 230)
+
+        // Out-of-bounds coralRed rectangle stroke drawn cleanly in negative margin without clipping:
+        // Left vertical edge at logical (-50, 25) -> pixel ((-50 - (-72)) * 2, 25 * 2) = (44, 50)
+        let strokePixel = try pixelRGBA(in: rendered, x: 44, y: 50)
+        XCTAssertGreaterThan(strokePixel.r, 220, "out-of-bounds coralRed stroke must render in expanded margin")
+        XCTAssertLessThan(strokePixel.g, 90)
+        XCTAssertLessThan(strokePixel.b, 95)
+    }
+
+    func testRenderPartialAndOutOfBoundsBlurAndSpotlightOnExpandedCanvas() throws {
+        let base = try makeCheckerboardImage(width: 100, height: 100)
+        let partialBlur = AnnotationItem(
+            kind: .blur(rect: CGRect(x: -30, y: 20, width: 60, height: 40), pixelScale: 8)
+        )
+        let fullyOutsideBlur = AnnotationItem(
+            kind: .blur(rect: CGRect(x: 130, y: 20, width: 30, height: 30), pixelScale: 8)
+        )
+        let nanBlur = AnnotationItem(
+            kind: .blur(rect: CGRect(x: CGFloat.nan, y: 0, width: 20, height: 20), pixelScale: 8)
+        )
+        let crossingSpotlight = AnnotationItem(
+            kind: .spotlight(rect: CGRect(x: 30, y: 70, width: 40, height: 60), cornerRadius: 6),
+            color: .skyBlue,
+            strokeWidth: 2
+        )
+
+        let doc = AnnotationDocument(
+            canvasSize: CGSize(width: 100, height: 100),
+            items: [partialBlur, fullyOutsideBlur, nanBlur, crossingSpotlight],
+            spotlightDimOpacity: 0.6,
+            autoExpandMargin: 20,
+            expandedBackgroundColor: AnnotationColor(red: 0.4, green: 0.4, blue: 0.5, alpha: 1.0)
+        )
+
+        let rendered = try XCTUnwrap(ScreenshotRenderer.render(baseImage: base, document: doc, scale: 1))
+        let eff = doc.effectiveRect
+        XCTAssertEqual(rendered.width, Int(eff.width.rounded()))
+        XCTAssertEqual(rendered.height, Int(eff.height.rounded()))
+        XCTAssertLessThan(eff.minX, 0)
+        XCTAssertGreaterThan(eff.maxX, 100)
+        XCTAssertGreaterThan(eff.maxY, 100)
+
+        // Expanded margin OUTSIDE spotlight should be dimmed by spotlight scrim (~40% of 0.4*255 ≈ 41)
+        let outsideMarginX = Int((-42 - eff.minX).rounded())
+        let outsideMarginY = Int((10 - eff.minY).rounded())
+        let dimmedMargin = try pixelRGBA(in: rendered, x: outsideMarginX, y: outsideMarginY)
+        XCTAssertLessThan(dimmedMargin.r, 55, "spotlight dim scrim must extend smoothly over expanded margins")
+        XCTAssertGreaterThan(dimmedMargin.r, 25)
+
+        // Expanded margin INSIDE crossing spotlight (logical 50, 120) stays bright undimmed backdrop (~102, 102, 128)
+        let insideSpotMarginX = Int((50 - eff.minX).rounded())
+        let insideSpotMarginY = Int((120 - eff.minY).rounded())
+        let brightMargin = try pixelRGBA(in: rendered, x: insideSpotMarginX, y: insideSpotMarginY)
+        XCTAssertGreaterThan(brightMargin.b, 110, "spotlight cutout must keep expanded margin undimmed inside spotlight")
+        XCTAssertGreaterThan(brightMargin.r, dimmedMargin.r + 35)
+
+        // Outside half of partial blur (logical -15, 40) must NOT leak checkerboard pixels onto the margin
+        let blurOutsideX = Int((-15 - eff.minX).rounded())
+        let blurOutsideY = Int((40 - eff.minY).rounded())
+        let outsideBlurPixel = try pixelRGBA(in: rendered, x: blurOutsideX, y: blurOutsideY)
+        XCTAssertLessThan(outsideBlurPixel.r, 60, "partial blur must be clipped to base screenshot bounds")
     }
 
     // MARK: - Synthetic CGImage Helpers

@@ -38,13 +38,31 @@ public enum ScreenshotRenderer {
         ctx.setShouldSmoothFonts(true)
         ctx.interpolationQuality = .high
 
-        // Map top-left logical document space (cropped to `effectiveRect`) into CG's bottom-left bitmap.
+        // Map top-left logical document space (cropped/expanded to `effectiveRect`) into CG's bottom-left bitmap.
         ctx.translateBy(x: 0, y: CGFloat(pixelHeight))
         ctx.scaleBy(x: scale, y: -scale)
         ctx.translateBy(x: -effectiveRect.origin.x, y: -effectiveRect.origin.y)
 
+        let baseRect = document.baseRect
+        let extendsOutsideBase =
+            effectiveRect.minX < baseRect.minX ||
+            effectiveRect.minY < baseRect.minY ||
+            effectiveRect.maxX > baseRect.maxX ||
+            effectiveRect.maxY > baseRect.maxY
+
+        // 0. Expanded studio backdrop + subtle drop shadow & hairline border behind the screenshot
+        if extendsOutsideBase {
+            drawExpandedBackdrop(
+                effectiveRect: effectiveRect,
+                baseRect: baseRect,
+                backgroundColor: document.expandedBackgroundColor,
+                scale: scale,
+                context: ctx
+            )
+        }
+
         // 1. Base screenshot
-        drawUprightImage(baseImage, in: CGRect(origin: .zero, size: document.canvasSize), context: ctx)
+        drawUprightImage(baseImage, in: baseRect, context: ctx)
 
         // 2. Blur / pixelate redaction rects
         drawBlurs(baseImage: baseImage, document: document, context: ctx)
@@ -166,37 +184,83 @@ public enum ScreenshotRenderer {
         min(max(0, radius), min(rect.width, rect.height) * 0.5)
     }
 
+    // MARK: - Layer 0: Expanded studio backdrop
+
+    private static func drawExpandedBackdrop(
+        effectiveRect: CGRect,
+        baseRect: CGRect,
+        backgroundColor: AnnotationColor,
+        scale: CGFloat,
+        context ctx: CGContext
+    ) {
+        // Fill full expanded canvas with the studio backdrop color.
+        ctx.saveGState()
+        ctx.setFillColor(backgroundColor.cgColor)
+        ctx.fill(effectiveRect.insetBy(dx: -1, dy: -1))
+        ctx.restoreGState()
+
+        guard baseRect.width > 0, baseRect.height > 0 else { return }
+
+        // Subtle drop shadow behind the base screenshot onto the expanded backdrop.
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -3 * scale),
+            blur: 12 * scale,
+            color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.38)
+        )
+        ctx.setFillColor(backgroundColor.withAlpha(1.0).cgColor)
+        ctx.fill(baseRect)
+        ctx.restoreGState()
+
+        // Hairline 1pt border strictly outside baseRect so screenshot pixels remain untouched.
+        ctx.saveGState()
+        ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.08))
+        ctx.setLineWidth(1.0)
+        ctx.stroke(baseRect.insetBy(dx: -0.5, dy: -0.5))
+        ctx.restoreGState()
+    }
+
     // MARK: - Layer 2: Blur / pixelate
 
     private static func drawBlurs(baseImage: CGImage, document: AnnotationDocument, context ctx: CGContext) {
-        guard document.canvasSize.width > 0, document.canvasSize.height > 0 else { return }
+        let baseRect = document.baseRect
+        guard baseRect.width > 0, baseRect.height > 0 else { return }
         let blurItems = document.items.compactMap { item -> (CGRect, CGFloat)? in
             guard case .blur(let rect, let pixelScale) = item.kind else { return nil }
             let standardized = rect.standardized
-            guard standardized.width > 0, standardized.height > 0 else { return nil }
+            guard standardized.origin.x.isFinite, standardized.origin.y.isFinite,
+                  standardized.size.width.isFinite, standardized.size.height.isFinite,
+                  standardized.width > 0, standardized.height > 0 else {
+                return nil
+            }
             return (standardized, pixelScale)
         }
         guard !blurItems.isEmpty else { return }
 
         let ciBase = CIImage(cgImage: baseImage)
         let imageBounds = CGRect(x: 0, y: 0, width: baseImage.width, height: baseImage.height)
-        let scaleX = CGFloat(baseImage.width) / document.canvasSize.width
-        let scaleY = CGFloat(baseImage.height) / document.canvasSize.height
+        let scaleX = CGFloat(baseImage.width) / baseRect.width
+        let scaleY = CGFloat(baseImage.height) / baseRect.height
         let avgScale = (scaleX + scaleY) * 0.5
 
         for (rect, pixelScale) in blurItems {
+            // Clip blur rect to baseRect so partial or out-of-bounds blurs never leak onto expanded margins.
+            let clippedDocRect = rect.intersection(baseRect)
+            guard !clippedDocRect.isNull, clippedDocRect.width > 0, clippedDocRect.height > 0 else { continue }
+
             let ciRect = CGRect(
-                x: rect.minX * scaleX,
-                y: CGFloat(baseImage.height) - rect.maxY * scaleY,
-                width: rect.width * scaleX,
-                height: rect.height * scaleY
+                x: clippedDocRect.minX * scaleX,
+                y: CGFloat(baseImage.height) - clippedDocRect.maxY * scaleY,
+                width: clippedDocRect.width * scaleX,
+                height: clippedDocRect.height * scaleY
             ).integral.intersection(imageBounds)
             guard !ciRect.isNull, ciRect.width > 0, ciRect.height > 0 else { continue }
 
             // Crop then clamp edges before pixelating so border cells never sample transparent or outside pixels.
             let clamped = ciBase.cropped(to: ciRect).clampedToExtent()
             guard let filter = CIFilter(name: "CIPixellate") else { continue }
-            let blockPixels = max(2.0, pixelScale * avgScale)
+            let safePixelScale = pixelScale.isFinite ? pixelScale : 8
+            let blockPixels = max(2.0, safePixelScale * avgScale)
             filter.setValue(clamped, forKey: kCIInputImageKey)
             filter.setValue(blockPixels, forKey: kCIInputScaleKey)
             filter.setValue(CIVector(x: ciRect.midX, y: ciRect.midY), forKey: kCIInputCenterKey)
@@ -213,7 +277,7 @@ public enum ScreenshotRenderer {
                 height: ciRect.height / scaleY
             )
             ctx.saveGState()
-            ctx.clip(to: rect)
+            ctx.clip(to: clippedDocRect)
             drawUprightImage(pixelated, in: drawDocRect, context: ctx)
             ctx.restoreGState()
         }
@@ -225,12 +289,17 @@ public enum ScreenshotRenderer {
         let spotlights = document.items.compactMap { item -> (CGRect, CGFloat, AnnotationItem)? in
             guard case .spotlight(let rect, let cornerRadius) = item.kind else { return nil }
             let standardized = rect.standardized
-            guard standardized.width > 0, standardized.height > 0 else { return nil }
+            guard standardized.origin.x.isFinite, standardized.origin.y.isFinite,
+                  standardized.size.width.isFinite, standardized.size.height.isFinite,
+                  standardized.width > 0, standardized.height > 0 else {
+                return nil
+            }
             return (standardized, cornerRadius, item)
         }
         guard !spotlights.isEmpty else { return }
 
-        let coverRect = CGRect(origin: .zero, size: document.canvasSize)
+        // Cover the entire effectiveRect (including expanded studio margins) so dimming has no hard edges.
+        let coverRect = document.baseRect
             .union(document.effectiveRect)
             .insetBy(dx: -2, dy: -2)
 
@@ -269,10 +338,13 @@ public enum ScreenshotRenderer {
     private static func drawHighlighter(points: [CGPoint], item: AnnotationItem, context ctx: CGContext) {
         guard let first = points.first else { return }
         let width = AnnotationDocument.highlighterStrokeWidth(for: item.strokeWidth)
-        let color = item.color.withAlpha(min(item.color.alpha, 0.35)).cgColor
+        let alpha = AnnotationDocument.highlighterAlpha(for: item.color.alpha)
+        let color = item.color.withAlpha(alpha).cgColor
 
         ctx.saveGState()
-        ctx.setBlendMode(.multiply)
+        // Use `.normal` blending instead of `.multiply` so highlights remain bright and legible
+        // on dark-mode screenshots as well as light-mode screenshots.
+        ctx.setBlendMode(.normal)
         if points.count == 1 {
             ctx.setFillColor(color)
             ctx.fillEllipse(in: CGRect(x: first.x - width * 0.5, y: first.y - width * 0.5, width: width, height: width))
