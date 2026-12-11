@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 import ImageIO
 import XCTest
@@ -581,6 +582,255 @@ final class ScreenshotAnnotationTests: XCTestCase {
         let blurOutsideY = Int((40 - eff.minY).rounded())
         let outsideBlurPixel = try pixelRGBA(in: rendered, x: blurOutsideX, y: blurOutsideY)
         XCTAssertLessThan(outsideBlurPixel.r, 60, "partial blur must be clipped to base screenshot bounds")
+    }
+
+    // MARK: - AnnotationFont & Typography Styling
+
+    func testAnnotationFontCasesConstantsAndCoreTextResolution() throws {
+        XCTAssertEqual(AnnotationFont.allCases, [.system, .rounded, .serif, .mono, .handwritten])
+        XCTAssertEqual(AnnotationFont.allCases.map(\.displayName), ["System", "Rounded", "Serif", "Mono", "Handwritten"])
+        XCTAssertEqual(AnnotationFont.fontSizePresets, [12, 14, 16, 20, 24, 32])
+        XCTAssertEqual(AnnotationFont.defaultFontSize, 15)
+        XCTAssertEqual(AnnotationFont.minFontSize, 10)
+        XCTAssertEqual(AnnotationFont.maxFontSize, 64)
+        XCTAssertEqual(AnnotationFont.clampedFontSize(4), 10)
+        XCTAssertEqual(AnnotationFont.clampedFontSize(120), 64)
+        XCTAssertEqual(AnnotationFont.clampedFontSize(.nan), 15)
+
+        var resolvedPostScriptNames: Set<String> = []
+        for font in AnnotationFont.allCases {
+            XCTAssertEqual(font.id, font.rawValue)
+
+            // Codable round-trip
+            let data = try JSONEncoder().encode(font)
+            let decoded = try JSONDecoder().decode(AnnotationFont.self, from: data)
+            XCTAssertEqual(decoded, font)
+
+            // Regular and bold CTFont resolution
+            let regular = AnnotationFont.makeCTFont(font: font, size: 18, bold: false)
+            let bold = AnnotationFont.makeCTFont(font: font, size: 18, bold: true)
+            XCTAssertEqual(CTFontGetSize(regular), 18, accuracy: 0.01)
+            XCTAssertEqual(CTFontGetSize(bold), 18, accuracy: 0.01)
+
+            let regularName = CTFontCopyPostScriptName(regular) as String
+            let boldName = CTFontCopyPostScriptName(bold) as String
+            XCTAssertFalse(regularName.isEmpty)
+            XCTAssertFalse(boldName.isEmpty)
+            resolvedPostScriptNames.insert(regularName)
+
+            XCTAssertTrue(
+                CTFontGetSymbolicTraits(bold).contains(.boldTrait),
+                "bold variant of \(font) (\(boldName)) must carry bold symbolic trait"
+            )
+            if font == .mono {
+                XCTAssertTrue(
+                    CTFontGetSymbolicTraits(regular).contains(.monoSpaceTrait),
+                    "mono font (\(regularName)) must carry monospace trait"
+                )
+            }
+        }
+        XCTAssertEqual(resolvedPostScriptNames.count, AnnotationFont.allCases.count, "each AnnotationFont should resolve to a distinct typeface")
+    }
+
+    func testUpdatedStyleClampsFontSizeAndUpdatesBounds() throws {
+        let textItem = AnnotationItem(
+            kind: .text(origin: CGPoint(x: 20, y: 20), text: "Quick annotation", maxWidth: 400),
+            color: .coralRed,
+            fontSize: 12,
+            font: .system
+        )
+        let calloutItem = AnnotationItem(
+            kind: .callout(anchor: CGPoint(x: 40, y: 120), labelOrigin: CGPoint(x: 90, y: 140), text: "Callout note", number: 1),
+            color: .skyBlue,
+            fontSize: 12,
+            font: .system
+        )
+        var doc = AnnotationDocument(canvasSize: CGSize(width: 600, height: 400), items: [textItem, calloutItem])
+
+        let smallTextBox = doc.boundingBox(of: doc.items[0])
+        let smallCalloutBubble = try XCTUnwrap(doc.calloutBubbleRect(for: doc.items[1]))
+
+        // Update to 32pt + serif font
+        doc = doc.updatedStyle(itemID: textItem.id, font: .serif, fontSize: 32)
+        doc = doc.updatedStyle(itemID: calloutItem.id, font: .mono, fontSize: 32)
+        XCTAssertEqual(doc.items[0].font, .serif)
+        XCTAssertEqual(doc.items[0].fontSize, 32)
+        XCTAssertEqual(doc.items[1].font, .mono)
+        XCTAssertEqual(doc.items[1].fontSize, 32)
+
+        let largeTextBox = doc.boundingBox(of: doc.items[0])
+        let largeCalloutBubble = try XCTUnwrap(doc.calloutBubbleRect(for: doc.items[1]))
+        XCTAssertGreaterThan(largeTextBox.height, smallTextBox.height * 1.8)
+        XCTAssertGreaterThan(largeTextBox.width, smallTextBox.width * 1.5)
+        XCTAssertGreaterThan(largeCalloutBubble.height, smallCalloutBubble.height * 1.8)
+
+        // Clamping bounds (10...64) and partial updates (nil preserves existing field)
+        let tooSmall = doc.updatedStyle(itemID: textItem.id, font: nil, fontSize: 3)
+        XCTAssertEqual(tooSmall.items[0].font, .serif)
+        XCTAssertEqual(tooSmall.items[0].fontSize, AnnotationFont.minFontSize)
+
+        let tooLarge = doc.updatedStyle(itemID: textItem.id, font: .handwritten, fontSize: 200)
+        XCTAssertEqual(tooLarge.items[0].font, .handwritten)
+        XCTAssertEqual(tooLarge.items[0].fontSize, AnnotationFont.maxFontSize)
+
+        let fontOnly = tooLarge.updatedStyle(itemID: textItem.id, font: .rounded)
+        XCTAssertEqual(fontOnly.items[0].font, .rounded)
+        XCTAssertEqual(fontOnly.items[0].fontSize, AnnotationFont.maxFontSize)
+    }
+
+    // MARK: - Multi-Line Text Measurement & Rendering
+
+    func testMultiLineTextMeasurementIncludingTrailingAndBlankLines() throws {
+        let origin = CGPoint(x: 20, y: 20)
+        let single = AnnotationItem(kind: .text(origin: origin, text: "Line 1", maxWidth: 260), fontSize: 15)
+        let trailing = AnnotationItem(kind: .text(origin: origin, text: "Line 1\n", maxWidth: 260), fontSize: 15)
+        let doubleTrailing = AnnotationItem(kind: .text(origin: origin, text: "Line 1\n\n", maxWidth: 260), fontSize: 15)
+        let threeLines = AnnotationItem(kind: .text(origin: origin, text: "Line 1\nLine 2\nLine 3", maxWidth: 260), fontSize: 15)
+        let blankMiddle = AnnotationItem(kind: .text(origin: origin, text: "A\n\nB", maxWidth: 260), fontSize: 15)
+        let twoLines = AnnotationItem(kind: .text(origin: origin, text: "A\nB", maxWidth: 260), fontSize: 15)
+
+        let doc = AnnotationDocument(
+            canvasSize: CGSize(width: 400, height: 300),
+            items: [single, trailing, doubleTrailing, threeLines, blankMiddle, twoLines]
+        )
+
+        let singleBox = doc.boundingBox(of: single)
+        let trailingBox = doc.boundingBox(of: trailing)
+        let doubleTrailingBox = doc.boundingBox(of: doubleTrailing)
+        let threeLinesBox = doc.boundingBox(of: threeLines)
+        let blankMiddleBox = doc.boundingBox(of: blankMiddle)
+        let twoLinesBox = doc.boundingBox(of: twoLines)
+
+        XCTAssertGreaterThan(trailingBox.height, singleBox.height + 10, "trailing newline must reserve height for a second line")
+        XCTAssertEqual(trailingBox.width, singleBox.width, accuracy: 0.01, "trailing newline must not inflate width")
+        XCTAssertGreaterThan(doubleTrailingBox.height, trailingBox.height + 10)
+        XCTAssertGreaterThan(threeLinesBox.height, singleBox.height * 2, "3-line text must be strictly taller than single-line text")
+        XCTAssertGreaterThan(blankMiddleBox.height, twoLinesBox.height + 10, "blank middle line must add full line height")
+
+        // Callout multi-line bubble should also grow cleanly
+        let singleCallout = AnnotationItem(kind: .callout(anchor: CGPoint(x: 10, y: 10), labelOrigin: CGPoint(x: 40, y: 20), text: "Line 1", number: 1), fontSize: 15)
+        let multiCallout = AnnotationItem(kind: .callout(anchor: CGPoint(x: 10, y: 10), labelOrigin: CGPoint(x: 40, y: 20), text: "Line 1\nLine 2\nLine 3", number: 2), fontSize: 15)
+        let singleBubble = try XCTUnwrap(doc.calloutBubbleRect(for: singleCallout))
+        let multiBubble = try XCTUnwrap(doc.calloutBubbleRect(for: multiCallout))
+        XCTAssertGreaterThan(multiBubble.height, singleBubble.height * 2)
+
+        // Verify zero CoreText clipping across every font, size, and multi-line edge case
+        let edgeTexts = ["Line 1\nLine 2\nLine 3", "A\n\nB", "Hello\n"]
+        for font in AnnotationFont.allCases {
+            for fontSize in [CGFloat(12), CGFloat(15), CGFloat(32)] {
+                for sample in edgeTexts {
+                    let card = AnnotationTextMetrics.textCardRect(
+                        origin: .zero,
+                        text: sample,
+                        maxWidth: 220,
+                        font: font,
+                        fontSize: fontSize
+                    )
+                    let pad = AnnotationTextMetrics.textPadding(fontSize: fontSize)
+                    let textRect = card.insetBy(dx: pad.horizontal, dy: pad.vertical)
+                    let attr = AnnotationTextMetrics.attributedString(
+                        AnnotationTextMetrics.normalizedForMeasurement(sample),
+                        font: font,
+                        fontSize: fontSize,
+                        color: AnnotationColor.white.cgColor
+                    )
+                    let framesetter = CTFramesetterCreateWithAttributedString(attr)
+                    let frame = CTFramesetterCreateFrame(
+                        framesetter,
+                        CFRange(location: 0, length: 0),
+                        CGPath(rect: CGRect(origin: .zero, size: textRect.size), transform: nil),
+                        nil
+                    )
+                    let visible = CTFrameGetVisibleStringRange(frame)
+                    XCTAssertEqual(
+                        visible.length,
+                        attr.length,
+                        "font \(font) @ \(fontSize)pt clipped \(sample.debugDescription)"
+                    )
+                }
+            }
+        }
+    }
+
+    func testRenderMultiLineTextAndAllFontsProducesValidPNG() throws {
+        // White text on dark ink card makes glyph ink pixels trivial to verify against card background.
+        let base = try makeSolidImage(width: 400, height: 300, r: 240, g: 240, b: 245)
+        let blankMiddleItem = AnnotationItem(
+            kind: .text(origin: CGPoint(x: 20, y: 20), text: "MMMM\n\nMMMM", maxWidth: 220),
+            color: .ink,
+            fontSize: 20,
+            font: .mono
+        )
+        let blankDoc = AnnotationDocument(canvasSize: CGSize(width: 400, height: 300), items: [blankMiddleItem])
+        let renderedBlank = try XCTUnwrap(ScreenshotRenderer.render(baseImage: base, document: blankDoc, scale: 1))
+        let cardBox = blankDoc.boundingBox(of: blankMiddleItem)
+        let pad = AnnotationTextMetrics.textPadding(fontSize: blankMiddleItem.fontSize)
+        let inner = cardBox.insetBy(dx: pad.horizontal, dy: pad.vertical)
+
+        // Split inner text area into 3 horizontal bands: top ("MMMM"), middle (blank), bottom ("MMMM").
+        func countBrightInkPixels(in rect: CGRect) throws -> Int {
+            let minX = max(0, Int(rect.minX.rounded(.up)))
+            let maxX = min(renderedBlank.width, Int(rect.maxX.rounded(.down)))
+            let minY = max(0, Int(rect.minY.rounded(.up)))
+            let maxY = min(renderedBlank.height, Int(rect.maxY.rounded(.down)))
+            var count = 0
+            for y in minY..<maxY {
+                for x in minX..<maxX {
+                    let p = try pixelRGBA(in: renderedBlank, x: x, y: y)
+                    if p.r > 180 && p.g > 180 && p.b > 180 {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
+
+        let bandH = inner.height / 3.0
+        let topBand = CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: bandH)
+        let midBand = CGRect(x: inner.minX, y: inner.minY + bandH + 2, width: inner.width, height: max(2, bandH - 4))
+        let botBand = CGRect(x: inner.minX, y: inner.minY + bandH * 2, width: inner.width, height: bandH)
+
+        XCTAssertGreaterThan(try countBrightInkPixels(in: topBand), 20, "top line must render visible bright glyphs")
+        XCTAssertEqual(try countBrightInkPixels(in: midBand), 0, "blank middle line must remain empty card background")
+        XCTAssertGreaterThan(try countBrightInkPixels(in: botBand), 20, "bottom line must render visible bright glyphs without clipping")
+
+        // Render every AnnotationFont.allCases with multi-line text cards and callouts to valid PNG bytes
+        var items: [AnnotationItem] = []
+        for (index, font) in AnnotationFont.allCases.enumerated() {
+            let y = CGFloat(15 + index * 95)
+            items.append(
+                AnnotationItem(
+                    kind: .text(origin: CGPoint(x: 20, y: y), text: "\(font.displayName)\nLine 2\nLine 3", maxWidth: 200),
+                    color: .coralRed,
+                    fontSize: index.isMultiple(of: 2) ? 14 : 20,
+                    font: font
+                )
+            )
+            items.append(
+                AnnotationItem(
+                    kind: .callout(
+                        anchor: CGPoint(x: 260, y: y + 18),
+                        labelOrigin: CGPoint(x: 300, y: y),
+                        text: "\(font.displayName)\n\nCallout",
+                        number: index + 1
+                    ),
+                    color: .skyBlue,
+                    fontSize: index == 0 ? 12 : 18,
+                    font: font
+                )
+            )
+        }
+
+        let allFontsBase = try makeSolidImage(width: 1200, height: 1080, r: 245, g: 246, b: 250)
+        let allFontsDoc = AnnotationDocument(canvasSize: CGSize(width: 600, height: 540), items: items)
+        let pngData = try XCTUnwrap(ScreenshotRenderer.renderPNG(baseImage: allFontsBase, document: allFontsDoc, scale: 2))
+
+        XCTAssertGreaterThan(pngData.count, 500)
+        XCTAssertEqual(Array(pngData.prefix(8)), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(pngData as CFData, nil))
+        let decoded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertGreaterThanOrEqual(decoded.width, 1200)
+        XCTAssertGreaterThanOrEqual(decoded.height, 1080)
     }
 
     // MARK: - Synthetic CGImage Helpers

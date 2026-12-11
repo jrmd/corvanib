@@ -66,6 +66,130 @@ public struct AnnotationColor: Codable, Equatable, Hashable, Sendable {
     ]
 }
 
+/// Curated annotation typeface families resolved cleanly via CoreText (AppKit/SwiftUI-free).
+public enum AnnotationFont: String, Codable, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
+    case system
+    case rounded
+    case serif
+    case mono
+    case handwritten
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .system: return "System"
+        case .rounded: return "Rounded"
+        case .serif: return "Serif"
+        case .mono: return "Mono"
+        case .handwritten: return "Handwritten"
+        }
+    }
+
+    public static let fontSizePresets: [CGFloat] = [12, 14, 16, 20, 24, 32]
+    public static let defaultFontSize: CGFloat = 15
+    public static let minFontSize: CGFloat = 10
+    public static let maxFontSize: CGFloat = 64
+
+    /// Clamps `size` to `minFontSize...maxFontSize`, substituting `defaultFontSize` for `NaN`.
+    public static func clampedFontSize(_ size: CGFloat) -> CGFloat {
+        guard !size.isNaN else { return defaultFontSize }
+        return min(max(size, minFontSize), maxFontSize)
+    }
+
+    /// Convenience instance wrapper for `AnnotationFont.makeCTFont(font:size:bold:)`.
+    public func makeCTFont(size: CGFloat, bold: Bool = false) -> CTFont {
+        Self.makeCTFont(font: self, size: size, bold: bold)
+    }
+
+    /// Resolves a CoreText `CTFont` for `font` at `size`, preserving bold weight cleanly without AppKit.
+    public static func makeCTFont(font: AnnotationFont, size: CGFloat, bold: Bool = false) -> CTFont {
+        let clampedSize = size.isFinite ? max(6, size) : defaultFontSize
+        switch font {
+        case .system:
+            return makeSystemFont(size: clampedSize, bold: bold)
+
+        case .rounded:
+            let usage = bold ? "CTFontSystemUIRoundedBold" : "CTFontSystemUIRoundedRegular"
+            if let uiFont = makeUIUsageFont(usage: usage, size: clampedSize, bold: bold) {
+                return uiFont
+            }
+            return makeMatchedFont(
+                candidates: bold ? ["AvenirNext-Bold", "AvenirNext-DemiBold"] : ["AvenirNext-Regular"],
+                size: clampedSize,
+                bold: bold
+            ) ?? makeSystemFont(size: clampedSize, bold: bold)
+
+        case .serif:
+            let usage = bold ? "CTFontSystemUISerifBold" : "CTFontSystemUISerifRegular"
+            if let uiFont = makeUIUsageFont(usage: usage, size: clampedSize, bold: bold) {
+                return uiFont
+            }
+            return makeMatchedFont(
+                candidates: bold ? ["Georgia-Bold", "TimesNewRomanPS-BoldMT"] : ["Georgia", "TimesNewRomanPSMT"],
+                size: clampedSize,
+                bold: bold
+            ) ?? makeSystemFont(size: clampedSize, bold: bold)
+
+        case .mono:
+            let usage = bold ? "CTFontSystemUIMonospacedBold" : "CTFontSystemUIMonospacedRegular"
+            if let uiFont = makeUIUsageFont(usage: usage, size: clampedSize, bold: bold),
+               CTFontGetSymbolicTraits(uiFont).contains(.monoSpaceTrait) {
+                return uiFont
+            }
+            if let fixed = CTFontCreateUIFontForLanguage(.userFixedPitch, clampedSize, nil) {
+                return applyBoldIfNeeded(fixed, size: clampedSize, bold: bold)
+            }
+            return makeMatchedFont(
+                candidates: bold ? ["Menlo-Bold", "CourierNewPS-BoldMT"] : ["Menlo-Regular", "CourierNewPSMT"],
+                size: clampedSize,
+                bold: bold
+            ) ?? makeSystemFont(size: clampedSize, bold: bold)
+
+        case .handwritten:
+            let candidates = bold
+                ? ["MarkerFelt-Wide", "Noteworthy-Bold", "ChalkboardSE-Bold"]
+                : ["MarkerFelt-Thin", "Noteworthy-Light", "ChalkboardSE-Regular"]
+            return makeMatchedFont(candidates: candidates, size: clampedSize, bold: bold)
+                ?? makeSystemFont(size: clampedSize, bold: bold)
+        }
+    }
+
+    private static func makeSystemFont(size: CGFloat, bold: Bool) -> CTFont {
+        let base = CTFontCreateUIFontForLanguage(bold ? .emphasizedSystem : .system, size, nil)
+            ?? CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, size, nil)
+        return applyBoldIfNeeded(base, size: size, bold: bold)
+    }
+
+    private static func makeUIUsageFont(usage: String, size: CGFloat, bold: Bool) -> CTFont? {
+        let attributes: [CFString: Any] = [
+            "NSCTFontUIUsageAttribute" as CFString: usage as CFString,
+            kCTFontSizeAttribute: size
+        ]
+        let descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
+        let resolved = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+        let family = CTFontCopyFamilyName(resolved) as String
+        guard !family.isEmpty, family != "Helvetica" else { return nil }
+        return applyBoldIfNeeded(resolved, size: size, bold: bold)
+    }
+
+    private static func makeMatchedFont(candidates: [String], size: CGFloat, bold: Bool) -> CTFont? {
+        for name in candidates {
+            let descriptor = CTFontDescriptorCreateWithNameAndSize(name as CFString, size)
+            if let matched = CTFontDescriptorCreateMatchingFontDescriptor(descriptor, nil) {
+                let font = CTFontCreateWithFontDescriptor(matched, size, nil)
+                return applyBoldIfNeeded(font, size: size, bold: bold)
+            }
+        }
+        return nil
+    }
+
+    private static func applyBoldIfNeeded(_ font: CTFont, size: CGFloat, bold: Bool) -> CTFont {
+        guard bold, !CTFontGetSymbolicTraits(font).contains(.boldTrait) else { return font }
+        return CTFontCreateCopyWithSymbolicTraits(font, size, nil, .boldTrait, .boldTrait) ?? font
+    }
+}
+
 /// A single vector, text, redaction, or spotlight annotation stored in image point space.
 ///
 /// All coordinates use **image point space**: top-left origin `(0, 0)` to
@@ -88,19 +212,22 @@ public struct AnnotationItem: Identifiable, Equatable, Sendable {
     public var color: AnnotationColor
     public var strokeWidth: CGFloat
     public var fontSize: CGFloat
+    public var font: AnnotationFont
 
     public init(
         id: UUID = UUID(),
         kind: AnnotationKind,
         color: AnnotationColor = .coralRed,
         strokeWidth: CGFloat = 3,
-        fontSize: CGFloat = 15
+        fontSize: CGFloat = AnnotationFont.defaultFontSize,
+        font: AnnotationFont = .system
     ) {
         self.id = id
         self.kind = kind
         self.color = color
         self.strokeWidth = strokeWidth
         self.fontSize = fontSize
+        self.font = font
     }
 }
 
@@ -232,6 +359,7 @@ public struct AnnotationDocument: Equatable, Sendable {
                 origin: origin,
                 text: text,
                 maxWidth: maxWidth,
+                font: item.font,
                 fontSize: item.fontSize
             )
         case .callout(let anchor, let labelOrigin, let text, let number):
@@ -241,6 +369,7 @@ public struct AnnotationDocument: Equatable, Sendable {
             let rawBubbleRect = AnnotationTextMetrics.calloutBubbleRect(
                 labelOrigin: labelOrigin,
                 text: text,
+                font: item.font,
                 fontSize: item.fontSize
             )
             let bubbleRect = rawBubbleRect.insetBy(dx: -0.75, dy: -0.75)
@@ -261,6 +390,7 @@ public struct AnnotationDocument: Equatable, Sendable {
         return AnnotationTextMetrics.calloutBubbleRect(
             labelOrigin: labelOrigin,
             text: text,
+            font: item.font,
             fontSize: item.fontSize
         )
     }
@@ -367,6 +497,22 @@ public struct AnnotationDocument: Equatable, Sendable {
                 text: text ?? currentText,
                 number: number
             )
+        }
+    }
+
+    /// Updates typography styling (`font` and/or clamped `fontSize`) on the matching annotation item.
+    public func updatedStyle(
+        itemID: UUID,
+        font: AnnotationFont? = nil,
+        fontSize: CGFloat? = nil
+    ) -> AnnotationDocument {
+        updating(itemID: itemID) { item in
+            if let font {
+                item.font = font
+            }
+            if let fontSize {
+                item.fontSize = AnnotationFont.clampedFontSize(fontSize)
+            }
         }
     }
 
@@ -506,6 +652,7 @@ public struct AnnotationDocument: Equatable, Sendable {
                 origin: origin,
                 text: text,
                 maxWidth: maxWidth,
+                font: item.font,
                 fontSize: item.fontSize
             )
             return card.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
@@ -518,6 +665,7 @@ public struct AnnotationDocument: Equatable, Sendable {
             let bubble = AnnotationTextMetrics.calloutBubbleRect(
                 labelOrigin: labelOrigin,
                 text: text,
+                font: item.font,
                 fontSize: item.fontSize
             )
             if bubble.insetBy(dx: -tolerance, dy: -tolerance).contains(point) {
@@ -612,16 +760,33 @@ public struct AnnotationHistory: Equatable, Sendable {
 internal enum AnnotationTextMetrics {
     static let calloutMaxWidth: CGFloat = 260
 
-    static func systemFont(size: CGFloat, bold: Bool = false) -> CTFont {
-        let clampedSize = max(8, size)
-        let base = CTFontCreateUIFontForLanguage(.system, clampedSize, nil)
-            ?? CTFontCreateWithName("HelveticaNeue" as CFString, clampedSize, nil)
-        guard bold else { return base }
-        return CTFontCreateCopyWithSymbolicTraits(base, clampedSize, nil, .boldTrait, .boldTrait) ?? base
+    static func normalizedLineEndings(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
     }
 
-    static func attributedString(_ text: String, fontSize: CGFloat, color: CGColor, bold: Bool = false) -> NSAttributedString {
-        let font = systemFont(size: fontSize, bold: bold)
+    /// Normalizes text for CoreText frame measurement so empty strings and trailing newlines
+    /// (e.g. `"Hello\n"`) reserve full height for the trailing blank line without inflating width.
+    static func normalizedForMeasurement(_ text: String) -> String {
+        let normalized = normalizedLineEndings(text)
+        if normalized.isEmpty {
+            return " "
+        }
+        if normalized.hasSuffix("\n") {
+            return normalized + "\u{200B}"
+        }
+        return normalized
+    }
+
+    static func attributedString(
+        _ text: String,
+        font: AnnotationFont = .system,
+        fontSize: CGFloat,
+        color: CGColor,
+        bold: Bool = false
+    ) -> NSAttributedString {
+        let ctFont = AnnotationFont.makeCTFont(font: font, size: fontSize, bold: bold)
         var lineBreak = CTLineBreakMode.byWordWrapping
         let paragraph = withUnsafePointer(to: &lineBreak) { ptr -> CTParagraphStyle in
             var setting = CTParagraphStyleSetting(
@@ -632,16 +797,23 @@ internal enum AnnotationTextMetrics {
             return CTParagraphStyleCreate(&setting, 1)
         }
         let attributes: [NSAttributedString.Key: Any] = [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTFontAttributeName as String): ctFont,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
             NSAttributedString.Key(kCTParagraphStyleAttributeName as String): paragraph
         ]
-        return NSAttributedString(string: text, attributes: attributes)
+        return NSAttributedString(string: normalizedLineEndings(text), attributes: attributes)
     }
 
-    static func measureText(_ text: String, fontSize: CGFloat, maxWidth: CGFloat) -> CGSize {
-        let display = text.isEmpty ? " " : text
-        let attr = attributedString(display, fontSize: fontSize, color: AnnotationColor.white.cgColor)
+    static func measureText(
+        _ text: String,
+        font: AnnotationFont = .system,
+        fontSize: CGFloat,
+        maxWidth: CGFloat
+    ) -> CGSize {
+        let display = normalizedForMeasurement(text)
+        let attr = attributedString(display, font: font, fontSize: fontSize, color: AnnotationColor.white.cgColor)
+        let ctFont = AnnotationFont.makeCTFont(font: font, size: fontSize, bold: false)
+        let minLineHeight = max(fontSize * 1.25, ceil(CTFontGetAscent(ctFont) + CTFontGetDescent(ctFont) + CTFontGetLeading(ctFont)))
         let framesetter = CTFramesetterCreateWithAttributedString(attr)
         let constraintWidth = max(24, maxWidth)
         let constraints = CGSize(width: constraintWidth, height: 10_000)
@@ -655,7 +827,7 @@ internal enum AnnotationTextMetrics {
         )
         return CGSize(
             width: ceil(min(constraintWidth, max(suggested.width, fontSize * 0.6))) + 2,
-            height: ceil(max(suggested.height, fontSize * 1.25)) + 2
+            height: ceil(max(suggested.height, minLineHeight)) + 2
         )
     }
 
@@ -663,10 +835,16 @@ internal enum AnnotationTextMetrics {
         (max(8, (fontSize * 0.55).rounded()), max(5, (fontSize * 0.35).rounded()))
     }
 
-    static func textCardRect(origin: CGPoint, text: String, maxWidth: CGFloat, fontSize: CGFloat) -> CGRect {
+    static func textCardRect(
+        origin: CGPoint,
+        text: String,
+        maxWidth: CGFloat,
+        font: AnnotationFont = .system,
+        fontSize: CGFloat
+    ) -> CGRect {
         let pad = textPadding(fontSize: fontSize)
         let innerMax = max(24, maxWidth - pad.horizontal * 2)
-        let textSize = measureText(text, fontSize: fontSize, maxWidth: innerMax)
+        let textSize = measureText(text, font: font, fontSize: fontSize, maxWidth: innerMax)
         return CGRect(
             x: origin.x,
             y: origin.y,
@@ -679,10 +857,15 @@ internal enum AnnotationTextMetrics {
         (max(11, (fontSize * 0.72).rounded()), max(7, (fontSize * 0.48).rounded()))
     }
 
-    static func calloutBubbleRect(labelOrigin: CGPoint, text: String, fontSize: CGFloat) -> CGRect {
+    static func calloutBubbleRect(
+        labelOrigin: CGPoint,
+        text: String,
+        font: AnnotationFont = .system,
+        fontSize: CGFloat
+    ) -> CGRect {
         let pad = calloutPadding(fontSize: fontSize)
-        let innerMax = calloutMaxWidth - pad.horizontal * 2
-        let textSize = measureText(text, fontSize: fontSize, maxWidth: innerMax)
+        let innerMax = max(24, calloutMaxWidth - pad.horizontal * 2)
+        let textSize = measureText(text, font: font, fontSize: fontSize, maxWidth: innerMax)
         return CGRect(
             x: labelOrigin.x,
             y: labelOrigin.y,

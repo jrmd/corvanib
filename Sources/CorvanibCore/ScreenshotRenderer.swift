@@ -491,6 +491,7 @@ public enum ScreenshotRenderer {
             origin: origin,
             text: text,
             maxWidth: maxWidth,
+            font: item.font,
             fontSize: item.fontSize
         )
         let radius = clampRadius(max(6, item.fontSize * 0.4), for: cardRect)
@@ -513,6 +514,7 @@ public enum ScreenshotRenderer {
         let textRect = cardRect.insetBy(dx: pad.horizontal, dy: pad.vertical)
         let attr = AnnotationTextMetrics.attributedString(
             text,
+            font: item.font,
             fontSize: item.fontSize,
             color: item.color.contrastingForeground.cgColor
         )
@@ -531,6 +533,7 @@ public enum ScreenshotRenderer {
         let bubbleRect = AnnotationTextMetrics.calloutBubbleRect(
             labelOrigin: labelOrigin,
             text: text,
+            font: item.font,
             fontSize: item.fontSize
         )
         let pinRadius = AnnotationDocument.calloutPinRadius(number: number)
@@ -586,6 +589,7 @@ public enum ScreenshotRenderer {
             let textRect = bubbleRect.insetBy(dx: pad.horizontal, dy: pad.vertical)
             let attr = AnnotationTextMetrics.attributedString(
                 text,
+                font: item.font,
                 fontSize: item.fontSize,
                 color: AnnotationColor.white.cgColor
             )
@@ -613,6 +617,7 @@ public enum ScreenshotRenderer {
         if let number {
             let label = AnnotationTextMetrics.attributedString(
                 "\(number)",
+                font: .system,
                 fontSize: max(11, pinRadius * 1.05),
                 color: item.color.contrastingForeground.cgColor,
                 bold: true
