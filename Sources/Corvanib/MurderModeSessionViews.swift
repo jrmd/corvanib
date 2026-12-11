@@ -351,8 +351,9 @@ struct EditorialTurnRow: View {
             .frame(width: 118, alignment: .leading)
             .padding(.top, 1)
 
-            // Right column: clean selectable editorial text + hover actions.
-            ZStack(alignment: .topTrailing) {
+            // Right column: clean selectable editorial text + fixed-slot hover actions (zero text reflow on hover).
+            let showActions = (hovering || copiedQuote) && !turn.isTentative
+            HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     highlightedText
                         .font(.system(size: 14.5))
@@ -380,43 +381,43 @@ struct EditorialTurnRow: View {
                     }
                 }
                 .opacity(turn.isTentative ? 0.68 : 1.0)
-                .padding(.trailing, hovering || copiedQuote ? 64 : 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                if hovering || copiedQuote {
-                    HStack(spacing: 2) {
-                        Button {
-                            onCopyQuote()
-                            copiedQuote = true
-                            Task {
-                                try? await Task.sleep(for: .seconds(1.4))
-                                copiedQuote = false
-                            }
-                        } label: {
-                            Image(systemName: copiedQuote ? "checkmark" : "doc.on.doc")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(copiedQuote ? OB.greenText : OB.secondary)
-                                .frame(width: 24, height: 22)
-                                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                HStack(spacing: 2) {
+                    Button {
+                        onCopyQuote()
+                        copiedQuote = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.4))
+                            copiedQuote = false
                         }
-                        .buttonStyle(.plain)
-                        .help("Copy timestamped quote")
-
-                        Button(action: onAddToDictionary) {
-                            Image(systemName: "text.book.closed")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(OB.secondary)
-                                .frame(width: 24, height: 22)
-                                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .help("Add a word from this turn to Dictionary…")
+                    } label: {
+                        Image(systemName: copiedQuote ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(copiedQuote ? OB.greenText : OB.secondary)
+                            .frame(width: 24, height: 22)
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 2)
-                    .background(OB.cardFill, in: .capsule)
-                    .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 1))
-                    .transition(.opacity)
+                    .buttonStyle(.plain)
+                    .help("Copy timestamped quote")
+
+                    Button(action: onAddToDictionary) {
+                        Image(systemName: "text.book.closed")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(OB.secondary)
+                            .frame(width: 24, height: 22)
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Add a word from this turn to Dictionary…")
                 }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .background(OB.cardFill, in: .capsule)
+                .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 1))
+                .opacity(showActions ? 1 : 0)
+                .allowsHitTesting(showActions)
+                .accessibilityHidden(!showActions)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -490,12 +491,11 @@ private struct InlineEditableTitle: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
 
-                        if hovering {
-                            Image(systemName: "pencil")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(OB.tertiary)
-                                .transition(.opacity)
-                        }
+                        Image(systemName: "pencil")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(OB.tertiary)
+                            .opacity(hovering ? 1 : 0)
+                            .accessibilityHidden(true)
                     }
                     .contentShape(Rectangle())
                 }
