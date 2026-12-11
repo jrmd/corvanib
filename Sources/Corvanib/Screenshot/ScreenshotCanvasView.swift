@@ -193,7 +193,8 @@ struct ScreenshotCanvasView: View {
                   let previewItem = draft.previewItem(
                       color: state.selectedColor,
                       strokeWidth: state.strokeWidth,
-                      fontSize: state.fontSize
+                      fontSize: state.selectedFontSize,
+                      font: state.selectedFont
                   ) {
             doc.items.append(previewItem)
         }
@@ -391,7 +392,8 @@ struct ScreenshotCanvasView: View {
             if let committed = draft.buildItem(
                 color: state.selectedColor,
                 strokeWidth: state.strokeWidth,
-                fontSize: state.fontSize
+                fontSize: state.selectedFontSize,
+                font: state.selectedFont
             ) {
                 state.addItem(committed)
             }
@@ -708,8 +710,11 @@ struct ScreenshotCanvasView: View {
             let padX = max(8, (item.fontSize * 0.55).rounded()) * layout.fitScale
             let padY = max(5, (item.fontSize * 0.35).rounded()) * layout.fitScale
             let textRect = vRect.insetBy(dx: padX, dy: padY)
+            let previewFont = Font(item.font.makeCTFont(size: max(8, item.fontSize * layout.fitScale)))
             ctx.draw(
-                Text(text).font(.system(size: max(8, item.fontSize * layout.fitScale))).foregroundColor(item.color.contrastingForeground.swiftUIColor),
+                Text(text)
+                    .font(previewFont)
+                    .foregroundColor(item.color.contrastingForeground.swiftUIColor),
                 in: textRect
             )
             _ = (origin, maxWidth)
@@ -734,8 +739,11 @@ struct ScreenshotCanvasView: View {
             if !text.isEmpty {
                 let padX = max(11, (item.fontSize * 0.72).rounded()) * layout.fitScale
                 let padY = max(7, (item.fontSize * 0.48).rounded()) * layout.fitScale
+                let previewFont = Font(item.font.makeCTFont(size: max(8, item.fontSize * layout.fitScale)))
                 ctx.draw(
-                    Text(text).font(.system(size: max(8, item.fontSize * layout.fitScale))).foregroundColor(.white),
+                    Text(text)
+                        .font(previewFont)
+                        .foregroundColor(.white),
                     in: vBubble.insetBy(dx: padX, dy: padY)
                 )
             }
@@ -1138,37 +1146,67 @@ private struct InlineAnnotationTextEditor: View {
     @ObservedObject var state: ScreenshotEditorState
     let item: AnnotationItem
     let layout: CanvasLayout
-    @FocusState private var isFocused: Bool
 
     var body: some View {
         let anchorViewPoint = editorOriginInView()
         let isCallout = item.isCallout
-        let scaledFontSize = max(11, item.fontSize * layout.fitScale)
-        let boxWidth = max(140, min(280, maxEditorWidth() * layout.fitScale))
+        let scaledFontSize = max(8, item.fontSize * layout.fitScale)
+        let docPadX: CGFloat = isCallout
+            ? max(11, (item.fontSize * 0.72).rounded())
+            : max(8, (item.fontSize * 0.55).rounded())
+        let docPadY: CGFloat = isCallout
+            ? max(7, (item.fontSize * 0.48).rounded())
+            : max(5, (item.fontSize * 0.35).rounded())
+        let padX = docPadX * layout.fitScale
+        let padY = docPadY * layout.fitScale
+        let docInnerMax = max(24, maxEditorWidth() - docPadX * 2)
+        let availableStageWidth = max(120, layout.stageSize.width - 120)
+        let innerBoxWidth = max(110, min(availableStageWidth, docInnerMax * layout.fitScale))
+        let totalCardWidth = innerBoxWidth + padX * 2
+        let maxEditorHeight = max(100, layout.stageSize.height - 170)
+        let cornerRadius = isCallout
+            ? max(6, 10 * layout.fitScale)
+            : max(6, item.fontSize * 0.4) * layout.fitScale
+        let textForegroundColor: NSColor = {
+            if isCallout {
+                return NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+            }
+            let fg = item.color.contrastingForeground
+            return NSColor(srgbRed: fg.red, green: fg.green, blue: fg.blue, alpha: fg.alpha)
+        }()
         let isRecordingThis = state.voicePhase.activeItemID == item.id && state.voicePhase.isRecording
         let isTranscribingThis = state.voicePhase.activeItemID == item.id && state.voicePhase.isTranscribing
 
+        let cardDocRect = isCallout
+            ? (state.document.calloutBubbleRect(for: item) ?? state.document.boundingBox(of: item))
+            : state.document.boundingBox(of: item)
+        let cardViewHeight = layout.viewRect(for: cardDocRect).height
+        let maxLeading = max(12, layout.stageSize.width - totalCardWidth - 76)
+        let maxTop = max(12, layout.stageSize.height - max(136, cardViewHeight + 120))
+
         HStack(alignment: .top, spacing: 6) {
-            TextField(
-                isCallout
-                    ? String(localized: "Add callout note…", comment: "Placeholder text inside an inline callout annotation editor.")
-                    : String(localized: "Type note…", comment: "Placeholder text inside an inline text annotation editor."),
+            MultilineAnnotationTextView(
+                itemID: item.id,
                 text: Binding(
                     get: { state.editingTextDraft },
                     set: { state.updateEditingText($0) }
                 ),
-                axis: .vertical
+                placeholder: isCallout
+                    ? String(localized: "Add callout note…", comment: "Placeholder text inside an inline callout annotation editor.")
+                    : String(localized: "Type note…", comment: "Placeholder text inside an inline text annotation editor."),
+                font: item.font,
+                fontSize: scaledFontSize,
+                textColor: textForegroundColor,
+                maxTextWidth: innerBoxWidth,
+                maxTextHeight: maxEditorHeight,
+                onCommit: { state.commitEditingText() },
+                onCancel: { state.commitEditingText() }
             )
-            .textFieldStyle(.plain)
-            .font(.system(size: scaledFontSize))
-            .foregroundStyle(isCallout ? Color.white : item.color.contrastingForeground.swiftUIColor)
-            .focused($isFocused)
-            .lineLimit(1...8)
-            .frame(minWidth: 110, maxWidth: boxWidth, alignment: .leading)
-            .padding(.horizontal, max(8, scaledFontSize * 0.6))
-            .padding(.vertical, max(5, scaledFontSize * 0.4))
+            .frame(width: innerBoxWidth, alignment: .leading)
+            .padding(.horizontal, padX)
+            .padding(.vertical, padY)
             .background(
-                RoundedRectangle(cornerRadius: isCallout ? 10 : 7, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(
                         isCallout
                             ? Color(red: 0.09, green: 0.10, blue: 0.13, opacity: 0.95)
@@ -1176,16 +1214,13 @@ private struct InlineAnnotationTextEditor: View {
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: isCallout ? 10 : 7, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
                         isRecordingThis ? AnnotationColor.coralRed.swiftUIColor : Color.white.opacity(0.65),
                         lineWidth: 1.5
                     )
             )
             .shadow(color: .black.opacity(0.32), radius: 8, y: 3)
-            .onSubmit {
-                state.commitEditingText()
-            }
 
             // Compact Liquid Glass mic + done micro-pill beside the inline text box
             HStack(spacing: 4) {
@@ -1224,7 +1259,7 @@ private struct InlineAnnotationTextEditor: View {
                         .background(Circle().fill(TalonUI.surfaceHover))
                 }
                 .buttonStyle(.plain)
-                .help(String(localized: "Done (Return)", comment: "Tooltip on inline text editor confirm button."))
+                .help(String(localized: "Done (Return · ⇧Return for new line)", comment: "Tooltip on inline text editor confirm button."))
             }
             .padding(3)
             .glassEffect(.regular, in: .capsule)
@@ -1233,14 +1268,9 @@ private struct InlineAnnotationTextEditor: View {
             .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
         }
         .fixedSize()
-        .padding(.leading, min(max(anchorViewPoint.x, 12), max(12, layout.stageSize.width - min(boxWidth, 220) - 72)))
-        .padding(.top, min(max(anchorViewPoint.y, 12), max(12, layout.stageSize.height - 150)))
+        .padding(.leading, min(max(anchorViewPoint.x, 12), maxLeading))
+        .padding(.top, min(max(anchorViewPoint.y, 12), maxTop))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear {
-            DispatchQueue.main.async {
-                isFocused = true
-            }
-        }
     }
 
     private func editorOriginInView() -> CGPoint {
@@ -1259,6 +1289,277 @@ private struct InlineAnnotationTextEditor: View {
         case .text(_, _, let maxWidth): return maxWidth
         case .callout: return 260
         default: return 240
+        }
+    }
+}
+
+private struct MultilineAnnotationTextView: NSViewRepresentable {
+    let itemID: UUID
+    @Binding var text: String
+    let placeholder: String
+    let font: AnnotationFont
+    let fontSize: CGFloat
+    let textColor: NSColor
+    let maxTextWidth: CGFloat
+    let maxTextHeight: CGFloat
+    let onCommit: () -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeNSView(context: Context) -> AnnotationInlineNSTextView {
+        let textView = AnnotationInlineNSTextView(frame: NSRect(x: 0, y: 0, width: maxTextWidth, height: 22))
+        textView.drawsBackground = false
+        textView.backgroundColor = .clear
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.usesRuler = false
+        textView.usesInspectorBar = false
+        textView.allowsUndo = true
+        textView.isEditable = true
+        textView.isSelectable = true
+        textView.isFieldEditor = false
+        textView.isHorizontallyResizable = false
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        textView.textContainerInset = .zero
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(width: maxTextWidth, height: .greatestFiniteMagnitude)
+        textView.delegate = context.coordinator
+
+        applyConfiguration(to: textView, coordinator: context.coordinator)
+        return textView
+    }
+
+    func updateNSView(_ textView: AnnotationInlineNSTextView, context: Context) {
+        context.coordinator.parent = self
+        applyConfiguration(to: textView, coordinator: context.coordinator)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AnnotationInlineNSTextView, context: Context) -> CGSize? {
+        let width = max(110, min(maxTextWidth, proposal.width ?? maxTextWidth))
+        let measured = nsView.measuredSize(forWidth: width)
+        return CGSize(width: width, height: min(measured.height, maxTextHeight))
+    }
+
+    static func dismantleNSView(_ nsView: AnnotationInlineNSTextView, coordinator: Coordinator) {
+        nsView.delegate = nil
+        nsView.onCommit = nil
+        nsView.onCancel = nil
+        if let window = nsView.window, window.firstResponder === nsView {
+            window.makeFirstResponder(nil)
+        }
+    }
+
+    private func applyConfiguration(to textView: AnnotationInlineNSTextView, coordinator: Coordinator) {
+        textView.onCommit = onCommit
+        textView.onCancel = onCancel
+
+        if abs(textView.preferredWrapWidth - maxTextWidth) > 0.5 {
+            textView.preferredWrapWidth = maxTextWidth
+            textView.textContainer?.containerSize = NSSize(width: maxTextWidth, height: .greatestFiniteMagnitude)
+            textView.invalidateIntrinsicContentSize()
+        }
+
+        let styleChanged =
+            textView.appliedFont != font
+            || abs(textView.appliedFontSize - fontSize) > 0.25
+            || textView.appliedTextColor != textColor
+            || textView.placeholder != placeholder
+
+        if styleChanged {
+            let nsFont = AnnotationFont.makeCTFont(font: font, size: fontSize, bold: false) as NSFont
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byWordWrapping
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: nsFont,
+                .foregroundColor: textColor,
+                .paragraphStyle: paragraph
+            ]
+            textView.font = nsFont
+            textView.textColor = textColor
+            textView.insertionPointColor = textColor
+            textView.placeholder = placeholder
+            textView.placeholderColor = textColor.withAlphaComponent(0.54)
+            textView.typingAttributes = attributes
+            textView.appliedFont = font
+            textView.appliedFontSize = fontSize
+            textView.appliedTextColor = textColor
+
+            if !textView.hasMarkedText(), let storage = textView.textStorage, storage.length > 0 {
+                let savedSelection = textView.selectedRanges
+                storage.beginEditing()
+                storage.setAttributes(attributes, range: NSRange(location: 0, length: storage.length))
+                storage.endEditing()
+                textView.selectedRanges = savedSelection
+            }
+            textView.invalidateIntrinsicContentSize()
+            textView.needsDisplay = true
+        }
+
+        if !coordinator.isUpdatingFromTextView,
+           !textView.hasMarkedText(),
+           textView.string != text {
+            coordinator.isUpdatingFromSwiftUI = true
+            textView.string = text
+            if let storage = textView.textStorage, storage.length > 0 {
+                storage.beginEditing()
+                storage.setAttributes(textView.typingAttributes, range: NSRange(location: 0, length: storage.length))
+                storage.endEditing()
+            }
+            let end = (text as NSString).length
+            textView.setSelectedRange(NSRange(location: end, length: 0))
+            coordinator.isUpdatingFromSwiftUI = false
+            textView.invalidateIntrinsicContentSize()
+            textView.needsDisplay = true
+        }
+
+        if coordinator.focusedItemID != itemID {
+            coordinator.focusedItemID = itemID
+            DispatchQueue.main.async { [weak textView] in
+                guard let textView, let window = textView.window else { return }
+                if window.firstResponder !== textView {
+                    window.makeFirstResponder(textView)
+                }
+                let end = (textView.string as NSString).length
+                textView.setSelectedRange(NSRange(location: end, length: 0))
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: MultilineAnnotationTextView
+        var isUpdatingFromTextView = false
+        var isUpdatingFromSwiftUI = false
+        var focusedItemID: UUID?
+
+        init(parent: MultilineAnnotationTextView) {
+            self.parent = parent
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard !isUpdatingFromSwiftUI,
+                  let textView = notification.object as? AnnotationInlineNSTextView else {
+                return
+            }
+            isUpdatingFromTextView = true
+            let current = textView.string
+            if parent.text != current {
+                parent.text = current
+            }
+            isUpdatingFromTextView = false
+
+            if current.isEmpty {
+                textView.restoreTypingStyle()
+                textView.needsDisplay = true
+            }
+            textView.invalidateIntrinsicContentSize()
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if textView.hasMarkedText() {
+                return false
+            }
+            if commandSelector == #selector(NSResponder.insertNewline(_:))
+                || commandSelector == #selector(NSResponder.insertLineBreak(_:)) {
+                let mods = NSApp.currentEvent?.modifierFlags.intersection([.shift, .control, .option, .command]) ?? []
+                if mods.contains(.shift) || mods.contains(.option) {
+                    textView.insertNewlineIgnoringFieldEditor(nil)
+                    return true
+                }
+                parent.onCommit()
+                return true
+            }
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                parent.onCancel()
+                return true
+            }
+            return false
+        }
+    }
+}
+
+private final class AnnotationInlineNSTextView: NSTextView {
+    var onCommit: (() -> Void)?
+    var onCancel: (() -> Void)?
+    var placeholder: String = ""
+    var placeholderColor: NSColor = .secondaryLabelColor
+    var appliedFont: AnnotationFont?
+    var appliedFontSize: CGFloat = 0
+    var appliedTextColor: NSColor?
+    var preferredWrapWidth: CGFloat = 200
+
+    override var intrinsicContentSize: NSSize {
+        measuredSize(forWidth: preferredWrapWidth)
+    }
+
+    func restoreTypingStyle() {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        var attrs: [NSAttributedString.Key: Any] = [.paragraphStyle: paragraph]
+        if let font = self.font { attrs[.font] = font }
+        if let textColor = self.textColor { attrs[.foregroundColor] = textColor }
+        typingAttributes = attrs
+    }
+
+    func measuredSize(forWidth width: CGFloat) -> NSSize {
+        let targetWidth = max(110, width)
+        guard let textContainer, let layoutManager else {
+            return NSSize(width: targetWidth, height: max(18, appliedFontSize * 1.3))
+        }
+        if abs(textContainer.containerSize.width - targetWidth) > 0.5 {
+            textContainer.containerSize = NSSize(width: targetWidth, height: .greatestFiniteMagnitude)
+        }
+        layoutManager.ensureLayout(for: textContainer)
+        let used = layoutManager.usedRect(for: textContainer)
+        let extra = layoutManager.extraLineFragmentRect
+        let contentHeight = max(used.height, extra.height > 0 ? extra.maxY : 0)
+        let lineHeight = layoutManager.defaultLineHeight(for: self.font ?? NSFont.systemFont(ofSize: 15))
+        return NSSize(width: targetWidth, height: ceil(max(lineHeight, contentHeight)) + 2)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if !hasMarkedText() {
+            let mods = event.modifierFlags.intersection([.shift, .control, .option, .command])
+            let isReturnKey = event.keyCode == 36 || event.keyCode == 76
+            if isReturnKey {
+                if mods == .shift || mods == .option {
+                    insertNewlineIgnoringFieldEditor(nil)
+                    return
+                }
+                if mods.isEmpty || mods == .command {
+                    onCommit?()
+                    return
+                }
+            }
+            if event.keyCode == 53 && mods.isEmpty {
+                onCancel?()
+                return
+            }
+        }
+        super.keyDown(with: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if string.isEmpty, !placeholder.isEmpty {
+            let drawFont = self.font ?? NSFont.systemFont(ofSize: 15)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: drawFont,
+                .foregroundColor: placeholderColor
+            ]
+            let origin = textContainerOrigin
+            let padding = textContainer?.lineFragmentPadding ?? 0
+            let drawRect = NSRect(
+                x: origin.x + padding,
+                y: origin.y,
+                width: max(0, bounds.width - origin.x * 2 - padding * 2),
+                height: max(0, bounds.height - origin.y * 2)
+            )
+            (placeholder as NSString).draw(in: drawRect, withAttributes: attrs)
         }
     }
 }
@@ -1587,75 +1888,75 @@ private enum DraftAnnotation {
         }
     }
 
-    func buildItem(color: AnnotationColor, strokeWidth: CGFloat, fontSize: CGFloat) -> AnnotationItem? {
+    func buildItem(color: AnnotationColor, strokeWidth: CGFloat, fontSize: CGFloat, font: AnnotationFont) -> AnnotationItem? {
         switch self {
         case .arrow(let start, let end):
             guard hypot(end.x - start.x, end.y - start.y) >= 3 else { return nil }
-            return AnnotationItem(kind: .arrow(start: start, end: end), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .arrow(start: start, end: end), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .rectangle(let start, let end):
             let rect = CGRect.spanning(start, end)
             guard max(rect.width, rect.height) >= 3 else { return nil }
-            return AnnotationItem(kind: .rectangle(rect: rect, cornerRadius: 4), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .rectangle(rect: rect, cornerRadius: 4), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .ellipse(let start, let end):
             let rect = CGRect.spanning(start, end)
             guard max(rect.width, rect.height) >= 3 else { return nil }
-            return AnnotationItem(kind: .ellipse(rect: rect), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .ellipse(rect: rect), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .blur(let start, let end):
             let rect = CGRect.spanning(start, end)
             guard rect.width >= 3, rect.height >= 3 else { return nil }
-            return AnnotationItem(kind: .blur(rect: rect, pixelScale: 12), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .blur(rect: rect, pixelScale: 12), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .spotlight(let start, let end):
             let rect = CGRect.spanning(start, end)
             guard rect.width >= 3, rect.height >= 3 else { return nil }
-            return AnnotationItem(kind: .spotlight(rect: rect, cornerRadius: 8), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .spotlight(rect: rect, cornerRadius: 8), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .freehand(let points):
             guard polylineLength(points) >= 3 else { return nil }
-            return AnnotationItem(kind: .freehand(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .freehand(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .highlighter(let points):
             guard polylineLength(points) >= 3 else { return nil }
-            return AnnotationItem(kind: .highlighter(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .highlighter(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
         }
     }
 
-    func previewItem(color: AnnotationColor, strokeWidth: CGFloat, fontSize: CGFloat) -> AnnotationItem? {
+    func previewItem(color: AnnotationColor, strokeWidth: CGFloat, fontSize: CGFloat, font: AnnotationFont) -> AnnotationItem? {
         switch self {
         case .arrow(let start, let end):
             guard hypot(end.x - start.x, end.y - start.y) >= 1 else { return nil }
-            return AnnotationItem(kind: .arrow(start: start, end: end), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .arrow(start: start, end: end), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .rectangle(let start, let end):
             let rect = CGRect.spanning(start, end)
             guard max(rect.width, rect.height) >= 1 else { return nil }
-            return AnnotationItem(kind: .rectangle(rect: rect, cornerRadius: 4), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .rectangle(rect: rect, cornerRadius: 4), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .ellipse(let start, let end):
             let rect = CGRect.spanning(start, end)
             guard max(rect.width, rect.height) >= 1 else { return nil }
-            return AnnotationItem(kind: .ellipse(rect: rect), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .ellipse(rect: rect), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .blur(let start, let end):
             let rect = CGRect.spanning(start, end)
             guard rect.width >= 1, rect.height >= 1 else { return nil }
-            return AnnotationItem(kind: .blur(rect: rect, pixelScale: 12), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .blur(rect: rect, pixelScale: 12), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .spotlight(let start, let end):
             let rect = CGRect.spanning(start, end)
             guard rect.width >= 1, rect.height >= 1 else { return nil }
-            return AnnotationItem(kind: .spotlight(rect: rect, cornerRadius: 8), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .spotlight(rect: rect, cornerRadius: 8), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .freehand(let points):
             guard !points.isEmpty else { return nil }
-            return AnnotationItem(kind: .freehand(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .freehand(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
 
         case .highlighter(let points):
             guard !points.isEmpty else { return nil }
-            return AnnotationItem(kind: .highlighter(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize)
+            return AnnotationItem(kind: .highlighter(points: points), color: color, strokeWidth: strokeWidth, fontSize: fontSize, font: font)
         }
     }
 }

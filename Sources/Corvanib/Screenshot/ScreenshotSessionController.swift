@@ -160,6 +160,42 @@ final class ScreenshotSessionController: ObservableObject {
     }
 }
 
+// MARK: - Persistent Talon Typography Defaults
+
+enum TalonTypographyDefaults {
+    static let fontKey = "talonDefaultFont"
+    static let fontSizeKey = "talonDefaultFontSize"
+    static let didChangeNotification = Notification.Name("CorvanibTalonTypographyDefaultsDidChange")
+
+    static func loadFont() -> AnnotationFont {
+        if let raw = UserDefaults.standard.string(forKey: fontKey),
+           let font = AnnotationFont(rawValue: raw) {
+            return font
+        }
+        return .system
+    }
+
+    static func loadFontSize() -> CGFloat {
+        if let number = UserDefaults.standard.object(forKey: fontSizeKey) as? NSNumber {
+            return AnnotationFont.clampedFontSize(CGFloat(number.doubleValue))
+        }
+        return AnnotationFont.defaultFontSize
+    }
+
+    @MainActor
+    static func save(font: AnnotationFont) {
+        UserDefaults.standard.set(font.rawValue, forKey: fontKey)
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    }
+
+    @MainActor
+    static func save(fontSize: CGFloat) {
+        let clamped = AnnotationFont.clampedFontSize(fontSize)
+        UserDefaults.standard.set(Double(clamped), forKey: fontSizeKey)
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    }
+}
+
 // MARK: - Editor State
 
 enum StrokeWidthPreset: CaseIterable, Identifiable, Equatable {
@@ -243,7 +279,8 @@ final class ScreenshotEditorState: ObservableObject {
     @Published var selectedTool: AnnotationTool = .arrow
     @Published var selectedColor: AnnotationColor = .coralRed
     @Published var strokeWidth: CGFloat = StrokeWidthPreset.medium.width
-    @Published var fontSize: CGFloat = 15
+    @Published var selectedFont: AnnotationFont
+    @Published var selectedFontSize: CGFloat
     @Published var selectedItemID: UUID?
     @Published var editingTextItemID: UUID?
     @Published var editingTextDraft: String = ""
@@ -269,6 +306,7 @@ final class ScreenshotEditorState: ObservableObject {
     private var hotkeyConsumedDown = false
 
     private var toastTask: Task<Void, Never>?
+    private var typographyDefaultsCancellable: AnyCancellable?
 
     init(
         screenshot: CapturedScreenshot,
@@ -280,7 +318,16 @@ final class ScreenshotEditorState: ObservableObject {
         self.voiceBridge = voiceBridge
         self.saveDirectoryProvider = saveDirectoryProvider
         self.onRequestClose = onRequestClose
+        self.selectedFont = TalonTypographyDefaults.loadFont()
+        self.selectedFontSize = TalonTypographyDefaults.loadFontSize()
         self.history = AnnotationHistory(initial: AnnotationDocument(canvasSize: screenshot.logicalSize))
+        self.typographyDefaultsCancellable = NotificationCenter.default
+            .publisher(for: TalonTypographyDefaults.didChangeNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.syncTypographyFromDefaultsIfIdle()
+                }
+            }
     }
 
     var document: AnnotationDocument { history.current }
@@ -331,6 +378,7 @@ final class ScreenshotEditorState: ObservableObject {
             draftCropRect = document.cropRect ?? document.contentBounds
         } else if tool != .select {
             selectedItemID = nil
+            restoreDefaultTypography()
         }
     }
 
@@ -342,12 +390,16 @@ final class ScreenshotEditorState: ObservableObject {
             lastStandardColor = color
         }
 
-        if let id = selectedItemID,
+        if let id = editingTextItemID ?? selectedItemID,
            let index = document.items.firstIndex(where: { $0.id == id }),
            document.items[index].color != color {
             var next = document
             next.items[index].color = color
-            history.push(next)
+            if editingTextItemID == id {
+                history.replaceCurrent(next)
+            } else {
+                history.push(next)
+            }
         }
     }
 
@@ -363,6 +415,23 @@ final class ScreenshotEditorState: ObservableObject {
         }
     }
 
+    func selectFont(_ font: AnnotationFont) {
+        selectedFont = font
+        TalonTypographyDefaults.save(font: font)
+        applyTypographyToActiveItem(font: font, fontSize: nil)
+    }
+
+    func selectFontSize(_ size: CGFloat) {
+        let clamped = AnnotationFont.clampedFontSize(size)
+        selectedFontSize = clamped
+        TalonTypographyDefaults.save(fontSize: clamped)
+        applyTypographyToActiveItem(font: nil, fontSize: clamped)
+    }
+
+    func stepFontSize(by delta: CGFloat) {
+        selectFontSize(selectedFontSize + delta)
+    }
+
     func selectItem(_ id: UUID?) {
         if editingTextItemID != nil && editingTextItemID != id {
             commitEditingText()
@@ -371,7 +440,53 @@ final class ScreenshotEditorState: ObservableObject {
         if let id, let item = document.items.first(where: { $0.id == id }) {
             selectedColor = item.color
             strokeWidth = item.strokeWidth
+            switch item.kind {
+            case .text, .callout:
+                selectedFont = item.font
+                selectedFontSize = item.fontSize
+            default:
+                break
+            }
+        } else {
+            restoreDefaultTypography()
         }
+    }
+
+    private func applyTypographyToActiveItem(font: AnnotationFont?, fontSize: CGFloat?) {
+        guard let targetID = editingTextItemID ?? selectedItemID,
+              let item = document.items.first(where: { $0.id == targetID }) else {
+            return
+        }
+        switch item.kind {
+        case .text, .callout:
+            let updated = document.updatedStyle(itemID: targetID, font: font, fontSize: fontSize)
+            guard updated != document else { return }
+            if editingTextItemID == targetID {
+                history.replaceCurrent(updated)
+            } else {
+                history.push(updated)
+            }
+        default:
+            break
+        }
+    }
+
+    private func restoreDefaultTypography() {
+        let defaultFont = TalonTypographyDefaults.loadFont()
+        let defaultSize = TalonTypographyDefaults.loadFontSize()
+        if selectedFont != defaultFont { selectedFont = defaultFont }
+        if selectedFontSize != defaultSize { selectedFontSize = defaultSize }
+    }
+
+    private func syncTypographyFromDefaultsIfIdle() {
+        if editingTextItemID != nil { return }
+        if let item = selectedItem {
+            switch item.kind {
+            case .text, .callout: return
+            default: break
+            }
+        }
+        restoreDefaultTypography()
     }
 
     // MARK: - Document Mutations
@@ -418,8 +533,19 @@ final class ScreenshotEditorState: ObservableObject {
     }
 
     private func reconcileAfterHistoryStep() {
-        if let selectedItemID, !document.items.contains(where: { $0.id == selectedItemID }) {
+        if let selectedItemID, let item = document.items.first(where: { $0.id == selectedItemID }) {
+            selectedColor = item.color
+            strokeWidth = item.strokeWidth
+            switch item.kind {
+            case .text, .callout:
+                selectedFont = item.font
+                selectedFontSize = item.fontSize
+            default:
+                break
+            }
+        } else {
             self.selectedItemID = nil
+            restoreDefaultTypography()
         }
         if selectedTool == .crop {
             draftCropRect = document.cropRect ?? document.contentBounds
@@ -432,6 +558,11 @@ final class ScreenshotEditorState: ObservableObject {
         if editingTextItemID != nil {
             commitEditingText()
         }
+        let defaultFont = TalonTypographyDefaults.loadFont()
+        let defaultSize = TalonTypographyDefaults.loadFontSize()
+        selectedFont = defaultFont
+        selectedFontSize = defaultSize
+
         let base = document.baseRect
         let availableWidth: CGFloat
         if origin.x >= base.minX && origin.x < base.maxX - 180 {
@@ -443,7 +574,8 @@ final class ScreenshotEditorState: ObservableObject {
             kind: .text(origin: origin, text: "", maxWidth: availableWidth),
             color: selectedColor,
             strokeWidth: strokeWidth,
-            fontSize: fontSize
+            fontSize: defaultSize,
+            font: defaultFont
         )
         let before = document
         var next = document
@@ -472,6 +604,9 @@ final class ScreenshotEditorState: ObservableObject {
             return
         }
         selectedItemID = itemID
+        selectedColor = item.color
+        selectedFont = item.font
+        selectedFontSize = item.fontSize
         editingTextBeforeDoc = document
         editingTextIsNewItem = false
         editingTextDraft = existingText
@@ -564,6 +699,11 @@ final class ScreenshotEditorState: ObservableObject {
             commitEditingText()
         }
 
+        let defaultFont = TalonTypographyDefaults.loadFont()
+        let defaultSize = TalonTypographyDefaults.loadFontSize()
+        selectedFont = defaultFont
+        selectedFontSize = defaultSize
+
         let labelOrigin = smartCalloutLabelOrigin(
             for: anchor,
             estimatedSize: CGSize(width: 210, height: 42),
@@ -574,7 +714,8 @@ final class ScreenshotEditorState: ObservableObject {
             kind: .callout(anchor: anchor, labelOrigin: labelOrigin, text: "", number: number),
             color: selectedColor,
             strokeWidth: strokeWidth,
-            fontSize: fontSize
+            fontSize: defaultSize,
+            font: defaultFont
         )
 
         let before = document

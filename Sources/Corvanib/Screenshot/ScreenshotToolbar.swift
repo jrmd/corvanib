@@ -391,6 +391,9 @@ struct TalonBottomDock: View {
     ]
 
     private var showsStyleInspector: Bool {
+        if state.editingTextItemID != nil {
+            return true
+        }
         switch state.selectedTool {
         case .arrow, .rectangle, .ellipse, .freehand, .highlighter, .text, .voiceCallout, .spotlight:
             return true
@@ -403,17 +406,38 @@ struct TalonBottomDock: View {
         }
     }
 
-    private var showsStrokePicker: Bool {
+    private var showsTypographyControls: Bool {
+        if state.editingTextItemID != nil {
+            return true
+        }
         switch state.selectedTool {
-        case .arrow, .rectangle, .ellipse, .freehand, .highlighter, .voiceCallout, .spotlight:
+        case .text, .voiceCallout:
             return true
         case .select:
             guard let selected = state.selectedItem else { return false }
             switch selected.kind {
-            case .text, .blur: return false
+            case .text, .callout: return true
+            default: return false
+            }
+        default:
+            return false
+        }
+    }
+
+    private var showsStrokePicker: Bool {
+        if showsTypographyControls {
+            return false
+        }
+        switch state.selectedTool {
+        case .arrow, .rectangle, .ellipse, .freehand, .highlighter, .spotlight:
+            return true
+        case .select:
+            guard let selected = state.selectedItem else { return false }
+            switch selected.kind {
+            case .text, .callout, .blur: return false
             default: return true
             }
-        case .text, .blur, .crop:
+        case .text, .voiceCallout, .blur, .crop:
             return false
         }
     }
@@ -428,6 +452,7 @@ struct TalonBottomDock: View {
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.selectedTool)
         .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.selectedItemID)
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.editingTextItemID)
         .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.voicePhase)
     }
 
@@ -451,7 +476,16 @@ struct TalonBottomDock: View {
         HStack(spacing: 10) {
             colorSwatches
 
-            if showsStrokePicker {
+            if showsTypographyControls {
+                Rectangle()
+                    .fill(TalonUI.hairline)
+                    .frame(width: 1, height: 18)
+
+                HStack(spacing: 6) {
+                    fontFamilyPicker
+                    fontSizePicker
+                }
+            } else if showsStrokePicker {
                 Rectangle()
                     .fill(TalonUI.hairline)
                     .frame(width: 1, height: 18)
@@ -459,7 +493,7 @@ struct TalonBottomDock: View {
                 strokeWidthPicker
             }
 
-            if state.selectedTool == .voiceCallout {
+            if state.selectedTool == .voiceCallout && state.editingTextItemID == nil {
                 Rectangle()
                     .fill(TalonUI.hairline)
                     .frame(width: 1, height: 18)
@@ -472,6 +506,7 @@ struct TalonBottomDock: View {
         .glassEffect(.regular, in: .capsule)
         .background(TalonUI.cardFill, in: .capsule)
         .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.9))
+        .clipShape(Capsule())
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.12), radius: 16, y: 6)
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -601,6 +636,96 @@ struct TalonBottomDock: View {
         }
     }
 
+    private var fontFamilyPicker: some View {
+        Menu {
+            ForEach(AnnotationFont.allCases) { font in
+                Toggle(isOn: Binding(
+                    get: { state.selectedFont == font },
+                    set: { if $0 { state.selectFont(font) } }
+                )) {
+                    Text(font.displayName)
+                        .font(Font(font.makeCTFont(size: 13)))
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(state.selectedFont.displayName)
+                    .font(Font(state.selectedFont.makeCTFont(size: 12)))
+                    .foregroundStyle(TalonUI.text)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(TalonUI.secondaryText)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(TalonUI.surfaceRecessed, in: Capsule())
+            .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.75))
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize(horizontal: true, vertical: false)
+        .help(String(localized: "Font family", comment: "Tooltip for annotation font family menu in Talon toolbar."))
+        .accessibilityLabel(String(localized: "Font family: \(state.selectedFont.displayName)", comment: "Accessibility label for annotation font family menu."))
+    }
+
+    private var fontSizePicker: some View {
+        let currentSize = Int(state.selectedFontSize.rounded())
+        let canDecrease = state.selectedFontSize > AnnotationFont.minFontSize
+        let canIncrease = state.selectedFontSize < AnnotationFont.maxFontSize
+
+        return HStack(spacing: 1) {
+            FontSizeStepButton(
+                systemImage: "minus",
+                isEnabled: canDecrease,
+                tooltip: String(localized: "Decrease font size", comment: "Tooltip for decreasing annotation font size.")
+            ) {
+                state.stepFontSize(by: -2)
+            }
+
+            Menu {
+                ForEach(AnnotationFont.fontSizePresets, id: \.self) { preset in
+                    Toggle(isOn: Binding(
+                        get: { abs(state.selectedFontSize - preset) < 0.5 },
+                        set: { if $0 { state.selectFontSize(preset) } }
+                    )) {
+                        Text("\(Int(preset)) pt")
+                    }
+                }
+            } label: {
+                Text("\(currentSize)")
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(TalonUI.text)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: 26, minHeight: 22)
+                    .contentShape(Capsule())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(String(localized: "Font size presets", comment: "Tooltip for annotation font size presets menu."))
+            .accessibilityLabel(String(localized: "Font size \(currentSize) points", comment: "Accessibility label for annotation font size menu."))
+
+            FontSizeStepButton(
+                systemImage: "plus",
+                isEnabled: canIncrease,
+                tooltip: String(localized: "Increase font size", comment: "Tooltip for increasing annotation font size.")
+            ) {
+                state.stepFontSize(by: 2)
+            }
+        }
+        .padding(2)
+        .frame(height: 26)
+        .background(TalonUI.surfaceRecessed, in: Capsule())
+        .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.75))
+        .clipShape(Capsule())
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
     private var strokeWidthPicker: some View {
         let activePreset = StrokeWidthPreset.nearest(to: state.strokeWidth)
         return HStack(spacing: 3) {
@@ -666,6 +791,38 @@ struct TalonBottomDock: View {
 }
 
 // MARK: - Color Swatch & Tool Dock Buttons
+
+private struct FontSizeStepButton: View {
+    let systemImage: String
+    let isEnabled: Bool
+    let tooltip: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundStyle(TalonUI.text)
+                .frame(width: 22, height: 22)
+                .background {
+                    if isHovered && isEnabled {
+                        Circle().fill(TalonUI.surfaceHover)
+                    }
+                }
+                .clipShape(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.34)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .help(tooltip)
+        .accessibilityLabel(tooltip)
+    }
+}
 
 private struct ColorSwatchButton: View {
     let color: AnnotationColor

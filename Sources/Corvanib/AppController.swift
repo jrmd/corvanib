@@ -372,6 +372,31 @@ final class AppController: ObservableObject {
             }
         }
     }
+    /// Default typeface used for new Talon text boxes and voice callouts.
+    @Published var talonDefaultFont: AnnotationFont = TalonTypographyDefaults.loadFont() {
+        didSet {
+            guard talonDefaultFont != oldValue, !isSyncingTalonDefaults else { return }
+            isSyncingTalonDefaults = true
+            defer { isSyncingTalonDefaults = false }
+            TalonTypographyDefaults.save(font: talonDefaultFont)
+        }
+    }
+    /// Default font size (points, clamped to `10...64`) used for new Talon text boxes and voice callouts.
+    @Published var talonDefaultFontSize: CGFloat = TalonTypographyDefaults.loadFontSize() {
+        didSet {
+            let clamped = AnnotationFont.clampedFontSize(talonDefaultFontSize)
+            if talonDefaultFontSize != clamped {
+                talonDefaultFontSize = clamped
+                return
+            }
+            guard talonDefaultFontSize != oldValue, !isSyncingTalonDefaults else { return }
+            isSyncingTalonDefaults = true
+            defer { isSyncingTalonDefaults = false }
+            TalonTypographyDefaults.save(fontSize: talonDefaultFontSize)
+        }
+    }
+    private var isSyncingTalonDefaults = false
+    private var talonTypographyDefaultsCancellable: AnyCancellable?
     /// Hook invoked when the user triggers a screenshot capture from the global shortcut or menu bar.
     var onScreenshotCaptureRequested: ((ScreenshotCaptureMode) -> Void)?
     /// Hook letting an active Screenshot Editor consume global dictation hotkey presses/releases.
@@ -592,6 +617,23 @@ final class AppController: ObservableObject {
         murderMode = MurderModeController(dictationPipeline: pipeline, dictionary: store)
         murderMode.attach(appController: self)
         configureScreenshots()
+        talonTypographyDefaultsCancellable = NotificationCenter.default
+            .publisher(for: TalonTypographyDefaults.didChangeNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.isSyncingTalonDefaults else { return }
+                    self.isSyncingTalonDefaults = true
+                    defer { self.isSyncingTalonDefaults = false }
+                    let latestFont = TalonTypographyDefaults.loadFont()
+                    if self.talonDefaultFont != latestFont {
+                        self.talonDefaultFont = latestFont
+                    }
+                    let latestSize = TalonTypographyDefaults.loadFontSize()
+                    if self.talonDefaultFontSize != latestSize {
+                        self.talonDefaultFontSize = latestSize
+                    }
+                }
+            }
         Task.detached(priority: .utility) { MeetingPipeline.cleanupOrphanedScratch() }
         deviceObserver = AudioDevices.observeChanges { [weak self] in Task { @MainActor in self?.devicesChanged() } }
         refreshPermissions()

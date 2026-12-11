@@ -147,6 +147,13 @@ private struct GeneralSettings: View {
         }
     }
 
+    private var talonFontSizeOptions: [CGFloat] {
+        let presets: [CGFloat] = [12, 14, 15, 16, 20, 24, 32]
+        let current = controller.talonDefaultFontSize.rounded()
+        if presets.contains(current) { return presets }
+        return (presets + [current]).sorted()
+    }
+
     var body: some View {
         Form {
             Section {
@@ -368,6 +375,34 @@ private struct GeneralSettings: View {
             }
 
             Section("Talon") {
+                LabeledContent("Default font") {
+                    Picker("Default font", selection: $controller.talonDefaultFont) {
+                        ForEach(AnnotationFont.allCases) { font in
+                            Text(font.displayName)
+                                .font(Font(font.makeCTFont(size: 13)))
+                                .tag(font)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                }
+                LabeledContent("Default font size") {
+                    Picker(
+                        "Default font size",
+                        selection: Binding(
+                            get: { controller.talonDefaultFontSize.rounded() },
+                            set: { controller.talonDefaultFontSize = $0 }
+                        )
+                    ) {
+                        ForEach(talonFontSizeOptions, id: \.self) { size in
+                            Text("\(Int(size)) pt").tag(size)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                }
                 LabeledContent {
                     HStack(spacing: 6) {
                         Button("Choose…") { controller.chooseScreenshotSaveDirectory() }
