@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 import llama
 
 /// Local text-rewriting engine that transforms selected text according to a spoken instruction.
@@ -8,36 +11,252 @@ public protocol TextRewriting: Sendable {
     func unload() async
 }
 
-/// Chooses which installed local GGUF language model should power Voice Rewrite.
-public enum VoiceRewriteModelResolver {
-    /// Fallback preference order when the active clean-up model is a Core ML sequence tagger (or not installed).
-    public static let fallbackOrder: [CleanupModel] = [
-        .corvanibClean1_7B,
-        .corvanibClean1_7BQ4,
-        .custom,
-        .corvanibCleanV2,
-        .corvanibClean,
-    ]
+/// Availability state of Apple's on-device Foundation Models (`SystemLanguageModel`, macOS 26+).
+public enum AppleFoundationModelsAvailability: Equatable, Sendable {
+    case available
+    case appleIntelligenceNotEnabled
+    case modelNotReady
+    case deviceNotEligible
+    case unsupportedOS
+}
 
-    /// Returns the active clean-up model if it is an installed GGUF LLM, otherwise the highest-priority installed
-    /// GGUF LLM on disk, or nil when no local language model is installed.
-    public static func resolve(
-        activeModel: CleanupModel,
-        isInstalled: (CleanupModel) -> Bool = { $0.isInstalled }
-    ) -> CleanupModel? {
-        if !activeModel.isTagger, isInstalled(activeModel) {
-            return activeModel
+/// Which on-device language model backend powers Voice Rewrite.
+public enum VoiceRewriteBackend: Equatable, Sendable {
+    /// Apple's on-device Foundation Models (`SystemLanguageModel`, macOS 26+ with Apple Intelligence).
+    case appleFoundationModels
+    /// The user's configured custom instruct GGUF model via llama.cpp.
+    case customModel
+
+    public var shortName: String {
+        switch self {
+        case .appleFoundationModels: "Apple Foundation Models"
+        case .customModel: CleanupModel.custom.shortName
         }
-        return fallbackOrder.first { !$0.isTagger && isInstalled($0) }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .appleFoundationModels: "Apple Foundation Models"
+        case .customModel: CleanupModel.custom.displayName
+        }
+    }
+}
+
+/// Internal wrapper signalling that Apple Foundation Models could not fulfill a specific rewrite request
+/// and `DictationPipeline` may retry with an installed custom instruct GGUF if one is available.
+struct VoiceRewriteFallbackEligibleError: LocalizedError, Sendable {
+    let underlying: Error
+    var errorDescription: String? { underlying.localizedDescription }
+}
+
+/// Chooses which on-device backend should power Voice Rewrite.
+/// Prefers Apple Foundation Models (macOS 26+) and falls back to an installed custom instruct GGUF.
+/// Built-in Corvanib Clean models are never used because they are single-task dictation cleaners, not general instruction followers.
+public enum VoiceRewriteModelResolver {
+    public static func currentAppleAvailability() -> AppleFoundationModelsAvailability {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
+            switch model.availability {
+            case .available:
+                return .available
+            case .unavailable(.appleIntelligenceNotEnabled):
+                return .appleIntelligenceNotEnabled
+            case .unavailable(.modelNotReady):
+                return .modelNotReady
+            case .unavailable(.deviceNotEligible):
+                return .deviceNotEligible
+            @unknown default:
+                return .deviceNotEligible
+            }
+        }
+        #endif
+        return .unsupportedOS
+    }
+
+    public static func isCustomModelInstalled() -> Bool {
+        CustomCleanupModel.stored != nil && CleanupModel.custom.isInstalled
+    }
+
+    /// Returns `.appleFoundationModels` when Apple's on-device model is available,
+    /// otherwise `.customModel` when a custom GGUF is configured and installed, or `nil` when neither is available.
+    public static func resolve(
+        appleAvailability: AppleFoundationModelsAvailability = currentAppleAvailability(),
+        customModelInstalled: Bool = isCustomModelInstalled()
+    ) -> VoiceRewriteBackend? {
+        if appleAvailability == .available {
+            return .appleFoundationModels
+        }
+        if customModelInstalled {
+            return .customModel
+        }
+        return nil
+    }
+
+    public static func makeRewriter(for backend: VoiceRewriteBackend) -> any TextRewriting {
+        switch backend {
+        case .appleFoundationModels:
+            #if canImport(FoundationModels)
+            if #available(macOS 26.0, *) {
+                return FoundationModelsRewriter()
+            }
+            #endif
+            return UnavailableRewriter(error: unavailableError(for: .unsupportedOS))
+        case .customModel:
+            return LlamaTidier(model: .custom)
+        }
+    }
+
+    public static func unavailableError(for availability: AppleFoundationModelsAvailability = currentAppleAvailability()) -> DictationError {
+        switch availability {
+        case .appleIntelligenceNotEnabled:
+            DictationError(
+                .rewriteModelUnavailable,
+                "Voice Rewrite needs Apple Intelligence (turn it on in System Settings › Apple Intelligence & Siri) or a custom model in Settings › Models."
+            )
+        case .modelNotReady:
+            DictationError(
+                .rewriteModelUnavailable,
+                "Apple Intelligence is still preparing its on-device model. Try again shortly, or configure a custom model in Settings › Models."
+            )
+        case .deviceNotEligible, .unsupportedOS, .available:
+            DictationError(
+                .rewriteModelUnavailable,
+                "Voice Rewrite needs Apple Intelligence or a custom model in Settings › Models."
+            )
+        }
     }
 
     public static var unavailableError: DictationError {
-        DictationError(
-            .rewriteModelUnavailable,
-            "Voice Rewrite needs a local language model. Download Corvanib Clean 1.7B or a custom model in Settings › Models."
-        )
+        unavailableError(for: currentAppleAvailability())
     }
 }
+
+private struct UnavailableRewriter: TextRewriting {
+    let error: DictationError
+    func prepare(progress: @escaping @Sendable (Double) -> Void) async throws { throw error }
+    func rewrite(_ selectedText: String, instruction: String, dictionary: [DictionaryEntry]) async throws -> String { throw error }
+    func unload() async {}
+}
+
+#if canImport(FoundationModels)
+/// On-device rewriter powered by Apple's `SystemLanguageModel` (macOS 26+ with Apple Intelligence).
+@available(macOS 26.0, *)
+public actor FoundationModelsRewriter: TextRewriting {
+    private let model: SystemLanguageModel
+
+    public init() {
+        self.model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
+    }
+
+    public func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
+        let availability = VoiceRewriteModelResolver.currentAppleAvailability()
+        guard availability == .available else {
+            throw VoiceRewriteModelResolver.unavailableError(for: availability)
+        }
+        // Prewarm the on-device system model with the base rewrite instructions so first-token latency stays low.
+        let session = LanguageModelSession(model: model, instructions: Instructions(VoiceRewritePrompt.system(dictionary: [])))
+        session.prewarm()
+    }
+
+    public func rewrite(_ selectedText: String, instruction: String, dictionary: [DictionaryEntry]) async throws -> String {
+        guard !selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw DictationError(.noSelectedText, "Select some text before running Voice Rewrite.")
+        }
+        guard !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return selectedText
+        }
+        let availability = VoiceRewriteModelResolver.currentAppleAvailability()
+        guard availability == .available else {
+            throw VoiceRewriteFallbackEligibleError(underlying: VoiceRewriteModelResolver.unavailableError(for: availability))
+        }
+
+        let instructions = VoiceRewritePrompt.system(dictionary: dictionary)
+        let userPrompt = VoiceRewritePrompt.userMessage(selectedText: selectedText, instruction: instruction)
+        DiagnosticLog.log(.cleanup, "voice rewrite · model Apple Foundation Models · selection \(selectedText.count) chars")
+
+        let session = LanguageModelSession(model: model, instructions: Instructions(instructions))
+        let options = GenerationOptions(samplingMode: .greedy)
+        do {
+            let response = try await session.respond(to: userPrompt, options: options)
+            let output = VoiceRewritePrompt.cleaningOutput(response.content)
+            guard !output.isEmpty else {
+                throw CoreError.message("Apple Foundation Models returned empty output.")
+            }
+            return output
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func unload() async {
+        // SystemLanguageModel memory is managed by macOS.
+    }
+
+    private static func mapError(_ error: Error) -> Error {
+        if #available(macOS 27.0, *) {
+            if let lmError = error as? LanguageModelError {
+                switch lmError {
+                case .contextSizeExceeded:
+                    return DictationError(.other, "Selected text is too long to rewrite at once. Try selecting a shorter passage.")
+                case .unsupportedLanguageOrLocale:
+                    return VoiceRewriteFallbackEligibleError(
+                        underlying: DictationError(.other, "Apple Intelligence doesn’t support rewriting in this language. Configure a custom model in Settings › Models to rewrite in this language.")
+                    )
+                case .guardrailViolation, .refusal:
+                    return VoiceRewriteFallbackEligibleError(
+                        underlying: DictationError(.other, "Apple Intelligence couldn’t rewrite this selection.")
+                    )
+                case .rateLimited:
+                    return DictationError(.other, "Apple Intelligence is busy right now. Try again in a moment.")
+                case .timeout:
+                    return DictationError(.other, "Apple Intelligence timed out while rewriting. Try again.")
+                default:
+                    return DictationError(.other, lmError.localizedDescription)
+                }
+            }
+            if let sysError = error as? SystemLanguageModel.Error {
+                switch sysError {
+                case .assetsUnavailable:
+                    return VoiceRewriteFallbackEligibleError(underlying: VoiceRewriteModelResolver.unavailableError(for: .modelNotReady))
+                @unknown default:
+                    return DictationError(.other, sysError.localizedDescription)
+                }
+            }
+        }
+        return mapLegacyGenerationError(error)
+    }
+
+    @available(macOS, introduced: 26.0, deprecated: 27.0)
+    private static func mapLegacyGenerationError(_ error: Error) -> Error {
+        guard let genError = error as? LanguageModelSession.GenerationError else { return error }
+        switch genError {
+        case .exceededContextWindowSize:
+            return DictationError(.other, "Selected text is too long to rewrite at once. Try selecting a shorter passage.")
+        case .assetsUnavailable:
+            return VoiceRewriteFallbackEligibleError(underlying: VoiceRewriteModelResolver.unavailableError(for: .modelNotReady))
+        case .unsupportedLanguageOrLocale:
+            return VoiceRewriteFallbackEligibleError(
+                underlying: DictationError(.other, "Apple Intelligence doesn’t support rewriting in this language. Configure a custom model in Settings › Models to rewrite in this language.")
+            )
+        case .guardrailViolation, .refusal:
+            return VoiceRewriteFallbackEligibleError(
+                underlying: DictationError(.other, "Apple Intelligence couldn’t rewrite this selection.")
+            )
+        case .rateLimited:
+            return DictationError(.other, "Apple Intelligence is busy right now. Try again in a moment.")
+        case .concurrentRequests:
+            return DictationError(.busy, "Voice Rewrite is already running. Try again in a moment.")
+        case .unsupportedGuide, .decodingFailure:
+            return DictationError(.other, genError.localizedDescription)
+        @unknown default:
+            return DictationError(.other, genError.localizedDescription)
+        }
+    }
+}
+#endif
 
 /// Builds prompts and manages token budgets for local Voice Rewrite inference.
 public enum VoiceRewritePrompt {
@@ -56,9 +275,10 @@ public enum VoiceRewritePrompt {
     }
 
     static let systemTemplate = """
-    You rewrite selected text according to the user's spoken instruction.
-    - Apply the instruction faithfully to the selected text.
-    - Preserve meaning, formatting, and tone unless the instruction asks to change them.
+    You edit and reformat selected text according to the user's spoken instruction.
+    - Apply the instruction faithfully to the selected text only.
+    - When asked to add new lines or line breaks, split the existing items or sentences onto separate lines rather than repeating or inventing text.
+    - Preserve meaning and tone unless the instruction asks to change them.
     - Spell these terms exactly as written: {{VOCAB}}
     Output only the rewritten text, with no commentary, preamble, or surrounding quotes.
     """
@@ -72,10 +292,10 @@ public enum VoiceRewritePrompt {
         return "Instruction: \(trimmedInstruction)\n\nText:\n\(selectedText)"
     }
 
-    /// Segments the rewrite prompt so only chat template scaffolding is parsed as special tokens;
+    /// Segments the rewrite prompt for a custom GGUF model so only chat template scaffolding is parsed as special tokens;
     /// selected text and spoken instructions stay plain text and cannot inject control tokens.
     static func segments(
-        model: CleanupModel,
+        model: CleanupModel = .custom,
         selectedText: String,
         instruction: String,
         dictionary: [DictionaryEntry],
@@ -84,14 +304,6 @@ public enum VoiceRewritePrompt {
         let systemText = system(dictionary: dictionary)
         let userText = userMessage(selectedText: selectedText, instruction: instruction)
         switch model {
-        case .corvanibClean1_7B, .corvanibClean1_7BQ4:
-            return [
-                TidyPrompt.Segment(text: "<|startoftext|><|im_start|>system\n", parseSpecial: true),
-                TidyPrompt.Segment(text: systemText, parseSpecial: false),
-                TidyPrompt.Segment(text: "<|im_end|>\n<|im_start|>user\n", parseSpecial: true),
-                TidyPrompt.Segment(text: userText, parseSpecial: false),
-                TidyPrompt.Segment(text: "<|im_end|>\n<|im_start|>assistant\n", parseSpecial: true),
-            ]
         case .custom:
             let suffix = template?.contains("<think>") == true ? "<think>\n\n</think>\n\n" : ""
             let marker = "\u{E000}rewrite_user\u{E000}"
@@ -105,13 +317,13 @@ public enum VoiceRewritePrompt {
                 TidyPrompt.Segment(text: userText, parseSpecial: false),
                 TidyPrompt.Segment(text: String(rendered[range.upperBound...]) + suffix, parseSpecial: true),
             ]
-        case .corvanibCleanV2, .corvanibClean, .corvanibTagger68M, .corvanibTagger32M:
+        default:
             return TidyPrompt.chatMLSegments(system: systemText, user: userText)
         }
     }
 
     public static func formatted(
-        model: CleanupModel,
+        model: CleanupModel = .custom,
         selectedText: String,
         instruction: String,
         dictionary: [DictionaryEntry],
@@ -120,14 +332,28 @@ public enum VoiceRewritePrompt {
         TidyPrompt.joined(segments(model: model, selectedText: selectedText, instruction: instruction, dictionary: dictionary, template: template))
     }
 
-    /// Strips any leading reasoning block and outer whitespace while preserving multi-paragraph structure.
+    /// Strips any leading reasoning block, outer whitespace, and trailing spaces per line
+    /// while preserving indentation and multi-paragraph structure.
     public static func cleaningOutput(_ text: String) -> String {
-        TidyPrompt.strippingThinking(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        TidyPrompt.strippingThinking(text)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line in
+                var slice = line
+                while let last = slice.last, last == " " || last == "\t" {
+                    slice = slice.dropLast()
+                }
+                return String(slice)
+            }
+            .joined(separator: "\n")
     }
 }
 
 extension LlamaRuntime {
     func rewrite(_ selectedText: String, instruction: String, dictionary: [DictionaryEntry], cancelFlag: CancelFlag) throws -> String {
+        guard cleanupModel.supportsVoiceRewrite else {
+            throw VoiceRewriteModelResolver.unavailableError
+        }
         guard !selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw DictationError(.noSelectedText, "Select some text before running Voice Rewrite.")
         }
@@ -136,7 +362,7 @@ extension LlamaRuntime {
         }
         guard let model else { throw CoreError.message("Rewrite model is not prepared.") }
         let vocab = llama_model_get_vocab(model)!
-        let template = cleanupModel == .custom ? llama_model_chat_template(model, nil).map { String(cString: $0) } : nil
+        let template = llama_model_chat_template(model, nil).map { String(cString: $0) }
         let maxDictOverhead = VoiceRewritePrompt.Limits.maxPromptTokens - VoiceRewritePrompt.Limits.minContentTokens
         let activeDictionary = TidyPrompt.fittingDictionary(dictionary, maxOverhead: maxDictOverhead) { entries in
             tokenize(

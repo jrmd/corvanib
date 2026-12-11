@@ -411,7 +411,14 @@ final class AppController: ObservableObject {
         case .busy:
             return String(localized: "Corvanib is busy with another dictation. Try again in a moment.", comment: "Error shown when a dictation is started while one is already running.")
         case .rewriteModelUnavailable:
-            return String(localized: "Voice Rewrite needs a local language model. Download Corvanib Clean 1.7B or a custom model in Settings › Models.", comment: "Error shown when Voice Rewrite is triggered without an installed local GGUF language model.")
+            switch VoiceRewriteModelResolver.currentAppleAvailability() {
+            case .appleIntelligenceNotEnabled:
+                return String(localized: "Voice Rewrite needs Apple Intelligence (turn it on in System Settings › Apple Intelligence & Siri) or a custom model in Settings › Models.", comment: "Error shown when Voice Rewrite is triggered while Apple Intelligence is disabled and no custom GGUF model is installed.")
+            case .modelNotReady:
+                return String(localized: "Apple Intelligence is still preparing its on-device model. Try again shortly, or configure a custom model in Settings › Models.", comment: "Error shown when Voice Rewrite is triggered while Apple Intelligence assets are still downloading and no custom GGUF model is installed.")
+            case .deviceNotEligible, .unsupportedOS, .available:
+                return String(localized: "Voice Rewrite needs Apple Intelligence or a custom model in Settings › Models.", comment: "Error shown when Voice Rewrite is triggered without Apple Intelligence or an installed custom GGUF model.")
+            }
         case .noSelectedText:
             return String(localized: "Select some text first, then use the Voice Rewrite shortcut.", comment: "Error shown when Voice Rewrite is triggered with no text selected.")
         case .other:

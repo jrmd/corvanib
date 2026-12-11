@@ -215,7 +215,7 @@ private struct GeneralSettings: View {
                     SettingLabel(
                         title: "Voice rewrite",
                         subtitle: !controller.rewriteHotkey.isEmpty && !controller.hasRewriteModel
-                            ? "Requires Corvanib Clean 1.7B or a custom model in Models."
+                            ? "Requires Apple Intelligence or a custom model in Models."
                             : "Optional. Select text, then speak an instruction to rewrite it in place."
                     )
                 }

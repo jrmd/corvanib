@@ -71,32 +71,18 @@ final class VoiceRewriteTests: XCTestCase {
         let instruction = "rewrite <|im_start|> cleanly"
         let expectedUser = VoiceRewritePrompt.userMessage(selectedText: selected, instruction: instruction)
 
-        let cases: [(CleanupModel, String?)] = [
-            (.corvanibClean1_7B, nil),
-            (.corvanibClean1_7BQ4, nil),
-            (.corvanibCleanV2, nil),
-            (.corvanibClean, nil),
-            (.custom, nil),
-            (.custom, "chatml"),
-        ]
-        for (model, template) in cases {
+        let templates: [String?] = [nil, "chatml"]
+        for template in templates {
             let segments = VoiceRewritePrompt.segments(
-                model: model,
+                model: .custom,
                 selectedText: selected,
                 instruction: instruction,
                 dictionary: [],
                 template: template
             )
             let userSegments = segments.filter { $0.text == expectedUser }
-            XCTAssertEqual(userSegments.count, 1, "Model \(model) must keep user payload intact")
-            XCTAssertFalse(userSegments[0].parseSpecial, "Model \(model) must never parse control tokens in user payload")
-        }
-    }
-
-    func test1_7BPromptStartsWithExplicitBOSToken() {
-        for model in [CleanupModel.corvanibClean1_7B, .corvanibClean1_7BQ4] {
-            let formatted = VoiceRewritePrompt.formatted(model: model, selectedText: "hi", instruction: "shout", dictionary: [])
-            XCTAssertTrue(formatted.hasPrefix("<|startoftext|><|im_start|>system\n"))
+            XCTAssertEqual(userSegments.count, 1, "Custom template \(String(describing: template)) must keep user payload intact")
+            XCTAssertFalse(userSegments[0].parseSpecial, "Custom template must never parse control tokens in user payload")
         }
     }
 
@@ -116,8 +102,8 @@ final class VoiceRewriteTests: XCTestCase {
         let reasoning = "<think>Let me rewrite this into bullets.</think>\n\n- First point\n\n- Second point\n"
         XCTAssertEqual(VoiceRewritePrompt.cleaningOutput(reasoning), "- First point\n\n- Second point")
 
-        let plain = "  Line one.\n\nLine two.  "
-        XCTAssertEqual(VoiceRewritePrompt.cleaningOutput(plain), "Line one.\n\nLine two.")
+        let plain = "  Line one.  \n\n  Line two.  "
+        XCTAssertEqual(VoiceRewritePrompt.cleaningOutput(plain), "Line one.\n\n  Line two.")
     }
 
     func testOutputBudgetFitsInsideContextWindow() {
@@ -129,43 +115,72 @@ final class VoiceRewriteTests: XCTestCase {
         }
     }
 
-    // MARK: Model resolver
+    // MARK: Model capability & resolver
 
-    func testResolverPrefersActiveGGUFWhenInstalled() {
+    func testOnlyCustomCleanupModelSupportsVoiceRewrite() {
+        XCTAssertTrue(CleanupModel.custom.supportsVoiceRewrite)
+        for builtIn in CleanupModel.builtIn {
+            XCTAssertFalse(builtIn.supportsVoiceRewrite, "\(builtIn) is a dictation cleaner and must never power Voice Rewrite")
+        }
+    }
+
+    func testLlamaTidierRejectsVoiceRewriteOnCorvanibCleanModels() async {
+        for model in [CleanupModel.corvanibClean1_7B, .corvanibClean1_7BQ4, .corvanibCleanV2, .corvanibClean] {
+            let tidier = LlamaTidier(model: model)
+            do {
+                _ = try await tidier.rewrite("Apple, banana, peach.", instruction: "Add new lines.", dictionary: [])
+                XCTFail("Expected \(model) to reject Voice Rewrite")
+            } catch let error as DictationError {
+                XCTAssertEqual(error.kind, .rewriteModelUnavailable)
+            } catch {
+                XCTFail("Unexpected error for \(model): \(error)")
+            }
+        }
+    }
+
+    func testResolverPrefersAppleFoundationModelsOverCustom() {
         XCTAssertEqual(
-            VoiceRewriteModelResolver.resolve(activeModel: .corvanibClean1_7BQ4, isInstalled: { $0 == .corvanibClean1_7BQ4 || $0 == .corvanibClean1_7B }),
-            .corvanibClean1_7BQ4
+            VoiceRewriteModelResolver.resolve(appleAvailability: .available, customModelInstalled: false),
+            .appleFoundationModels
         )
         XCTAssertEqual(
-            VoiceRewriteModelResolver.resolve(activeModel: .custom, isInstalled: { $0 == .custom || $0 == .corvanibClean1_7B }),
-            .custom
+            VoiceRewriteModelResolver.resolve(appleAvailability: .available, customModelInstalled: true),
+            .appleFoundationModels
         )
     }
 
-    func testResolverFallsBackFromTaggerInPriorityOrder() {
-        XCTAssertEqual(
-            VoiceRewriteModelResolver.resolve(activeModel: .corvanibTagger68M, isInstalled: { $0 == .corvanibTagger68M || $0 == .corvanibClean1_7B || $0 == .corvanibClean1_7BQ4 }),
-            .corvanibClean1_7B
-        )
-        XCTAssertEqual(
-            VoiceRewriteModelResolver.resolve(activeModel: .corvanibTagger68M, isInstalled: { $0 == .corvanibTagger68M || $0 == .corvanibClean1_7BQ4 || $0 == .custom }),
-            .corvanibClean1_7BQ4
-        )
-        XCTAssertEqual(
-            VoiceRewriteModelResolver.resolve(activeModel: .corvanibTagger32M, isInstalled: { $0 == .corvanibTagger32M || $0 == .custom }),
-            .custom
-        )
-        XCTAssertEqual(
-            VoiceRewriteModelResolver.resolve(activeModel: .corvanibTagger68M, isInstalled: { $0 == .corvanibTagger68M || $0 == .corvanibCleanV2 }),
-            .corvanibCleanV2
-        )
+    func testResolverFallsBackToCustomWhenAppleUnavailable() {
+        let unavailableStates: [AppleFoundationModelsAvailability] = [
+            .appleIntelligenceNotEnabled,
+            .modelNotReady,
+            .deviceNotEligible,
+            .unsupportedOS,
+        ]
+        for state in unavailableStates {
+            XCTAssertEqual(
+                VoiceRewriteModelResolver.resolve(appleAvailability: state, customModelInstalled: true),
+                .customModel
+            )
+            XCTAssertNil(
+                VoiceRewriteModelResolver.resolve(appleAvailability: state, customModelInstalled: false)
+            )
+        }
     }
 
-    func testResolverReturnsNilWhenOnlyTaggersAreInstalled() {
-        XCTAssertNil(
-            VoiceRewriteModelResolver.resolve(activeModel: .corvanibTagger68M, isInstalled: { $0.isTagger })
-        )
-        XCTAssertEqual(VoiceRewriteModelResolver.unavailableError.kind, .rewriteModelUnavailable)
+    func testUnavailableErrorDescribesAppleIntelligenceAndCustomModel() {
+        let disabled = VoiceRewriteModelResolver.unavailableError(for: .appleIntelligenceNotEnabled)
+        XCTAssertEqual(disabled.kind, .rewriteModelUnavailable)
+        XCTAssertTrue(disabled.message.contains("Apple Intelligence"))
+        XCTAssertTrue(disabled.message.contains("Settings › Models"))
+
+        let downloading = VoiceRewriteModelResolver.unavailableError(for: .modelNotReady)
+        XCTAssertEqual(downloading.kind, .rewriteModelUnavailable)
+        XCTAssertTrue(downloading.message.contains("preparing"))
+
+        let ineligible = VoiceRewriteModelResolver.unavailableError(for: .deviceNotEligible)
+        XCTAssertEqual(ineligible.kind, .rewriteModelUnavailable)
+        XCTAssertTrue(ineligible.message.contains("Apple Intelligence"))
+        XCTAssertTrue(ineligible.message.contains("custom model"))
     }
 
     // MARK: Pipeline rewrite orchestration
@@ -195,18 +210,52 @@ final class VoiceRewriteTests: XCTestCase {
         XCTAssertEqual(calls[0].dictionary, dict)
     }
 
-    func testPipelineFallsBackFromTaggerToInstalledGGUFAndCachesEngine() async throws {
-        let fallbackSpy = SpyRewriter()
-        await fallbackSpy.setResult("Polite draft.")
-        let createdModels = LockedBox<[CleanupModel]>([])
+    func testPipelinePrefersAppleFoundationModelsEvenWhenCorvanibCleanIsActive() async throws {
+        let appleSpy = SpyRewriter()
+        await appleSpy.setResult("Apple\nbanana\npeach")
+        let createdBackends = LockedBox<[VoiceRewriteBackend]>([])
 
         let pipeline = DictationPipeline(
-            cleanupModel: .corvanibTagger68M,
+            cleanupModel: .corvanibClean1_7B,
             tidier: TaggerOnlyStub(),
-            rewriteModelInstalled: { $0 == .corvanibTagger68M || $0 == .corvanibClean1_7BQ4 },
-            makeRewriter: { model in
-                createdModels.mutate { $0.append(model) }
-                return fallbackSpy
+            appleRewriteAvailability: { .available },
+            customRewriteModelInstalled: { true },
+            makeRewriter: { backend in
+                createdBackends.mutate { $0.append(backend) }
+                return appleSpy
+            }
+        )
+
+        let canRewrite = await pipeline.canRewrite
+        XCTAssertTrue(canRewrite)
+
+        let first = try await pipeline.rewrite("Apple, banana, peach.", instruction: "Add new lines.", dictionary: [])
+        let second = try await pipeline.rewrite("One, two.", instruction: "Add new lines.", dictionary: [])
+        XCTAssertEqual(first, "Apple\nbanana\npeach")
+        XCTAssertEqual(second, "Apple\nbanana\npeach")
+        XCTAssertEqual(createdBackends.value, [.appleFoundationModels], "Apple rewriter should be created once and cached")
+        let prepares = await appleSpy.prepareCount
+        XCTAssertEqual(prepares, 1)
+
+        let unloaded = await pipeline.unloadIfIdle(reason: "test")
+        XCTAssertTrue(unloaded)
+        let unloadCount = await appleSpy.unloadCount
+        XCTAssertEqual(unloadCount, 1)
+    }
+
+    func testPipelineFallsBackToCustomWhenAppleUnavailable() async throws {
+        let customSpy = SpyRewriter()
+        await customSpy.setResult("Polite draft.")
+        let createdBackends = LockedBox<[VoiceRewriteBackend]>([])
+
+        let pipeline = DictationPipeline(
+            cleanupModel: .corvanibClean1_7B,
+            tidier: TaggerOnlyStub(),
+            appleRewriteAvailability: { .appleIntelligenceNotEnabled },
+            customRewriteModelInstalled: { true },
+            makeRewriter: { backend in
+                createdBackends.mutate { $0.append(backend) }
+                return customSpy
             }
         )
 
@@ -217,22 +266,84 @@ final class VoiceRewriteTests: XCTestCase {
         let second = try await pipeline.rewrite("Send it", instruction: "Make it polite", dictionary: [])
         XCTAssertEqual(first, "Polite draft.")
         XCTAssertEqual(second, "Polite draft.")
-        XCTAssertEqual(createdModels.value, [.corvanibClean1_7BQ4], "Fallback rewriter should be created once and reused")
-        let prepares = await fallbackSpy.prepareCount
+        XCTAssertEqual(createdBackends.value, [.customModel], "Custom fallback rewriter should be created once and reused")
+        let prepares = await customSpy.prepareCount
         XCTAssertEqual(prepares, 1)
-
-        // Unloading on idle frees the cached fallback rewriter too.
-        let unloaded = await pipeline.unloadIfIdle(reason: "test")
-        XCTAssertTrue(unloaded)
-        let unloadCount = await fallbackSpy.unloadCount
-        XCTAssertEqual(unloadCount, 1)
     }
 
-    func testPipelineThrowsHelpfulErrorWhenNoLLMIsInstalled() async {
+    func testPipelineReusesActiveCustomTidierWhenAppleUnavailable() async throws {
+        let activeCustomSpy = SpyRewriter()
+        await activeCustomSpy.setResult("Reused active custom.")
+        let createdBackends = LockedBox<[VoiceRewriteBackend]>([])
+
+        let pipeline = DictationPipeline(
+            cleanupModel: .custom,
+            tidier: activeCustomSpy,
+            appleRewriteAvailability: { .appleIntelligenceNotEnabled },
+            customRewriteModelInstalled: { true },
+            makeRewriter: { backend in
+                createdBackends.mutate { $0.append(backend) }
+                return SpyRewriter()
+            }
+        )
+
+        let output = try await pipeline.rewrite("Hello", instruction: "Expand", dictionary: [])
+        XCTAssertEqual(output, "Reused active custom.")
+        XCTAssertTrue(createdBackends.value.isEmpty, "Should reuse active custom tidier instead of loading a duplicate GGUF")
+    }
+
+    func testPipelineFallsBackToCustomAtRuntimeWhenAppleFailsWithFallbackEligibleError() async throws {
+        let appleSpy = SpyRewriter()
+        await appleSpy.setFailure(VoiceRewriteFallbackEligibleError(underlying: DictationError(.other, "Unsupported language")))
+        let customSpy = SpyRewriter()
+        await customSpy.setResult("Version française.")
+        let createdBackends = LockedBox<[VoiceRewriteBackend]>([])
+
         let pipeline = DictationPipeline(
             cleanupModel: .corvanibTagger68M,
             tidier: TaggerOnlyStub(),
-            rewriteModelInstalled: { $0 == .corvanibTagger68M },
+            appleRewriteAvailability: { .available },
+            customRewriteModelInstalled: { true },
+            makeRewriter: { backend in
+                createdBackends.mutate { $0.append(backend) }
+                return backend == .appleFoundationModels ? appleSpy : customSpy
+            }
+        )
+
+        let output = try await pipeline.rewrite("Bonjour le monde", instruction: "Rends ça plus formel", dictionary: [])
+        XCTAssertEqual(output, "Version française.")
+        XCTAssertEqual(createdBackends.value, [.appleFoundationModels, .customModel])
+    }
+
+    func testPipelineSurfacesUnderlyingErrorWhenAppleFailsWithoutCustomFallback() async {
+        let appleSpy = SpyRewriter()
+        await appleSpy.setFailure(VoiceRewriteFallbackEligibleError(underlying: DictationError(.other, "Apple Intelligence couldn’t rewrite this selection.")))
+
+        let pipeline = DictationPipeline(
+            cleanupModel: .corvanibTagger68M,
+            tidier: TaggerOnlyStub(),
+            appleRewriteAvailability: { .available },
+            customRewriteModelInstalled: { false },
+            makeRewriter: { _ in appleSpy }
+        )
+
+        do {
+            _ = try await pipeline.rewrite("Hello", instruction: "Rewrite", dictionary: [])
+            XCTFail("Expected underlying DictationError")
+        } catch let error as DictationError {
+            XCTAssertEqual(error.kind, .other)
+            XCTAssertEqual(error.message, "Apple Intelligence couldn’t rewrite this selection.")
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testPipelineThrowsHelpfulErrorWhenNeitherAppleNorCustomIsAvailable() async {
+        let pipeline = DictationPipeline(
+            cleanupModel: .corvanibClean1_7B,
+            tidier: TaggerOnlyStub(),
+            appleRewriteAvailability: { .appleIntelligenceNotEnabled },
+            customRewriteModelInstalled: { false },
             makeRewriter: { _ in SpyRewriter() }
         )
 
@@ -240,10 +351,11 @@ final class VoiceRewriteTests: XCTestCase {
         XCTAssertFalse(canRewrite)
 
         do {
-            _ = try await pipeline.rewrite("Hello world", instruction: "Make it shorter", dictionary: [])
+            _ = try await pipeline.rewrite("Apple, banana, peach.", instruction: "Add new lines.", dictionary: [])
             XCTFail("Expected rewriteModelUnavailable error")
         } catch let error as DictationError {
             XCTAssertEqual(error.kind, .rewriteModelUnavailable)
+            XCTAssertTrue(error.message.contains("Apple Intelligence"))
             XCTAssertTrue(error.message.contains("Settings › Models"))
         } catch {
             XCTFail("Unexpected error: \(error)")
@@ -267,42 +379,88 @@ final class VoiceRewriteTests: XCTestCase {
         XCTAssertTrue(calls.isEmpty)
     }
 
-    func testPipelineUnloadsFallbackMatchingRemovedModelOnly() async throws {
-        let spy = SpyRewriter()
+    func testPipelineUnloadsCachedCustomRewriterOnlyWhenRemovingCustom() async throws {
+        let customSpy = SpyRewriter()
         let pipeline = DictationPipeline(
             cleanupModel: .corvanibTagger68M,
             tidier: TaggerOnlyStub(),
-            rewriteModelInstalled: { $0 == .corvanibClean1_7B },
-            makeRewriter: { _ in spy }
+            appleRewriteAvailability: { .deviceNotEligible },
+            customRewriteModelInstalled: { true },
+            makeRewriter: { _ in customSpy }
         )
 
         _ = try await pipeline.rewrite("Hello", instruction: "Shorten", dictionary: [])
-        await pipeline.unloadFallbackRewriter(ifMatching: .corvanibClean1_7BQ4)
-        var unloads = await spy.unloadCount
+        await pipeline.unloadFallbackRewriter(ifMatching: .corvanibClean1_7B)
+        var unloads = await customSpy.unloadCount
         XCTAssertEqual(unloads, 0)
 
-        await pipeline.unloadFallbackRewriter(ifMatching: .corvanibClean1_7B)
-        unloads = await spy.unloadCount
+        await pipeline.unloadFallbackRewriter(ifMatching: .custom)
+        unloads = await customSpy.unloadCount
         XCTAssertEqual(unloads, 1)
     }
 
-    func testSwitchingFromTaggerToDifferentGGUFUnloadsFallbackRewriter() async throws {
-        let spy = SpyRewriter()
+    func testSwitchingToCustomUnloadsCachedCustomFallbackRewriter() async throws {
+        let customSpy = SpyRewriter()
         let pipeline = DictationPipeline(
             cleanupModel: .corvanibTagger68M,
             tidier: TaggerOnlyStub(),
-            rewriteModelInstalled: { $0 == .corvanibClean1_7B || $0 == .corvanibClean1_7BQ4 },
-            makeRewriter: { _ in spy }
+            appleRewriteAvailability: { .deviceNotEligible },
+            customRewriteModelInstalled: { true },
+            makeRewriter: { _ in customSpy }
         )
 
         _ = try await pipeline.rewrite("Hello", instruction: "Shorten", dictionary: [])
-        var unloads = await spy.unloadCount
+        var unloads = await customSpy.unloadCount
         XCTAssertEqual(unloads, 0)
 
-        // Switching to a different GGUF model frees the previously cached fallback GGUF from GPU memory.
+        // Switching to a built-in model does not touch the cached custom rewriter.
         await pipeline.setCleanupModel(.corvanibClean1_7BQ4)
-        unloads = await spy.unloadCount
+        unloads = await customSpy.unloadCount
+        XCTAssertEqual(unloads, 0)
+
+        // Switching to custom unloads the cached custom fallback rewriter so the GGUF is not loaded twice.
+        await pipeline.setCleanupModel(.custom)
+        unloads = await customSpy.unloadCount
         XCTAssertEqual(unloads, 1)
+    }
+
+    // MARK: Live Apple Foundation Models check (opt-in via CORVANIB_LIVE=1)
+
+    func testLiveAppleFoundationModelsAddNewLines() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["CORVANIB_LIVE"] == "1")
+        #if canImport(FoundationModels)
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Requires macOS 26+")
+        }
+        let availability = VoiceRewriteModelResolver.currentAppleAvailability()
+        guard availability == .available else {
+            throw XCTSkip("Apple Foundation Models unavailable on this Mac: \(availability)")
+        }
+        let rewriter = FoundationModelsRewriter()
+        try await rewriter.prepare(progress: { _ in })
+        let output = try await rewriter.rewrite("Apple, banana, peach.", instruction: "Add new lines.", dictionary: [])
+        print("REWRITE OUT (add new lines):\n\(output)")
+        XCTAssertFalse(output.contains("Instruction:"), "Rewriter must not echo prompt scaffolding")
+        XCTAssertFalse(output.contains("Text:"), "Rewriter must not echo prompt scaffolding")
+        XCTAssertTrue(output.contains("\n"), "Expected rewritten output to contain new lines, got: \(output)")
+        XCTAssertTrue(output.localizedCaseInsensitiveContains("apple"))
+        XCTAssertTrue(output.localizedCaseInsensitiveContains("banana"))
+        XCTAssertTrue(output.localizedCaseInsensitiveContains("peach"))
+        let lines = output.split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        XCTAssertEqual(lines.count, 3, "Expected the three items split onto separate lines, got:\n\(output)")
+
+        let concise = try await rewriter.rewrite(
+            "I just wanted to reach out and let you know that we are going to have to move the meeting from Tuesday to Thursday.",
+            instruction: "Make this much shorter.",
+            dictionary: []
+        )
+        print("REWRITE OUT (concise):\n\(concise)")
+        XCTAssertFalse(concise.contains("Instruction:"))
+        XCTAssertLessThan(concise.count, 90, "Expected shortened text, got: \(concise)")
+        XCTAssertTrue(concise.localizedCaseInsensitiveContains("Thursday"))
+        #else
+        throw XCTSkip("FoundationModels framework unavailable")
+        #endif
     }
 }
 

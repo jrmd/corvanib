@@ -467,11 +467,12 @@ public actor DictationPipeline {
     /// Optional override for whether the custom GGUF fallback is installed on disk (unit tests).
     let customFallbackInstalledOverride: Bool?
     let languageDetector: LanguageRouter.Detector
-    /// Fallback GGUF rewriter loaded on demand when the active clean-up model is a Core ML tagger.
-    private var fallbackRewriter: (model: CleanupModel, engine: any TextRewriting, prepared: Bool)?
-    /// Injectable model install predicate and factory so unit tests can exercise fallback resolution without GGUF files on disk.
-    private let rewriteModelInstalled: @Sendable (CleanupModel) -> Bool
-    private let makeRewriter: @Sendable (CleanupModel) -> any TextRewriting
+    /// Cached rewrite engine when rewriting does not reuse the active `tidier` (Apple Foundation Models or fallback custom GGUF).
+    private var cachedRewriter: (backend: VoiceRewriteBackend, engine: any TextRewriting, prepared: Bool)?
+    /// Injectable backend predicates and factory so unit tests can exercise resolution without Apple Intelligence or GGUF files on disk.
+    private let appleRewriteAvailability: @Sendable () -> AppleFoundationModelsAvailability
+    private let customRewriteModelInstalled: @Sendable () -> Bool
+    private let makeRewriter: @Sendable (VoiceRewriteBackend) -> any TextRewriting
     var cleanupModel = CleanupModel.corvanibTagger68M
     let dictionary: DictionaryStore?
     var cleanupEnabled = true
@@ -494,43 +495,58 @@ public actor DictationPipeline {
     public init(cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, autoRouteCleanupByLanguage: Bool = true, useCustomCleanupFallback: Bool = false) {
         self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled; self.autoRouteCleanupByLanguage = autoRouteCleanupByLanguage; self.useCustomCleanupFallback = useCustomCleanupFallback
         tidier = cleanupModel.makeTidier(); swappableTidier = true; dictionary = nil; loadSpeechOverride = nil; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
-        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
+        appleRewriteAvailability = { VoiceRewriteModelResolver.currentAppleAvailability() }
+        customRewriteModelInstalled = { VoiceRewriteModelResolver.isCustomModelInstalled() }
+        makeRewriter = { VoiceRewriteModelResolver.makeRewriter(for: $0) }
     }
     public init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true) {
         self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         swappableTidier = false; dictionary = nil; loadSpeechOverride = nil; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
-        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
+        appleRewriteAvailability = { VoiceRewriteModelResolver.currentAppleAvailability() }
+        customRewriteModelInstalled = { VoiceRewriteModelResolver.isCustomModelInstalled() }
+        makeRewriter = { VoiceRewriteModelResolver.makeRewriter(for: $0) }
     }
     public init(dictionary: DictionaryStore, cleanupModel: CleanupModel = .corvanibTagger68M, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, preferredInputDeviceUID: String? = nil, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, autoRouteCleanupByLanguage: Bool = true, useCustomCleanupFallback: Bool = false, fuzzyDictionaryMatching: Bool = true) {
         self.dictionary = dictionary; self.cleanupModel = cleanupModel; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.preferredInputDeviceUID = preferredInputDeviceUID; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled; self.autoRouteCleanupByLanguage = autoRouteCleanupByLanguage; self.useCustomCleanupFallback = useCustomCleanupFallback; self.fuzzyDictionaryMatching = fuzzyDictionaryMatching
         tidier = cleanupModel.makeTidier(); swappableTidier = true; loadSpeechOverride = nil; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
-        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
+        appleRewriteAvailability = { VoiceRewriteModelResolver.currentAppleAvailability() }
+        customRewriteModelInstalled = { VoiceRewriteModelResolver.isCustomModelInstalled() }
+        makeRewriter = { VoiceRewriteModelResolver.makeRewriter(for: $0) }
     }
     public init(dictionary: DictionaryStore, tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true) {
         self.dictionary = dictionary; self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         swappableTidier = false; loadSpeechOverride = nil; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
-        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
+        appleRewriteAvailability = { VoiceRewriteModelResolver.currentAppleAvailability() }
+        customRewriteModelInstalled = { VoiceRewriteModelResolver.isCustomModelInstalled() }
+        makeRewriter = { VoiceRewriteModelResolver.makeRewriter(for: $0) }
     }
     init(tidier: any TextTidying, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, loadSpeech: @escaping @Sendable (SpeechModel) async throws -> Void) {
         self.tidier = tidier; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled
         swappableTidier = false; dictionary = nil; loadSpeechOverride = loadSpeech; tidierFactory = nil; customFallbackInstalledOverride = nil; languageDetector = LanguageRouter.defaultDetector
-        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
+        appleRewriteAvailability = { VoiceRewriteModelResolver.currentAppleAvailability() }
+        customRewriteModelInstalled = { VoiceRewriteModelResolver.isCustomModelInstalled() }
+        makeRewriter = { VoiceRewriteModelResolver.makeRewriter(for: $0) }
     }
     init(routingTidier tidier: any TextTidying, cleanupModel: CleanupModel = .corvanibTagger68M, dictionary: DictionaryStore? = nil, speechModel: SpeechModel = .parakeetV3, cleanupEnabled: Bool = true, cleanupLevel: CleanupLevel = .balanced, transcriptMode: SpeechTranscriptMode = .verbatim, speechLanguage: SpeechLanguage = .auto, voiceIsolationEnabled: Bool = false, streamingEnabled: Bool = true, autoRouteCleanupByLanguage: Bool = true, useCustomCleanupFallback: Bool = false, customFallbackInstalled: Bool? = nil, languageDetector: @escaping LanguageRouter.Detector = LanguageRouter.defaultDetector, tidierFactory: (@Sendable (CleanupModel) -> any TextTidying)? = nil) {
         self.tidier = tidier; self.cleanupModel = cleanupModel; self.dictionary = dictionary; self.speechModel = speechModel; self.cleanupEnabled = cleanupEnabled; self.cleanupLevel = cleanupLevel; self.transcriptMode = transcriptMode; self.speechLanguage = speechLanguage; self.voiceIsolationEnabled = voiceIsolationEnabled; self.streamingEnabled = streamingEnabled; self.autoRouteCleanupByLanguage = autoRouteCleanupByLanguage; self.useCustomCleanupFallback = useCustomCleanupFallback; self.customFallbackInstalledOverride = customFallbackInstalled; self.languageDetector = languageDetector; self.tidierFactory = tidierFactory; self.loadSpeechOverride = nil
         swappableTidier = false
-        rewriteModelInstalled = { $0.isInstalled }; makeRewriter = { LlamaTidier(model: $0) }
+        appleRewriteAvailability = { VoiceRewriteModelResolver.currentAppleAvailability() }
+        customRewriteModelInstalled = { VoiceRewriteModelResolver.isCustomModelInstalled() }
+        makeRewriter = { VoiceRewriteModelResolver.makeRewriter(for: $0) }
     }
     init(
         cleanupModel: CleanupModel,
         tidier: any TextTidying,
         swappableTidier: Bool = true,
-        rewriteModelInstalled: @escaping @Sendable (CleanupModel) -> Bool,
-        makeRewriter: @escaping @Sendable (CleanupModel) -> any TextRewriting
+        appleRewriteAvailability: @escaping @Sendable () -> AppleFoundationModelsAvailability = { .deviceNotEligible },
+        customRewriteModelInstalled: @escaping @Sendable () -> Bool = { false },
+        makeRewriter: @escaping @Sendable (VoiceRewriteBackend) -> any TextRewriting
     ) {
         self.cleanupModel = cleanupModel; self.tidier = tidier; self.swappableTidier = swappableTidier
         self.dictionary = nil; self.loadSpeechOverride = nil; self.tidierFactory = nil; self.customFallbackInstalledOverride = nil; self.languageDetector = LanguageRouter.defaultDetector
-        self.rewriteModelInstalled = rewriteModelInstalled; self.makeRewriter = makeRewriter
+        self.appleRewriteAvailability = appleRewriteAvailability
+        self.customRewriteModelInstalled = customRewriteModelInstalled
+        self.makeRewriter = makeRewriter
     }
     public var isSpeechLoaded: Bool { speechReady }
     /// Switch the clean-up pass on or off; turning it off unloads the clean-up model to free GPU memory.
@@ -570,8 +586,8 @@ public actor DictationPipeline {
         tidierPrepared = false
         await tidier.unload()
         await unloadAuxiliaryCleanup(model)
-        if !model.isTagger || fallbackRewriter?.model == model || reload {
-            await unloadFallbackRewriter()
+        if model == .custom || reload {
+            await unloadFallbackRewriter(ifMatching: .custom)
         }
         cleanupModel = model; tidier = model.makeTidier()
     }
@@ -582,17 +598,23 @@ public actor DictationPipeline {
         await unloadAuxiliaryCleanup()
         await unloadFallbackRewriter()
     }
-    /// Unloads the cached fallback rewrite model if it matches `model`, e.g. before removing its file from disk.
+    /// Unloads the cached rewrite engine if it matches `model` (only `.custom` backs a GGUF rewriter),
+    /// or unconditionally when `model` is `nil`.
     public func unloadFallbackRewriter(ifMatching model: CleanupModel? = nil) async {
-        guard let current = fallbackRewriter else { return }
-        if let model, current.model != model { return }
-        fallbackRewriter = nil
+        guard let current = cachedRewriter else { return }
+        if let model {
+            guard model == .custom, current.backend == .customModel else { return }
+        }
+        cachedRewriter = nil
         await current.engine.unload()
     }
-    /// Whether a local language model is available for Voice Rewrite.
+    /// Whether an on-device rewrite backend (Apple Foundation Models or custom GGUF) is available for Voice Rewrite.
     public var canRewrite: Bool {
         if !swappableTidier, tidier is any TextRewriting { return true }
-        return VoiceRewriteModelResolver.resolve(activeModel: cleanupModel, isInstalled: rewriteModelInstalled) != nil
+        return VoiceRewriteModelResolver.resolve(
+            appleAvailability: appleRewriteAvailability(),
+            customModelInstalled: customRewriteModelInstalled()
+        ) != nil
     }
     /// Frees both models to give the memory back, but only while nothing is recording, transcribing or loading.
     /// The files stay on disk; `prepare()` loads them again. Returns whether anything was unloaded.
@@ -605,8 +627,8 @@ public actor DictationPipeline {
         DiagnosticLog.log(.models, "unloading (\(reason)) · \(DiagnosticLog.memory())")
         // Cleared before the first await so a start() that gets in during the unload sees no models rather than half of them.
         speechEngine = nil; speechReady = false; tidierPrepared = false; modelGeneration &+= 1
-        let fallback = fallbackRewriter
-        fallbackRewriter = nil
+        let fallback = cachedRewriter
+        cachedRewriter = nil
         await tidier.unload()
         await unloadAuxiliaryCleanup()
         if let fallback { await fallback.engine.unload() }
@@ -1010,38 +1032,72 @@ public actor DictationPipeline {
             let output = try await rewriter.rewrite(selectedText, instruction: instruction, dictionary: entries)
             return (output, Date().timeIntervalSince(started))
         }
-        guard let targetModel = VoiceRewriteModelResolver.resolve(activeModel: cleanupModel, isInstalled: rewriteModelInstalled) else {
-            throw VoiceRewriteModelResolver.unavailableError
+        let availability = appleRewriteAvailability()
+        let customInstalled = customRewriteModelInstalled()
+        guard let targetBackend = VoiceRewriteModelResolver.resolve(
+            appleAvailability: availability,
+            customModelInstalled: customInstalled
+        ) else {
+            throw VoiceRewriteModelResolver.unavailableError(for: availability)
         }
-        if targetModel == cleanupModel, let rewriter = tidier as? any TextRewriting {
+        do {
+            let output = try await runRewrite(
+                using: targetBackend,
+                selectedText: selectedText,
+                instruction: instruction,
+                entries: entries,
+                generation: generation
+            )
+            return (output, Date().timeIntervalSince(started))
+        } catch let fallbackError as VoiceRewriteFallbackEligibleError {
+            guard targetBackend == .appleFoundationModels, customInstalled else {
+                throw fallbackError.underlying
+            }
+            DiagnosticLog.log(.cleanup, "voice rewrite: Apple Foundation Models failed (\(fallbackError.localizedDescription)); falling back to custom model")
+            let output = try await runRewrite(
+                using: .customModel,
+                selectedText: selectedText,
+                instruction: instruction,
+                entries: entries,
+                generation: generation
+            )
+            return (output, Date().timeIntervalSince(started))
+        }
+    }
+    private func runRewrite(
+        using backend: VoiceRewriteBackend,
+        selectedText: String,
+        instruction: String,
+        entries: [DictionaryEntry],
+        generation: Int
+    ) async throws -> String {
+        if backend == .customModel, cleanupModel == .custom, let rewriter = tidier as? any TextRewriting {
             if !tidierPrepared {
                 try await rewriter.prepare(progress: { _ in })
                 if generation == modelGeneration { tidierPrepared = true }
             }
-            let output = try await rewriter.rewrite(selectedText, instruction: instruction, dictionary: entries)
-            return (output, Date().timeIntervalSince(started))
+            return try await rewriter.rewrite(selectedText, instruction: instruction, dictionary: entries)
         }
         let engine: any TextRewriting
         var isPrepared: Bool
-        if let cached = fallbackRewriter, cached.model == targetModel {
+        if let cached = cachedRewriter, cached.backend == backend {
             engine = cached.engine
             isPrepared = cached.prepared
         } else {
             await unloadFallbackRewriter()
-            let created = makeRewriter(targetModel)
-            fallbackRewriter = (model: targetModel, engine: created, prepared: false)
+            let created = makeRewriter(backend)
+            cachedRewriter = (backend: backend, engine: created, prepared: false)
             engine = created
             isPrepared = false
         }
         if !isPrepared {
-            DiagnosticLog.log(.models, "loading fallback rewrite model \(targetModel.shortName) · \(DiagnosticLog.memory())")
+            DiagnosticLog.log(.models, "preparing rewrite backend \(backend.shortName) · \(DiagnosticLog.memory())")
             try await engine.prepare(progress: { _ in })
-            if generation == modelGeneration, fallbackRewriter?.model == targetModel {
-                fallbackRewriter = (model: targetModel, engine: engine, prepared: true)
+            if generation == modelGeneration, cachedRewriter?.backend == backend {
+                cachedRewriter = (backend: backend, engine: engine, prepared: true)
             }
         }
-        let output = try await engine.rewrite(selectedText, instruction: instruction, dictionary: entries)
-        return (output, Date().timeIntervalSince(started))
+        return try await engine.rewrite(selectedText, instruction: instruction, dictionary: entries)
     }
     /// Abandons the current recording without transcribing it.
     public func cancel() async {

@@ -291,8 +291,8 @@ final class OverlayPresenter {
         case .microphoneChanged:
             return .error(title: String(localized: "Microphone changed", comment: "Title of the dictation overlay when the audio input changed mid-recording."), message: message, action: nil)
         case .rewriteModelUnavailable:
-            return .error(title: String(localized: "No rewrite model", comment: "Title of the dictation overlay when Voice Rewrite is triggered without a local language model installed."),
-                          message: String(localized: "Download Corvanib Clean 1.7B or a custom model in Models.", comment: "Message in the dictation overlay when Voice Rewrite needs a local language model."),
+            return .error(title: String(localized: "No rewrite model", comment: "Title of the dictation overlay when Voice Rewrite is triggered without a rewrite backend available."),
+                          message: String(localized: "Turn on Apple Intelligence or add a custom model in Models.", comment: "Message in the dictation overlay when Voice Rewrite needs Apple Intelligence or a custom model."),
                           action: .openSettings)
         case .noSelectedText:
             return .error(title: String(localized: "No text selected", comment: "Title of the dictation overlay when Voice Rewrite is triggered without selected text."),

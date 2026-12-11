@@ -2,10 +2,16 @@ import AppKit
 import CorvanibCore
 
 extension AppController {
-    /// True when either the active clean-up model or an installed fallback GGUF model can run Voice Rewrite.
+    /// True when Apple Foundation Models or an installed custom GGUF model can run Voice Rewrite.
     var hasRewriteModel: Bool {
         _ = storageRevision
-        return VoiceRewriteModelResolver.resolve(activeModel: cleanupModel) != nil
+        return VoiceRewriteModelResolver.resolve() != nil
+    }
+
+    /// Which backend currently powers Voice Rewrite, or `nil` if neither Apple Intelligence nor a custom model is available.
+    var rewriteBackend: VoiceRewriteBackend? {
+        _ = storageRevision
+        return VoiceRewriteModelResolver.resolve()
     }
 
     func handleRewriteShortcut(_ tracker: ShortcutTracker) {
@@ -51,7 +57,7 @@ extension AppController {
             return
         }
         guard await pipeline.canRewrite else {
-            DiagnosticLog.log(.app, "rewrite begin rejected: no local LLM installed")
+            DiagnosticLog.log(.app, "rewrite begin rejected: no rewrite backend available (apple: \(VoiceRewriteModelResolver.currentAppleAvailability()))")
             presentRewriteError(VoiceRewriteModelResolver.unavailableError)
             return
         }

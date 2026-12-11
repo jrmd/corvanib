@@ -190,6 +190,9 @@ public enum CleanupModel: String, CaseIterable, Identifiable, Sendable {
     public var isArchived: Bool { self == .corvanibCleanV2 || self == .corvanibClean }
     /// True for either size of the Core ML sequence tagger.
     public var isTagger: Bool { self == .corvanibTagger68M || self == .corvanibTagger32M }
+    /// True only for general instruction-following GGUF models. Built-in Corvanib Clean models
+    /// (both Core ML taggers and fine-tuned base LLMs) are single-task dictation cleaners and cannot follow rewrite instructions.
+    public var supportsVoiceRewrite: Bool { self == .custom }
     /// The tagger size variant if this is a tagger model, else nil.
     public var taggerSize: CleanupTaggerSize? {
         switch self {
