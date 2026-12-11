@@ -109,9 +109,9 @@ struct QuickDictionarySheet: View {
     private func chip(_ word: String) -> some View {
         let on = picked.contains(word.lowercased())
         return Button { toggle(word) } label: {
-            Text(verbatim: word).font(.system(size: 13)).padding(.horizontal, 9).padding(.vertical, 4)
-                .background(on ? Color.corvanibAccent.opacity(0.22) : Color.primary.opacity(0.08), in: .capsule)
-                .overlay(Capsule().strokeBorder(on ? Color.corvanibAccent : .clear, lineWidth: 1))
+            Text(verbatim: word).font(.system(size: 13)).padding(.horizontal, 8).padding(.vertical, 4)
+                .background(on ? Color.corvanibAccent.opacity(0.22) : Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? Color.corvanibAccent : .clear, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])

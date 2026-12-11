@@ -67,7 +67,7 @@ struct DitheredBackdrop: View {
                     let nx = x / max(1, size.width)
                     let d1 = hypot(nx - 0.12, ny - 0.08)
                     let d2 = hypot(nx - 0.92, ny - 0.92)
-                    let mist = max(0, 1 - d1 * 1.45) * 0.72 + max(0, 1 - d2 * 1.35) * 0.52
+                    let mist = 0.045 + exp(-d1 * d1 * 4.6) * 0.66 + exp(-d2 * d2 * 4.2) * 0.47
                     if mist > Self.bayer4[r & 3][c & 3] {
                         path.addRect(CGRect(x: x, y: y, width: step * 0.55, height: step * 0.55))
                     }
@@ -170,13 +170,13 @@ struct Spinner: View {
 
 struct StatusPill: View {
     let kind: PillKind
-    private var tint: Color {
+    private var dotColor: Color {
         switch kind {
         case .granted, .ready: .corvanibGreen
         case .waiting: .corvanibAmber
         case .downloading: .corvanibAccent
         case .denied: .red
-        case .needed, .notDownloaded: OB.text
+        case .needed, .notDownloaded: OB.tertiary
         }
     }
     private var textColor: Color {
@@ -189,20 +189,18 @@ struct StatusPill: View {
         }
     }
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5.5) {
             switch kind {
-            case .granted, .ready: Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).accessibilityHidden(true)
-            case .waiting, .downloading: Spinner(color: textColor).accessibilityHidden(true)
-            case .denied: Image(systemName: "xmark.circle.fill").font(.system(size: 12)).accessibilityHidden(true)
-            case .needed, .notDownloaded: Circle().strokeBorder(textColor, style: StrokeStyle(lineWidth: 1.2, dash: [2, 2])).frame(width: 11, height: 11).accessibilityHidden(true)
+            case .granted, .ready, .denied:
+                Circle().fill(dotColor).frame(width: 7, height: 7).accessibilityHidden(true)
+            case .waiting, .downloading:
+                Spinner(color: textColor).accessibilityHidden(true)
+            case .needed, .notDownloaded:
+                Circle().strokeBorder(dotColor, lineWidth: 1.25).frame(width: 7, height: 7).accessibilityHidden(true)
             }
             Text(kind.label).font(.system(size: 12, weight: .semibold))
         }
         .foregroundStyle(textColor)
-        .padding(.horizontal, 11)
-        .frame(height: 26)
-        .background(tint.opacity(tint == OB.text ? 0.06 : 0.14), in: .capsule)
-        .overlay(Capsule().strokeBorder(tint.opacity(tint == OB.text ? 0.12 : 0.28), lineWidth: 1))
         .animation(.easeOut(duration: 0.2), value: kind.label)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Status: \(kind.label)")
@@ -376,8 +374,7 @@ struct SettingsIllustration: View {
             Text(name).font(.system(size: 13, weight: bold ? .semibold : .regular)).foregroundStyle(bold ? OB.text : OB.secondary)
             Spacer()
             if tag {
-                Text("Turn on").font(.system(size: 11.5, weight: .medium)).foregroundStyle(OB.accentText)
-                    .padding(.horizontal, 8).frame(height: 20).background(Color.corvanibAccent.opacity(0.16), in: .capsule)
+                Text("Turn on").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(OB.accentText)
             }
             MiniToggle(on: on)
         }

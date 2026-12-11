@@ -725,8 +725,7 @@ struct OnboardingView: View {
                     Spacer()
                     if let seconds = result?.seconds {
                         Label("Cleaned up in \(String(format: "%.1f", seconds)) s", systemImage: "sparkles")
-                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(OB.accentText)
-                            .padding(.horizontal, 10).frame(height: 24).background(Color.corvanibAccent.opacity(0.16), in: .capsule)
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(OB.secondary)
                     }
                 }
                 if let result {

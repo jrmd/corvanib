@@ -74,32 +74,36 @@ struct MenuContent: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            AppIconView().frame(width: 40, height: 40)
+        HStack(alignment: .center, spacing: 11) {
+            AppIconView().frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text("Corvanib").font(.system(size: 15, weight: .semibold))
+                    Text("Corvanib").font(.system(size: 14.5, weight: .semibold))
                     Spacer()
                     StatusBadge(status: badge)
+                        .help(activeModelsTooltip)
                 }
-                HStack(spacing: 5) {
-                    Text(shortcutActionLabel).foregroundStyle(.secondary)
-                    ForEach(Array(ShortcutLabel.parts(for: controller.hotkey).enumerated()), id: \.offset) { _, part in
-                        Text(part.label).font(.system(size: 11.5, weight: .semibold)).padding(.horizontal, 5).frame(minWidth: 20, minHeight: 17)
-                            .background(.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                if controller.modelsReady {
+                    HStack(spacing: 5) {
+                        Text(shortcutActionLabel).foregroundStyle(.secondary)
+                        ForEach(Array(ShortcutLabel.parts(for: controller.hotkey).enumerated()), id: \.offset) { _, part in
+                            Text(part.label)
+                                .font(.system(size: 11, weight: .semibold))
+                                .padding(.horizontal, 5)
+                                .frame(minWidth: 19, minHeight: 17)
+                                .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        }
+                        Text("to dictate").foregroundStyle(.secondary)
                     }
-                    Text("to dictate").foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                } else {
+                    Text("Local models not downloaded")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 12.5))
-                HStack(spacing: 6) {
-                    Circle().fill(controller.modelsReady ? Color.corvanibGreen : Color.secondary.opacity(0.6)).frame(width: 6, height: 6)
-                    modelsStatusText
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                .padding(.top, 1)
             }
         }
-        .padding(.horizontal, 4).padding(.top, 2)
+        .padding(.horizontal, 6).padding(.vertical, 2)
     }
 
     private var shortcutActionLabel: LocalizedStringKey {
@@ -110,14 +114,14 @@ struct MenuContent: View {
         }
     }
 
-    @ViewBuilder private var modelsStatusText: some View {
+    private var activeModelsTooltip: String {
         if !controller.modelsReady {
-            Text("Local models not downloaded")
-        } else if controller.cleanupEnabled {
-            Text("\(controller.speechModel.shortName) · \(controller.cleanupModel.shortName) ready")
-        } else {
-            Text("\(controller.speechModel.shortName) ready")
+            return String(localized: "Local models not downloaded")
         }
+        if controller.cleanupEnabled {
+            return "\(controller.speechModel.shortName) · \(controller.cleanupModel.shortName)"
+        }
+        return controller.speechModel.shortName
     }
 
     private var badge: StatusBadge.Kind {
@@ -282,15 +286,26 @@ private struct StatusBadge: View {
         case .working: "Working…"
         }
     }
-    private var tint: Color { [Kind.ready: Color.corvanibGreen, .setup: .corvanibAmber, .listening: .corvanibAccent, .working: .corvanibAccent][status]! }
+    private var dotColor: Color {
+        switch status {
+        case .ready: .corvanibGreen
+        case .setup: .corvanibAmber
+        case .listening, .working: .corvanibAccent
+        }
+    }
+    private var textColor: Color {
+        switch status {
+        case .ready: OB.greenText
+        case .setup: OB.amberText
+        case .listening, .working: OB.accentText
+        }
+    }
     var body: some View {
         HStack(spacing: 5) {
-            Circle().fill(tint).frame(width: 6, height: 6)
-            Text(label).font(.system(size: 11.5, weight: .semibold))
+            Circle().fill(dotColor).frame(width: 6.5, height: 6.5)
+            Text(label).font(.system(size: 12, weight: .semibold))
         }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 9).frame(height: 22)
-        .background(tint.opacity(0.15), in: .capsule)
+        .foregroundStyle(textColor)
     }
 }
 

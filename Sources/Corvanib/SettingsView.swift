@@ -1112,7 +1112,7 @@ private struct DictionarySettings: View {
             Image(systemName: "arrow.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             Text(variations).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 9).frame(height: 24).background(.primary.opacity(0.06), in: .capsule)
+        .padding(.horizontal, 8).frame(height: 24).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -1234,17 +1234,15 @@ private struct AboutSettings: View {
             Section {
                 VStack(spacing: 6) {
                     AppIconView().frame(width: 96, height: 96)
-                    HStack(spacing: 6) {
-                        Text("Corvanib").font(.system(size: 22, weight: .bold))
+                    Text("Corvanib").font(.system(size: 22, weight: .bold))
+                    HStack(spacing: 5) {
+                        Text(version).foregroundStyle(.secondary)
                         if updates.isRunningExperimentalBuild {
-                            Text("Experimental")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(OB.amberText)
-                                .padding(.horizontal, 8).frame(height: 20)
-                                .background(Color.corvanibAmber.opacity(0.15), in: .capsule)
+                            Text(verbatim: "·").foregroundStyle(.tertiary)
+                            Text("Experimental").fontWeight(.medium).foregroundStyle(OB.amberText)
                         }
                     }
-                    Text(version).font(.callout).foregroundStyle(.secondary)
+                    .font(.callout)
                     Text("Private dictation for your Mac. Nothing leaves your machine.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 8)

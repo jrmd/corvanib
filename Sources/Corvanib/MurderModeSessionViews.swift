@@ -302,6 +302,7 @@ struct EditorialTurnRow: View {
     let onAddToDictionary: () -> Void
 
     @State private var hovering = false
+    @State private var hoveringSpeaker = false
     @State private var showRenamePopover = false
     @State private var copiedQuote = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -311,28 +312,21 @@ struct EditorialTurnRow: View {
         let style = MurderUI.speakerStyle(for: turn.speaker)
 
         HStack(alignment: .top, spacing: 18) {
-            // Left rail (118 pt): clickable speaker chip + monospaced timestamp beneath.
-            VStack(alignment: .leading, spacing: 5) {
+            // Left rail (118 pt): clickable colored speaker label + monospaced timestamp beneath.
+            VStack(alignment: .leading, spacing: 3) {
                 Button {
                     showRenamePopover = true
                 } label: {
-                    HStack(spacing: 5.5) {
-                        Circle()
-                            .fill(style.dot)
-                            .frame(width: 6.5, height: 6.5)
-                        Text(verbatim: speakerName)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(style.foreground)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    .padding(.horizontal, 9)
-                    .frame(height: 24)
-                    .background(style.background, in: .capsule)
-                    .overlay(Capsule().strokeBorder(style.border, lineWidth: 1))
-                    .contentShape(.capsule)
+                    Text(verbatim: speakerName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(style.foreground)
+                        .underline(hoveringSpeaker, color: style.foreground.opacity(0.45))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .onHover { hoveringSpeaker = $0 }
                 .help("Click to rename \(speakerName)")
                 .popover(isPresented: $showRenamePopover, arrowEdge: .bottom) {
                     SpeakerRenamePopover(
@@ -346,10 +340,9 @@ struct EditorialTurnRow: View {
                 Text(verbatim: MeetingDocument.formatTimestamp(turn.startSeconds))
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(OB.tertiary)
-                    .padding(.leading, 4)
             }
             .frame(width: 118, alignment: .leading)
-            .padding(.top, 1)
+            .padding(.top, 1.5)
 
             // Right column: clean selectable editorial text + fixed-slot hover actions (zero text reflow on hover).
             let showActions = (hovering || copiedQuote) && !turn.isTentative
@@ -411,10 +404,10 @@ struct EditorialTurnRow: View {
                     .buttonStyle(.plain)
                     .help("Add a word from this turn to Dictionary…")
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 3)
                 .padding(.vertical, 2)
-                .background(OB.cardFill, in: .capsule)
-                .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 1))
+                .background(OB.cardFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(OB.cardStroke, lineWidth: 1))
                 .opacity(showActions ? 1 : 0)
                 .allowsHitTesting(showActions)
                 .accessibilityHidden(!showActions)
@@ -595,8 +588,12 @@ struct MurderModeLiveStudioView: View {
                     onCommit: { controller.updateActiveTitle($0) }
                 )
 
-                HStack(spacing: 10) {
-                    statusPill
+                HStack(spacing: 8) {
+                    statusReadout
+
+                    Text(verbatim: "·")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(OB.tertiary)
 
                     HStack(spacing: 5) {
                         Image(systemName: "person.2")
@@ -669,7 +666,7 @@ struct MurderModeLiveStudioView: View {
         }
     }
 
-    private var statusPill: some View {
+    private var statusReadout: some View {
         let dotColor: Color = isPaused ? .corvanibAmber : (isFinalizing || isPreparing ? .corvanibAccent : MurderUI.crimson)
         let label: String = {
             if isPreparing { return String(localized: "PREPARING", comment: "Live studio badge while audio capture is initializing.") }
@@ -678,10 +675,10 @@ struct MurderModeLiveStudioView: View {
             return String(localized: "REC", comment: "Live studio recording indicator badge.")
         }()
 
-        return HStack(spacing: 7) {
+        return HStack(spacing: 6) {
             Circle()
                 .fill(dotColor)
-                .frame(width: 7.5, height: 7.5)
+                .frame(width: 7, height: 7)
                 .opacity(!isPaused && !isFinalizing && !reduceMotion ? (recPulse ? 0.45 : 1.0) : 1.0)
             Text(verbatim: label)
                 .font(.system(size: 10.5, weight: .bold))
@@ -691,10 +688,6 @@ struct MurderModeLiveStudioView: View {
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .foregroundStyle(OB.text)
         }
-        .padding(.horizontal, 10)
-        .frame(height: 24)
-        .background(dotColor.opacity(0.12), in: .capsule)
-        .overlay(Capsule().strokeBorder(dotColor.opacity(0.28), lineWidth: 1))
     }
 
     private var telemetryStrip: some View {
@@ -1151,27 +1144,28 @@ struct MurderModeTranscriptReaderView: View {
 
     private var participantStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
+            HStack(spacing: 4) {
                 Button {
                     controller.speakerFilter = nil
                 } label: {
                     Text("All")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(controller.speakerFilter == nil ? OB.primaryForeground : OB.secondary)
-                        .padding(.horizontal, 11)
-                        .frame(height: 26)
+                        .font(.system(size: 12.5, weight: controller.speakerFilter == nil ? .semibold : .medium))
+                        .foregroundStyle(controller.speakerFilter == nil ? OB.text : OB.secondary)
+                        .padding(.horizontal, 9)
+                        .frame(height: 25)
                         .background(
-                            controller.speakerFilter == nil ? Color.corvanibAccent : OB.cardFill,
-                            in: .capsule
+                            controller.speakerFilter == nil ? MurderUI.rowSelected : .clear,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
                         )
-                        .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 1))
+                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 .buttonStyle(.plain)
 
                 ForEach(participants) { participant in
-                    ParticipantFilterPill(
+                    ParticipantFilterItem(
                         participant: participant,
                         isSelected: controller.speakerFilter == participant.id,
+                        isDimmed: controller.speakerFilter != nil && controller.speakerFilter != participant.id,
                         onToggleFilter: {
                             if controller.speakerFilter == participant.id {
                                 controller.speakerFilter = nil
@@ -1319,9 +1313,10 @@ struct MurderModeTranscriptReaderView: View {
     }
 }
 
-private struct ParticipantFilterPill: View {
+private struct ParticipantFilterItem: View {
     let participant: MeetingParticipant
     let isSelected: Bool
+    let isDimmed: Bool
     let onToggleFilter: () -> Void
     let onRename: (String) -> Void
 
@@ -1331,18 +1326,13 @@ private struct ParticipantFilterPill: View {
     var body: some View {
         let style = MurderUI.speakerStyle(for: participant.id)
 
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Button(action: onToggleFilter) {
-                HStack(spacing: 5.5) {
-                    Circle()
-                        .fill(style.dot)
-                        .frame(width: 6.5, height: 6.5)
-                    Text(verbatim: participant.name)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isSelected ? style.foreground : OB.text)
-                        .lineLimit(1)
-                }
-                .contentShape(Rectangle())
+                Text(verbatim: participant.name)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(style.foreground.opacity(isDimmed && !hovering ? 0.55 : 1.0))
+                    .lineLimit(1)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -1353,17 +1343,17 @@ private struct ParticipantFilterPill: View {
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(hovering || isSelected ? style.foreground.opacity(0.85) : OB.tertiary)
                     .frame(width: 16, height: 16)
-                    .contentShape(Circle())
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Rename \(participant.name)")
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 6)
-        .frame(height: 26)
-        .background(isSelected ? style.background : OB.cardFill, in: .capsule)
-        .overlay(
-            Capsule().strokeBorder(isSelected ? style.border : OB.cardStroke, lineWidth: isSelected ? 1.25 : 1)
+        .padding(.leading, 9)
+        .padding(.trailing, 5)
+        .frame(height: 25)
+        .background(
+            isSelected ? style.background : (hovering ? MurderUI.rowHover : .clear),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
         )
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) { showRename = true }

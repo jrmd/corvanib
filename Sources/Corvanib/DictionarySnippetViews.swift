@@ -253,7 +253,7 @@ struct SnippetTokenBar: View {
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(.primary.opacity(0.07), in: .capsule)
+                        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .help("\(token.displayName) — e.g. \(token.resolve())")

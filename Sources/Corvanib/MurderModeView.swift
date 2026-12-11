@@ -606,12 +606,9 @@ private struct SidebarMeetingRow: View {
                             Image(systemName: "person.2")
                                 .font(.system(size: 9.5, weight: .medium))
                             Text(verbatim: "\(meeting.participantCount)")
-                                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                                .font(.system(size: 11, weight: .medium).monospacedDigit())
                         }
                         .foregroundStyle(OB.tertiary)
-                        .padding(.horizontal, 6)
-                        .frame(height: 18)
-                        .background(OB.text.opacity(isSelected ? 0.08 : 0.05), in: .capsule)
                     }
                 }
             }
@@ -919,40 +916,11 @@ struct MurderModeEmptyView: View {
                         .frame(maxWidth: 460)
                 }
 
-                // Compact readiness status strip
-                HStack(spacing: 8) {
-                    ReadinessChip(
-                        symbol: "mic.fill",
-                        label: controller.activeMicrophoneName,
-                        ready: controller.isMicrophoneGranted
-                    )
-                    ReadinessChip(
-                        symbol: "speaker.wave.2.fill",
-                        label: String(localized: "System Audio", comment: "Readiness chip label for macOS system audio capture."),
-                        ready: controller.systemAudioGranted
-                    )
-                }
-                .padding(.top, 2)
-
-                HStack(spacing: 8) {
-                    ReadinessChip(
-                        symbol: "waveform",
-                        label: controller.activeSpeechModelName,
-                        ready: controller.isSpeechModelReady || controller.isMicrophoneGranted
-                    )
-                    ReadinessChip(
-                        symbol: "person.2.wave.2.fill",
-                        label: controller.diarizationModel.shortName,
-                        ready: controller.isDiarizerInstalled
-                    )
-                }
-                .padding(.top, -10)
-
                 VStack(spacing: 10) {
                     PrimaryButton(title: "Start Meeting", symbol: "record.circle") {
                         controller.startMeeting()
                     }
-                    .padding(.top, 6)
+                    .padding(.top, 4)
 
                     if controller.needsSetup {
                         Button {
@@ -975,30 +943,5 @@ struct MurderModeEmptyView: View {
             .padding(.horizontal, 36)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-}
-
-private struct ReadinessChip: View {
-    let symbol: String
-    let label: String
-    let ready: Bool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(ready ? Color.corvanibGreen : Color.corvanibAmber)
-                .frame(width: 6, height: 6)
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(OB.secondary)
-            Text(verbatim: label)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(OB.text)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 29)
-        .background(OB.cardFill, in: .capsule)
-        .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 1))
     }
 }
