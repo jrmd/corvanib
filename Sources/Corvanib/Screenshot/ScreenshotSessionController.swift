@@ -250,7 +250,6 @@ final class ScreenshotEditorState: ObservableObject {
     @Published var draftCropRect: CGRect?
     @Published var isPinned: Bool = false
     @Published var voicePhase: VoiceAnnotationPhase = .idle
-    @Published var liveAudioLevel: Float = 0
     @Published var toast: EditorToast?
 
     /// Last known cursor location in document coordinates for hotkey-triggered voice callouts.
@@ -269,7 +268,6 @@ final class ScreenshotEditorState: ObservableObject {
     private var hotkeyPressStart: Date?
     private var hotkeyConsumedDown = false
 
-    private var audioLevelTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
 
     init(
@@ -289,6 +287,12 @@ final class ScreenshotEditorState: ObservableObject {
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
     var dictationShortcutLabel: String { voiceBridge.dictationShortcutLabel }
+
+    /// Live microphone RMS level read directly at 60fps by `DitheredAudioWave` and `VoiceAnchorPulseView`
+    /// without publishing periodic view-tree invalidations.
+    var currentVoiceAudioLevel: Float {
+        voicePhase.isRecording ? voiceBridge.voiceAudioLevel : 0
+    }
 
     var selectedItem: AnnotationItem? {
         guard let selectedItemID else { return nil }
@@ -619,7 +623,6 @@ final class ScreenshotEditorState: ObservableObject {
 
     func stopVoiceAnnotation() {
         guard case .recording(let itemID, let isNewCallout) = voicePhase else { return }
-        stopAudioLevelPolling()
         voicePhase = .transcribing(itemID: itemID, isNewCallout: isNewCallout)
         voiceBridge.stopVoiceAnnotation()
     }
@@ -636,7 +639,6 @@ final class ScreenshotEditorState: ObservableObject {
             return
         }
 
-        stopAudioLevelPolling()
         voicePhase = .idle
         voiceStartedViaHotkey = false
         hotkeyPressStart = nil
@@ -670,7 +672,6 @@ final class ScreenshotEditorState: ObservableObject {
         voiceAppending = appending
         voiceStartedViaHotkey = viaHotkey
         voicePhase = .recording(itemID: itemID, isNewCallout: isNewCallout)
-        startAudioLevelPolling()
 
         voiceBridge.startVoiceAnnotation(
             onComplete: { [weak self] transcript in
@@ -695,7 +696,6 @@ final class ScreenshotEditorState: ObservableObject {
             return
         }
 
-        stopAudioLevelPolling()
         voicePhase = .idle
         voiceStartedViaHotkey = false
         hotkeyPressStart = nil
@@ -762,7 +762,6 @@ final class ScreenshotEditorState: ObservableObject {
             return
         }
 
-        stopAudioLevelPolling()
         voicePhase = .idle
         voiceStartedViaHotkey = false
         hotkeyPressStart = nil
@@ -785,7 +784,6 @@ final class ScreenshotEditorState: ObservableObject {
             return
         }
 
-        stopAudioLevelPolling()
         voicePhase = .idle
         voiceStartedViaHotkey = false
         hotkeyPressStart = nil
@@ -795,23 +793,6 @@ final class ScreenshotEditorState: ObservableObject {
             if selectedItemID == itemID { selectedItemID = nil }
         }
         voiceBeforeDoc = nil
-    }
-
-    private func startAudioLevelPolling() {
-        stopAudioLevelPolling()
-        audioLevelTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let self, self.voicePhase.isRecording else { break }
-                self.liveAudioLevel = self.voiceBridge.voiceAudioLevel
-                try? await Task.sleep(for: .milliseconds(33))
-            }
-        }
-    }
-
-    private func stopAudioLevelPolling() {
-        audioLevelTask?.cancel()
-        audioLevelTask = nil
-        liveAudioLevel = 0
     }
 
     // MARK: - Global Dictation Hotkey Routing

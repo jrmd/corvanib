@@ -10,6 +10,7 @@ struct ScreenshotCanvasView: View {
     @State private var activeDraft: DraftAnnotation?
     @State private var activeTransform: ActiveTransform?
     @State private var activeCropDrag: CropDragState?
+    @State private var pendingTextOrCalloutGesture: PendingTextOrCalloutGesture?
     @State private var dragStartLayout: CanvasLayout?
     @State private var isGestureActive = false
     @State private var lastClickTime: Date?
@@ -107,7 +108,10 @@ struct ScreenshotCanvasView: View {
                    let item = state.document.items.first(where: { $0.id == activeID }),
                    case .callout(let anchor, _, _, _) = item.kind {
                     let center = layout.viewPoint(for: anchor)
-                    VoiceAnchorPulseView(color: item.color.swiftUIColor, level: state.liveAudioLevel)
+                    VoiceAnchorPulseView(
+                        color: item.color.swiftUIColor,
+                        levelProvider: { state.currentVoiceAudioLevel }
+                    )
                         .position(center)
                         .allowsHitTesting(false)
                 }
@@ -168,6 +172,7 @@ struct ScreenshotCanvasView: View {
             activeDraft = nil
             activeTransform = nil
             activeCropDrag = nil
+            pendingTextOrCalloutGesture = nil
             dragStartLayout = nil
             isGestureActive = false
         }
@@ -253,25 +258,23 @@ struct ScreenshotCanvasView: View {
             case .spotlight:
                 activeDraft = .spotlight(start: startDoc, end: startDoc)
 
-            case .text:
+            case .text, .voiceCallout:
                 let tol = max(8, 10 / activeLayout.fitScale)
-                if let hitID = state.document.hitTest(point: startDoc, tolerance: tol),
-                   let hit = state.document.items.first(where: { $0.id == hitID }),
-                   hit.isTextEditable {
-                    state.beginEditingText(itemID: hitID)
+                if let (hitItem, mode) = hitTestTextOrCallout(at: startDoc, tolerance: tol) {
+                    state.selectItem(hitItem.id)
+                    pendingTextOrCalloutGesture = PendingTextOrCalloutGesture(
+                        action: .existingItem(
+                            item: hitItem,
+                            mode: mode,
+                            startDoc: startDoc,
+                            beforeDoc: state.document,
+                            isDoubleClick: isDoubleClick
+                        )
+                    )
                 } else {
-                    state.createTextAnnotation(at: startDoc)
-                }
-
-            case .voiceCallout:
-                let tol = max(8, 10 / activeLayout.fitScale)
-                if isDoubleClick,
-                   let hitID = state.document.hitTest(point: startDoc, tolerance: tol),
-                   let hit = state.document.items.first(where: { $0.id == hitID }),
-                   hit.isTextEditable {
-                    state.beginEditingText(itemID: hitID)
-                } else {
-                    state.dropVoiceCallout(at: startDoc)
+                    pendingTextOrCalloutGesture = PendingTextOrCalloutGesture(
+                        action: .createNew(tool: state.selectedTool, at: startDoc)
+                    )
                 }
             }
             return
@@ -283,7 +286,31 @@ struct ScreenshotCanvasView: View {
             return
         }
 
+        if var pending = pendingTextOrCalloutGesture,
+           case .existingItem(let item, let mode, let startDoc, let beforeDoc, _) = pending.action,
+           activeTransform == nil {
+            guard hypot(value.translation.width, value.translation.height) >= 3 else {
+                return
+            }
+            pending.didExceedDragThreshold = true
+            pendingTextOrCalloutGesture = pending
+            var transform = ActiveTransform(
+                itemID: item.id,
+                mode: mode,
+                originalItem: item,
+                startDocPoint: startDoc,
+                beforeDoc: beforeDoc
+            )
+            transform.update(currentDoc: currentDoc, shiftHeld: shiftHeld)
+            activeTransform = transform
+            NSCursor.closedHand.set()
+            return
+        }
+
         if var transform = activeTransform {
+            if transform.mode == .move || transform.mode == .calloutAnchor || transform.mode == .calloutBubble {
+                NSCursor.closedHand.set()
+            }
             transform.update(currentDoc: currentDoc, shiftHeld: shiftHeld)
             activeTransform = transform
             return
@@ -296,10 +323,55 @@ struct ScreenshotCanvasView: View {
     }
 
     private func handleDragEnded(_ value: DragGesture.Value, layout: CanvasLayout) {
+        let activeLayout = dragStartLayout ?? layout
+        let pending = pendingTextOrCalloutGesture
+
         defer {
             isGestureActive = false
             activeCropDrag = nil
+            pendingTextOrCalloutGesture = nil
             dragStartLayout = nil
+            if CGRect(origin: .zero, size: activeLayout.stageSize).contains(value.location) {
+                updateCursor(at: activeLayout.docPoint(for: value.location), layout: activeLayout)
+            } else {
+                NSCursor.arrow.set()
+            }
+        }
+
+        if let pending {
+            let dragDistance = hypot(value.translation.width, value.translation.height)
+            switch pending.action {
+            case .existingItem(let item, _, _, _, let isDoubleClick):
+                let transform = activeTransform
+                activeTransform = nil
+                if pending.didExceedDragThreshold || dragDistance >= 3 {
+                    if let transform, transform.previewItem != transform.originalItem {
+                        var updated = transform.beforeDoc
+                        if let idx = updated.items.firstIndex(where: { $0.id == transform.itemID }) {
+                            updated.items[idx] = transform.previewItem
+                        }
+                        state.history.commitDrag(before: transform.beforeDoc, after: updated)
+                    }
+                } else if isDoubleClick {
+                    lastClickTime = nil
+                    lastClickPoint = nil
+                    state.beginEditingText(itemID: item.id)
+                }
+                return
+
+            case .createNew(let tool, let startDoc):
+                if dragDistance < 6 {
+                    switch tool {
+                    case .text:
+                        state.createTextAnnotation(at: startDoc)
+                    case .voiceCallout:
+                        state.dropVoiceCallout(at: startDoc)
+                    default:
+                        break
+                    }
+                }
+                return
+            }
         }
 
         if let transform = activeTransform {
@@ -449,15 +521,32 @@ struct ScreenshotCanvasView: View {
             NSCursor.arrow.set()
             return
         }
+        if let transform = activeTransform,
+           transform.mode == .move || transform.mode == .calloutAnchor || transform.mode == .calloutBubble {
+            NSCursor.closedHand.set()
+            return
+        }
+        if state.voicePhase.isRecording {
+            NSCursor.pointingHand.set()
+            return
+        }
+        let tol = max(8, 10 / layout.fitScale)
         switch state.selectedTool {
         case .arrow, .rectangle, .ellipse, .freehand, .highlighter, .blur, .spotlight, .crop:
             NSCursor.crosshair.set()
         case .text:
-            NSCursor.iBeam.set()
+            if hitTestTextOrCallout(at: docPoint, tolerance: tol) != nil {
+                NSCursor.openHand.set()
+            } else {
+                NSCursor.iBeam.set()
+            }
         case .voiceCallout:
-            NSCursor.pointingHand.set()
+            if hitTestTextOrCallout(at: docPoint, tolerance: tol) != nil {
+                NSCursor.openHand.set()
+            } else {
+                NSCursor.crosshair.set()
+            }
         case .select:
-            let tol = max(8, 10 / layout.fitScale)
             if let selected = state.selectedItem,
                hitTestHandle(for: selected, at: docPoint, tolerance: tol) != nil {
                 NSCursor.crosshair.set()
@@ -500,9 +589,11 @@ struct ScreenshotCanvasView: View {
             }
 
             // Selection outlines & handles
-            if state.selectedTool == .select,
-               state.editingTextItemID == nil,
-               let item = activeTransform?.previewItem ?? state.selectedItem {
+            if state.editingTextItemID == nil,
+               !state.voicePhase.isActive,
+               let item = activeTransform?.previewItem ?? state.selectedItem,
+               state.selectedTool == .select
+                || ((state.selectedTool == .text || state.selectedTool == .voiceCallout) && item.isTextEditable) {
                 drawSelectionChrome(for: item, in: &layer, layout: layout)
             }
 
@@ -948,6 +1039,55 @@ struct ScreenshotCanvasView: View {
 
     // MARK: - Handle Hit Testing
 
+    /// Hit-tests existing `.text` and `.callout` annotations (anchor pin, text bubble, stem, or text card)
+    /// so grabbing/moving an existing note in `.text` or `.voiceCallout` mode reuses move transforms
+    /// instead of spawning a duplicate annotation on top.
+    private func hitTestTextOrCallout(at point: CGPoint, tolerance: CGFloat) -> (AnnotationItem, TransformMode)? {
+        func match(_ item: AnnotationItem) -> TransformMode? {
+            switch item.kind {
+            case .callout(let anchor, _, _, _):
+                if let anchorRect = state.document.calloutAnchorRect(for: item),
+                   anchorRect.insetBy(dx: -tolerance, dy: -tolerance).contains(point) {
+                    return .calloutAnchor
+                }
+                if let bubbleRect = state.document.calloutBubbleRect(for: item) {
+                    if bubbleRect.insetBy(dx: -tolerance, dy: -tolerance).contains(point) {
+                        return .calloutBubble
+                    }
+                    let target = CGPoint(
+                        x: min(max(anchor.x, bubbleRect.minX), bubbleRect.maxX),
+                        y: min(max(anchor.y, bubbleRect.minY), bubbleRect.maxY)
+                    )
+                    if distanceToSegment(point: point, a: anchor, b: target) <= tolerance {
+                        return .move
+                    }
+                }
+                return nil
+            case .text:
+                let box = state.document.boundingBox(of: item)
+                if box.insetBy(dx: -tolerance, dy: -tolerance).contains(point) {
+                    return .move
+                }
+                return nil
+            default:
+                return nil
+            }
+        }
+
+        if let selected = state.selectedItem,
+           selected.isTextEditable,
+           let mode = match(selected) {
+            return (selected, mode)
+        }
+
+        for item in state.document.items.reversed() where item.isTextEditable {
+            if let mode = match(item) {
+                return (item, mode)
+            }
+        }
+        return nil
+    }
+
     private func hitTestHandle(for item: AnnotationItem, at point: CGPoint, tolerance: CGFloat) -> TransformMode? {
         switch item.kind {
         case .arrow(let start, let end):
@@ -1134,15 +1274,21 @@ private struct VoiceAnnotationFloatingPill: View {
 
     var body: some View {
         let anchorViewPoint = pillAnchorPoint()
-        let clampedX = min(max(anchorViewPoint.x, 185), max(185, stageSize.width - 185))
+        let halfMargin = min(205, stageSize.width * 0.5)
+        let clampedX = min(max(anchorViewPoint.x, halfMargin), max(halfMargin, stageSize.width - halfMargin))
         let preferredY = anchorViewPoint.y - 46
         let maxSafeY = max(38, stageSize.height - 134)
         let clampedY: CGFloat = preferredY < 38 ? min(maxSafeY, anchorViewPoint.y + 48) : min(maxSafeY, preferredY)
 
         HStack(spacing: 10) {
             if state.voicePhase.isRecording {
-                MiniDitheredVoiceWave(level: state.liveAudioLevel)
-                    .frame(width: 36, height: 18)
+                DitheredAudioWave(
+                    levelProvider: { state.currentVoiceAudioLevel },
+                    dotPitch: 1.5,
+                    adaptiveAppearance: true
+                )
+                .frame(width: 72, height: 24)
+                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(String(localized: "Listening…", comment: "Headline inside the floating voice callout recording pill."))
@@ -1241,87 +1387,30 @@ private struct VoiceAnnotationFloatingPill: View {
     }
 }
 
-/// Compact 4x4 Bayer ordered-dither dot-matrix live voice visualizer matching `DitheredAudioWave`.
-private struct MiniDitheredVoiceWave: View {
-    let level: Float
+private struct VoiceAnchorPulseView: View {
+    let color: Color
+    let levelProvider: @MainActor () -> Float
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let bayer4: [[Double]] = [
-        [ 0,  8,  2, 10],
-        [12,  4, 14,  6],
-        [ 3, 11,  1,  9],
-        [15,  7, 13,  5],
-    ].map { $0.map { ($0 + 0.5) / 16.0 } }
-
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
-            let amp = min(1.0, pow(Double(max(0.02, level)) * 2.4, 0.62))
-
-            Canvas(opaque: false, rendersAsynchronously: false) { canvas, size in
-                let pitch: CGFloat = 2.0
-                let cols = max(2, Int(floor(size.width / pitch)))
-                let rows = max(2, Int(floor(size.height / pitch)))
-                let originX = (size.width - CGFloat(cols) * pitch) * 0.5
-                let originY = (size.height - CGFloat(rows) * pitch) * 0.5
-
-                var dimDots = Path()
-                var midDots = Path()
-                var hotDots = Path()
-
-                let rDim = pitch * 0.25
-                let rMid = pitch * 0.32
-                let rHot = pitch * 0.38
-
-                for c in 0..<cols {
-                    let u = (Double(c) + 0.5) / Double(cols)
-                    let env = pow(sin(Double.pi * u), 0.85)
-                    let ribbon = env * (0.14 + amp * 0.84)
-                    let w1 = ribbon * sin(u * .pi * 3.4 - t * 6.5)
-                    let w2 = -ribbon * 0.78 * sin(u * .pi * 2.6 + t * 5.2 + 0.8)
-                    let cx = originX + (CGFloat(c) + 0.5) * pitch
-
-                    for r in 0..<rows {
-                        let v = ((Double(r) + 0.5) / Double(rows)) * 2.0 - 1.0
-                        let cy = originY + (CGFloat(r) + 0.5) * pitch
-                        let e1 = exp(-pow((v - w1) / 0.28, 2))
-                        let e2 = exp(-pow((v - w2) / 0.26, 2)) * 0.75
-                        let energy = min(1.5, e1 + e2)
-                        let threshold = Self.bayer4[r & 3][c & 3]
-
-                        if energy >= 1.02 {
-                            hotDots.addEllipse(in: CGRect(x: cx - rHot, y: cy - rHot, width: rHot * 2, height: rHot * 2))
-                        } else if energy >= 0.45 && (energy - 0.20) > threshold * 0.85 {
-                            midDots.addEllipse(in: CGRect(x: cx - rMid, y: cy - rMid, width: rMid * 2, height: rMid * 2))
-                        } else if energy >= 0.18 && (energy / 0.55) > threshold {
-                            dimDots.addEllipse(in: CGRect(x: cx - rDim, y: cy - rDim, width: rDim * 2, height: rDim * 2))
-                        }
-                    }
-                }
-
-                canvas.fill(dimDots, with: .color(TalonUI.text.opacity(0.24)))
-                canvas.fill(midDots, with: .color(TalonUI.text.opacity(0.74)))
-                canvas.fill(hotDots, with: .color(TalonUI.crimson))
+        TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+            let level = levelProvider()
+            let boost = CGFloat(min(1, max(0, level) * 3.5)) * 10
+            if reduceMotion {
+                let radius = 18 + boost * 0.6
+                Circle()
+                    .stroke(color.opacity(0.55), lineWidth: 2)
+                    .frame(width: radius * 2, height: radius * 2)
+            } else {
+                let t = context.date.timeIntervalSinceReferenceDate
+                let phase = t.truncatingRemainder(dividingBy: 1.2) / 1.2
+                let radius = 16 + CGFloat(phase) * (20 + boost)
+                Circle()
+                    .stroke(color.opacity((1 - phase) * 0.75), lineWidth: 2)
+                    .frame(width: radius * 2, height: radius * 2)
             }
         }
         .accessibilityHidden(true)
-    }
-}
-
-private struct VoiceAnchorPulseView: View {
-    let color: Color
-    let level: Float
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let phase = t.truncatingRemainder(dividingBy: 1.2) / 1.2
-            let boost = CGFloat(min(1, level * 2.2)) * 10
-            let radius = 16 + CGFloat(phase) * (20 + boost)
-            Circle()
-                .stroke(color.opacity((1 - phase) * 0.75), lineWidth: 2)
-                .frame(width: radius * 2, height: radius * 2)
-        }
     }
 }
 
@@ -1679,6 +1768,22 @@ private struct ActiveTransform {
     }
 }
 
+private struct PendingTextOrCalloutGesture {
+    enum Action {
+        case existingItem(
+            item: AnnotationItem,
+            mode: TransformMode,
+            startDoc: CGPoint,
+            beforeDoc: AnnotationDocument,
+            isDoubleClick: Bool
+        )
+        case createNew(tool: AnnotationTool, at: CGPoint)
+    }
+
+    let action: Action
+    var didExceedDragThreshold: Bool = false
+}
+
 private struct CropDragState {
     enum Mode {
         case move
@@ -1764,6 +1869,16 @@ private func snappedAnglePoint(from start: CGPoint, to end: CGPoint) -> CGPoint 
     let step = Double.pi / 4.0
     let snapped = (angle / step).rounded() * step
     return CGPoint(x: start.x + cos(snapped) * length, y: start.y + sin(snapped) * length)
+}
+
+private func distanceToSegment(point: CGPoint, a: CGPoint, b: CGPoint) -> CGFloat {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let lenSq = dx * dx + dy * dy
+    guard lenSq > 0 else { return hypot(point.x - a.x, point.y - a.y) }
+    let t = max(0, min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lenSq))
+    let proj = CGPoint(x: a.x + t * dx, y: a.y + t * dy)
+    return hypot(point.x - proj.x, point.y - proj.y)
 }
 
 private func polylineLength(_ points: [CGPoint]) -> CGFloat {

@@ -3,10 +3,28 @@ import SwiftUI
 /// High-resolution Bayer-dithered dot-matrix audio visualizer with thin crisscrossing harmonic ribbons.
 /// Collapses to a sleek horizontal spine in silence and unzips into braided loops with crisp negative space when speaking.
 struct DitheredAudioWave: View {
-    @ObservedObject var controller: AppController
+    private let levelProvider: @MainActor () -> Float
     var dotPitch: CGFloat = 2.0
+    var adaptiveAppearance: Bool = false
     @State private var state = WaveDynamics()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(controller: AppController, dotPitch: CGFloat = 2.0) {
+        self.levelProvider = { controller.audioLevel }
+        self.dotPitch = dotPitch
+        self.adaptiveAppearance = false
+    }
+
+    init(
+        levelProvider: @escaping @MainActor () -> Float,
+        dotPitch: CGFloat = 2.0,
+        adaptiveAppearance: Bool = false
+    ) {
+        self.levelProvider = levelProvider
+        self.dotPitch = dotPitch
+        self.adaptiveAppearance = adaptiveAppearance
+    }
 
     private static let bayer4: [[Double]] = [
         [ 0,  8,  2, 10],
@@ -18,7 +36,7 @@ struct DitheredAudioWave: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
             let now = context.date.timeIntervalSinceReferenceDate
-            let rawLevel = Self.debugLevel(at: now) ?? controller.audioLevel
+            let rawLevel = Self.debugLevel(at: now) ?? levelProvider()
             let frame = state.step(rawLevel: rawLevel, time: now, reduceMotion: reduceMotion)
 
             Canvas(opaque: false, rendersAsynchronously: false) { canvas, size in
@@ -120,12 +138,23 @@ struct DitheredAudioWave: View {
             }
         }
 
-        let bone = Color.corvanibBone
-        canvas.fill(bgPath, with: .color(bone.opacity(0.09)))
-        canvas.fill(faintPath, with: .color(bone.opacity(0.24)))
-        canvas.fill(midPath, with: .color(bone.opacity(0.55)))
-        canvas.fill(brightPath, with: .color(bone.opacity(0.86)))
-        canvas.fill(peakPath, with: .color(.white))
+        if adaptiveAppearance && colorScheme == .light {
+            // Crisp obsidian ink dot tones for Light Liquid Glass surfaces.
+            let ink = Color(red: 0.110, green: 0.106, blue: 0.129)
+            let peakInk = Color(red: 0.045, green: 0.045, blue: 0.060)
+            canvas.fill(bgPath, with: .color(ink.opacity(0.10)))
+            canvas.fill(faintPath, with: .color(ink.opacity(0.26)))
+            canvas.fill(midPath, with: .color(ink.opacity(0.58)))
+            canvas.fill(brightPath, with: .color(ink.opacity(0.88)))
+            canvas.fill(peakPath, with: .color(peakInk))
+        } else {
+            let bone = Color.corvanibBone
+            canvas.fill(bgPath, with: .color(bone.opacity(0.09)))
+            canvas.fill(faintPath, with: .color(bone.opacity(0.24)))
+            canvas.fill(midPath, with: .color(bone.opacity(0.55)))
+            canvas.fill(brightPath, with: .color(bone.opacity(0.86)))
+            canvas.fill(peakPath, with: .color(.white))
+        }
     }
 
     private static func debugLevel(at time: TimeInterval) -> Float? {
