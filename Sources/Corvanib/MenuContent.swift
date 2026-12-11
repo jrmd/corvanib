@@ -81,7 +81,7 @@ struct MenuContent: View {
                     StatusBadge(status: badge)
                 }
                 HStack(spacing: 5) {
-                    Text(controller.mode == .toggle ? "Press" : "Hold").foregroundStyle(.secondary)
+                    Text(shortcutActionLabel).foregroundStyle(.secondary)
                     ForEach(Array(ShortcutLabel.parts(for: controller.hotkey).enumerated()), id: \.offset) { _, part in
                         Text(part.label).font(.system(size: 11.5, weight: .semibold)).padding(.horizontal, 5).frame(minWidth: 20, minHeight: 17)
                             .background(.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
@@ -98,6 +98,14 @@ struct MenuContent: View {
             }
         }
         .padding(.horizontal, 4).padding(.top, 2)
+    }
+
+    private var shortcutActionLabel: LocalizedStringKey {
+        switch controller.mode {
+        case .hold: "Hold"
+        case .toggle: "Press"
+        case .hybrid: "Tap or hold"
+        }
     }
 
     @ViewBuilder private var modelsStatusText: some View {

@@ -16,15 +16,30 @@ extension AppController {
 
     func handleRewriteShortcut(_ tracker: ShortcutTracker) {
         guard let edge = rewriteTrigger.update(rewriteHotkey, with: tracker) else { return }
-        DiagnosticLog.log(.hotkey, "rewrite shortcut \(edge) (\(mode.rawValue) mode) · status \(status)")
-        switch (mode, edge) {
-        case (.toggle, .pressed):
-            enqueueFlow { await self.toggleRewriteRecording() }
-        case (.hold, .pressed):
+        handleRewriteEdge(edge, at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    private func handleRewriteEdge(_ edge: ShortcutTrigger.Edge, at now: TimeInterval) {
+        if edge == .pressed && dictationTriggerMachine.isLatched {
+            DiagnosticLog.log(.hotkey, "rewrite shortcut pressed while dictation is latched; stopping dictation")
+            dictationTriggerMachine.reset()
+            syncTriggerState()
+            enqueueFlow { await self.finishRecording() }
+            return
+        }
+        if dictationTriggerMachine.isHolding { return }
+
+        let canStart = status == .idle || status == .error
+        let previousPhase = rewriteTriggerMachine.phase
+        let action = rewriteTriggerMachine.handle(edge, mode: mode, at: now, canStart: canStart)
+        syncTriggerState()
+        DiagnosticLog.log(.hotkey, "rewrite shortcut \(edge) (\(mode.rawValue) mode, \(previousPhase) -> \(rewriteTriggerMachine.phase), action \(action)) · status \(status)")
+        switch action {
+        case .start:
             enqueueFlow { await self.beginRewriteRecording() }
-        case (.hold, .released):
+        case .stop:
             enqueueFlow { await self.finishRewriteRecording() }
-        case (.toggle, .released):
+        case .none:
             break
         }
     }
@@ -32,9 +47,12 @@ extension AppController {
     func toggleRewriteRecording() async {
         switch status {
         case .listening:
+            resetTriggerSessions()
             if pendingRewriteSelection != nil { await finishRewriteRecording() }
             else { await finishRecording() }
         case .idle, .error:
+            rewriteTriggerMachine.beginExternalSession()
+            syncTriggerState()
             await beginRewriteRecording()
         case .preparing, .transcribing, .tidying, .rewriting:
             break
@@ -44,30 +62,36 @@ extension AppController {
     func beginRewriteRecording() async {
         guard permissionsReady else {
             DiagnosticLog.log(.app, "rewrite begin ignored: permissions missing (mic \(microphoneGranted), input monitoring \(inputMonitoringGranted), accessibility \(accessibilityGranted))")
+            resetTriggerSessions()
             showOnboarding = true
             return
         }
         guard status == .idle || status == .error else {
             DiagnosticLog.log(.app, "rewrite begin ignored: busy (\(status))")
+            rewriteTriggerMachine.reset()
+            syncTriggerState()
             return
         }
         clearTransientMessages()
         if !modelsReady && modelsSkipped {
+            resetTriggerSessions()
             presentRewriteError(DictationError(.modelsNotReady, String(localized: "Download the models in Settings › Models to start dictating.", comment: "Error shown when the user skipped the model download and then presses the dictation shortcut.")))
             return
         }
         guard await pipeline.canRewrite else {
             DiagnosticLog.log(.app, "rewrite begin rejected: no rewrite backend available (apple: \(VoiceRewriteModelResolver.currentAppleAvailability()))")
+            resetTriggerSessions()
             presentRewriteError(VoiceRewriteModelResolver.unavailableError)
             return
         }
         guard let selectedText = await TextContextReader.readSelectedText(),
               !selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             DiagnosticLog.log(.app, "rewrite begin rejected: no selected text")
+            resetTriggerSessions()
             presentRewriteError(DictationError(.noSelectedText, "Select some text first, then use the Voice Rewrite shortcut."))
             return
         }
-        guard !Task.isCancelled, mode == .toggle || rewriteTrigger.isActive else {
+        guard !Task.isCancelled, rewriteTriggerMachine.isSessionActive else {
             DiagnosticLog.log(.app, "rewrite shortcut released while reading selection")
             return
         }
@@ -82,23 +106,30 @@ extension AppController {
             if coldReload {
                 setReloadingForDictation(false)
             }
-            guard pipelineLoaded, mode == .toggle || rewriteTrigger.isActive else {
+            guard pipelineLoaded, rewriteTriggerMachine.isSessionActive else {
                 pendingRewriteSelection = nil
+                if !pipelineLoaded { resetTriggerSessions() }
                 return
             }
         }
+        guard rewriteTriggerMachine.isSessionActive else {
+            pendingRewriteSelection = nil
+            return
+        }
         do {
             try await pipeline.start()
-            guard !Task.isCancelled else { pendingRewriteSelection = nil; return }
-            if mode == .hold && !rewriteTrigger.isActive {
+            guard !Task.isCancelled else { pendingRewriteSelection = nil; resetTriggerSessions(); return }
+            if !rewriteTriggerMachine.isSessionActive {
                 DiagnosticLog.log(.app, "rewrite shortcut released while the microphone was opening")
                 await finishRewriteRecording()
             }
         } catch is CancellationError {
             pendingRewriteSelection = nil
+            resetTriggerSessions()
             DiagnosticLog.log(.app, "rewrite begin cancelled")
         } catch {
             pendingRewriteSelection = nil
+            resetTriggerSessions()
             DiagnosticLog.log(.app, "rewrite begin failed: \(DiagnosticLog.describe(error))")
             presentRewriteError(error)
         }

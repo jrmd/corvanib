@@ -6,12 +6,6 @@ import IOKit.hid
 import CorvanibCore
 import ServiceManagement
 
-/// How the shortcut starts and stops a dictation.
-enum DictationMode: String, CaseIterable {
-    case hold = "Hold"
-    case toggle = "Toggle"
-}
-
 /// What happens to the text once it has been transcribed.
 enum OutputMode: String {
     case paste, copy
@@ -253,15 +247,31 @@ final class AppController: ObservableObject {
     var pipelineLoaded = false
     /// What starts and stops a dictation: keys, modifiers and mouse buttons held together.
     @Published var hotkey = AppController.storedShortcut("dictationShortcut", legacyKeyCode: "hotkeyCode", legacyModifiers: "hotkeyModifiers", fallback: AppController.defaultHotkey) {
-        didSet { hotkeyTrigger.reset(); save(hotkey, forKey: "dictationShortcut") }
+        didSet {
+            hotkeyTrigger.reset()
+            if !heldHotkey && dictationTriggerMachine.forceRelease() == .stop {
+                syncTriggerState()
+                enqueueFlow { await self.finishRecording() }
+            }
+            save(hotkey, forKey: "dictationShortcut")
+        }
     }
     /// A second shortcut that does the same as `hotkey`. Empty until the user records one.
     @Published var alternateHotkey = AppController.storedShortcut("alternateDictationShortcut", legacyKeyCode: "", legacyModifiers: "", fallback: Shortcut()) {
-        didSet { alternateTrigger.reset(); save(alternateHotkey, forKey: "alternateDictationShortcut") }
+        didSet {
+            alternateTrigger.reset()
+            if !heldHotkey && dictationTriggerMachine.forceRelease() == .stop {
+                syncTriggerState()
+                enqueueFlow { await self.finishRecording() }
+            }
+            save(alternateHotkey, forKey: "alternateDictationShortcut")
+        }
     }
-    @Published var mode = DictationMode(rawValue: UserDefaults.standard.string(forKey: "dictationMode") ?? "") ?? .hold {
-        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "dictationMode") }
+    @Published var mode = DictationMode.load() {
+        didSet { mode.save() }
     }
+    /// True while a dictation or rewrite session is latched hands-free (Toggle, Hybrid tap, or overlay click).
+    @Published private(set) var isRecordingLatched = false
     /// The shortcut that re-pastes the last dictation; ⌥⇧V until the user records another.
     @Published var pasteLast = AppController.storedShortcut("pasteLastShortcut", legacyKeyCode: "pasteLastKeyCode", legacyModifiers: "pasteLastModifiers", fallback: AppController.defaultPasteLast(keyCode: Int(PasteKeyCode.current()))) {
         didSet { pasteTrigger.reset(); save(pasteLast, forKey: "pasteLastShortcut") }
@@ -272,7 +282,14 @@ final class AppController: ObservableObject {
     }
     /// Optional shortcut that rewrites the currently selected text with a spoken instruction. Empty until recorded.
     @Published var rewriteHotkey = AppController.storedShortcut("rewriteShortcut", legacyKeyCode: "", legacyModifiers: "", fallback: Shortcut()) {
-        didSet { rewriteTrigger.reset(); save(rewriteHotkey, forKey: "rewriteShortcut") }
+        didSet {
+            rewriteTrigger.reset()
+            if rewriteTriggerMachine.forceRelease() == .stop {
+                syncTriggerState()
+                enqueueFlow { await self.finishRewriteRecording() }
+            }
+            save(rewriteHotkey, forKey: "rewriteShortcut")
+        }
     }
 
     let dictionary: DictionaryStore
@@ -285,6 +302,8 @@ final class AppController: ObservableObject {
     private var pasteTrigger = ShortcutTrigger()
     private var pasteRawTrigger = ShortcutTrigger()
     var rewriteTrigger = ShortcutTrigger()
+    var dictationTriggerMachine = DictationTriggerMachine()
+    var rewriteTriggerMachine = DictationTriggerMachine()
     /// Selected text captured when a Voice Rewrite session starts; nil during normal dictation.
     var pendingRewriteSelection: String?
     /// True while either dictation shortcut is down.
@@ -474,6 +493,9 @@ final class AppController: ObservableObject {
         hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey]
         hotkeyMonitor?.onEscape = { [weak self] in
             Task { @MainActor in self?.cancelDictation() }
+        }
+        hotkeyMonitor?.onForceRelease = { [weak self] in
+            self?.handleForcedHotkeyRelease()
         }
         subscribeToPipeline()
         observeMemoryPressure()
@@ -742,16 +764,63 @@ final class AppController: ObservableObject {
         else if primary == .released || alternate == .released { edge = heldHotkey ? nil : .released }
         else { edge = nil }
         guard let edge else { return }
-        DiagnosticLog.log(.hotkey, "dictation shortcut \(edge) (\(mode.rawValue) mode) · status \(status)")
-        switch (mode, edge) {
-        case (.toggle, .pressed):
-            enqueueFlow { await self.toggleRecording() }
-        case (.hold, .pressed):
+        handleDictationEdge(edge, at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    func syncTriggerState() {
+        let latched = dictationTriggerMachine.isLatched || rewriteTriggerMachine.isLatched
+        if isRecordingLatched != latched {
+            isRecordingLatched = latched
+        }
+    }
+
+    func resetTriggerSessions() {
+        dictationTriggerMachine.reset()
+        rewriteTriggerMachine.reset()
+        syncTriggerState()
+    }
+
+    private func handleForcedHotkeyRelease() {
+        hotkeyTrigger.reset()
+        alternateTrigger.reset()
+        pasteTrigger.reset()
+        pasteRawTrigger.reset()
+        rewriteTrigger.reset()
+        let dictationAction = dictationTriggerMachine.forceRelease()
+        let rewriteAction = rewriteTriggerMachine.forceRelease()
+        syncTriggerState()
+        if dictationAction == .stop {
+            DiagnosticLog.log(.hotkey, "forced release ended active dictation press")
+            enqueueFlow { await self.finishRecording() }
+        }
+        if rewriteAction == .stop {
+            DiagnosticLog.log(.hotkey, "forced release ended active rewrite press")
+            enqueueFlow { await self.finishRewriteRecording() }
+        }
+    }
+
+    private func handleDictationEdge(_ edge: ShortcutTrigger.Edge, at now: TimeInterval) {
+        if edge == .pressed && rewriteTriggerMachine.isLatched {
+            DiagnosticLog.log(.hotkey, "dictation shortcut pressed while rewrite is latched; stopping rewrite")
+            rewriteTriggerMachine.reset()
+            syncTriggerState()
+            enqueueFlow { await self.finishRecording() }
+            return
+        }
+        if rewriteTriggerMachine.isHolding { return }
+
+        let canStart = status == .idle || status == .error
+        let previousPhase = dictationTriggerMachine.phase
+        let action = dictationTriggerMachine.handle(edge, mode: mode, at: now, canStart: canStart)
+        syncTriggerState()
+        DiagnosticLog.log(.hotkey, "dictation shortcut \(edge) (\(mode.rawValue) mode, \(previousPhase) -> \(dictationTriggerMachine.phase), action \(action)) · status \(status)")
+        switch action {
+        case .start:
             if isOnPracticeStep { isPracticing = true; lastResult = nil }
             enqueueFlow { await self.beginRecording() }
-        case (.hold, .released):
+        case .stop:
             enqueueFlow { await self.finishRecording() }
-        case (.toggle, .released):
+        case .none:
             break
         }
     }
@@ -772,13 +841,23 @@ final class AppController: ObservableObject {
         }
     }
 
-    func beginRecording(interactive: Bool = false) async {
-        guard permissionsReady else { DiagnosticLog.log(.app, "begin ignored: permissions missing (mic \(microphoneGranted), input monitoring \(inputMonitoringGranted), accessibility \(accessibilityGranted))"); showOnboarding = true; return }
+    func beginRecording() async {
+        guard permissionsReady else {
+            DiagnosticLog.log(.app, "begin ignored: permissions missing (mic \(microphoneGranted), input monitoring \(inputMonitoringGranted), accessibility \(accessibilityGranted))")
+            resetTriggerSessions()
+            showOnboarding = true
+            return
+        }
         errorMessage = nil
         lastError = nil
         notice = nil
         // After "Skip for now" the shortcut must not start a large download on its own.
-        if !modelsReady && modelsSkipped { errorMessage = String(localized: "Download the models in Settings › Models to start dictating.", comment: "Error shown when the user skipped the model download and then presses the dictation shortcut."); status = .error; return }
+        if !modelsReady && modelsSkipped {
+            resetTriggerSessions()
+            errorMessage = String(localized: "Download the models in Settings › Models to start dictating.", comment: "Error shown when the user skipped the model download and then presses the dictation shortcut.")
+            status = .error
+            return
+        }
         if isOnPracticeStep { isPracticing = true; lastResult = nil }
         if !pipelineLoaded {
             DiagnosticLog.log(.app, "begin: models not loaded in this process yet, preparing first")
@@ -792,19 +871,38 @@ final class AppController: ObservableObject {
                 isReloadingForDictation = false
                 OverlayPresenter.shared.update(controller: self)
             }
-            // The shortcut may have been released while the models were loading; interactive starts from the floater stay armed.
-            guard pipelineLoaded, interactive || mode == .toggle || heldHotkey else { isPracticing = false; return }
+            // The session may have been released (in hold/hybrid-hold) or stopped while the models were loading;
+            // latched sessions (Toggle, Hybrid tap, or Floating Pill) stay armed until explicitly stopped.
+            guard pipelineLoaded, dictationTriggerMachine.isSessionActive else {
+                isPracticing = false
+                if !pipelineLoaded { resetTriggerSessions() }
+                return
+            }
+        }
+        // The session may have been released or stopped before the microphone even opened.
+        guard dictationTriggerMachine.isSessionActive else {
+            isPracticing = false
+            return
         }
         do {
             try await pipeline.start()
-            guard !Task.isCancelled else { isPracticing = false; return }
-            // The key may have been released while the microphone was opening; never leave a hold-mode shortcut recording.
-            if !interactive && mode == .hold && !heldHotkey { DiagnosticLog.log(.app, "shortcut released while the microphone was opening"); await finishRecording() }
+            guard !Task.isCancelled else {
+                isPracticing = false
+                resetTriggerSessions()
+                return
+            }
+            // The session may have ended while the microphone was opening; never leave an ended session recording.
+            if !dictationTriggerMachine.isSessionActive {
+                DiagnosticLog.log(.app, "session ended while the microphone was opening")
+                await finishRecording()
+            }
         } catch is CancellationError {
             isPracticing = false
+            resetTriggerSessions()
             DiagnosticLog.log(.app, "begin cancelled")
         } catch {
             isPracticing = false
+            resetTriggerSessions()
             DiagnosticLog.log(.app, "begin failed: \(DiagnosticLog.describe(error))")
             errorMessage = AppController.localizedMessage(for: error)
             status = .error
@@ -859,6 +957,7 @@ final class AppController: ObservableObject {
         hotkeyTrigger.reset()
         alternateTrigger.reset()
         rewriteTrigger.reset()
+        resetTriggerSessions()
         let activeFlow = flowTask
         activeFlow?.cancel()
         if wasListening {
@@ -874,6 +973,7 @@ final class AppController: ObservableObject {
     /// Esc while listening: throw the recording away instead of transcribing it.
     func cancelDictation() {
         guard status == .listening else { return }
+        resetTriggerSessions()
         enqueueFlow { await self.cancelListening() }
     }
 
@@ -935,8 +1035,11 @@ final class AppController: ObservableObject {
         switch status {
         case .idle, .error:
             restoreTargetApplicationNow()
-            enqueueFlow { await self.beginRecording(interactive: true) }
+            dictationTriggerMachine.beginExternalSession()
+            syncTriggerState()
+            enqueueFlow { await self.beginRecording() }
         case .listening:
+            resetTriggerSessions()
             enqueueFlow { await self.finishRecording() }
         case .preparing, .transcribing, .tidying, .rewriting:
             break
@@ -951,6 +1054,7 @@ final class AppController: ObservableObject {
         case .transcribing, .tidying, .rewriting:
             stopDictation()
         case .preparing where isReloadingForDictation:
+            resetTriggerSessions()
             cancelPreparing()
             OverlayPresenter.shared.dismiss()
         default:
@@ -977,6 +1081,7 @@ final class AppController: ObservableObject {
         DiagnosticLog.log(.app, "Esc pressed while listening")
         isPracticing = false
         pendingRewriteSelection = nil
+        resetTriggerSessions()
         await pipeline.cancel()
         OverlayPresenter.shared.dismiss()
     }
@@ -1129,7 +1234,7 @@ final class AppController: ObservableObject {
     /// Frees the models from memory. They stay on disk (`modelsReady` is untouched), so the next dictation reloads them
     /// through the `!pipelineLoaded` branch of `beginRecording()`. Runs on the flow chain so it cannot interleave with a press.
     private func unloadModels(reason: String) async {
-        guard pipelineLoaded, !isPreparing, !heldHotkey, !rewriteTrigger.isActive, status == .idle || status == .error else { return }
+        guard pipelineLoaded, !isPreparing, !heldHotkey, !rewriteTrigger.isActive, !dictationTriggerMachine.isSessionActive, !rewriteTriggerMachine.isSessionActive, status == .idle || status == .error else { return }
         if await pipeline.unloadIfIdle(reason: reason) { pipelineLoaded = false }
     }
 
@@ -1300,8 +1405,13 @@ final class AppController: ObservableObject {
 
     func toggleRecording() async {
         switch status {
-        case .listening: await finishRecording()
-        case .idle, .error: await beginRecording()
+        case .listening:
+            resetTriggerSessions()
+            await finishRecording()
+        case .idle, .error:
+            dictationTriggerMachine.beginExternalSession()
+            syncTriggerState()
+            await beginRecording()
         // A press mid-transition must not corrupt the flow; the next press lands once the pipeline is settled.
         case .preparing, .transcribing, .tidying, .rewriting: break
         }
@@ -1353,8 +1463,10 @@ final class AppController: ObservableObject {
             for await state in stream {
                 switch state {
                 case .idle:
+                    let wasListening = status == .listening
                     ignoreNextPipelineError = false
                     status = .idle
+                    if wasListening { resetTriggerSessions() }
                 case .preparing:
                     ignoreNextPipelineError = false
                     status = .preparing
@@ -1376,6 +1488,7 @@ final class AppController: ObservableObject {
                         ignoreNextPipelineError = false
                         status = .idle
                     } else {
+                        resetTriggerSessions()
                         lastError = error
                         errorMessage = AppController.localizedMessage(for: error)
                         status = .error
@@ -1411,6 +1524,7 @@ final class AppController: ObservableObject {
                     let limit = String(localized: "Reached the \(minutes)-minute limit", comment: "Notice shown when a recording hit Corvanib's maximum length and was stopped automatically.")
                     notice = limit
                     OverlayPresenter.shared.announce(limit)
+                    resetTriggerSessions()
                     enqueueFlow { await self.finishRecording() }
                 }
             }

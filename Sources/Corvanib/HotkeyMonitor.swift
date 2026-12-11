@@ -38,6 +38,9 @@ final class HotkeyMonitor {
     /// consuming a flagsChanged would leave the system's modifier state wrong. Main thread only.
     var swallowing: [Shortcut] = []
     var onEscape: (() -> Void)?
+    /// Called instead of `handler` when held state is dropped synthetically (e.g. event tap disabled or
+    /// shortcut capture started), so callers can stop active holds without treating it as a quick tap.
+    var onForceRelease: (() -> Void)?
 
     var isUsingEventTap: Bool { tap != nil }
 
@@ -96,7 +99,7 @@ final class HotkeyMonitor {
         tracker.reset()
         swallowedKeys.removeAll()
         swallowedButtons.removeAll()
-        handler(tracker)
+        if let onForceRelease { onForceRelease() } else { handler(tracker) }
     }
 
     private static func modifiers(_ raw: UInt) -> ShortcutModifiers {

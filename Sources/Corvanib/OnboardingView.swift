@@ -377,7 +377,9 @@ struct OnboardingView: View {
             HStack(spacing: 12) {
                 modeCard("Hold to talk", "Hold the shortcut while you speak. Let go to paste. Best for quick notes.", "hand.tap", .hold)
                 modeCard("Press to toggle", "Press once to start, again to stop. Best for longer dictation.", "switch.2", .toggle)
+                modeCard("Hybrid", "Hold for quick notes, or tap once to keep recording and tap again to stop.", "circle.lefthalf.filled", .hybrid)
             }
+            .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Dictation shortcut").font(.system(size: 14, weight: .semibold)).foregroundStyle(OB.text)
@@ -425,7 +427,7 @@ struct OnboardingView: View {
                 }
                 Text(detail).font(.system(size: 12.5)).foregroundStyle(OB.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(16).frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
+            .padding(14).frame(maxWidth: .infinity, minHeight: 92, maxHeight: .infinity, alignment: .topLeading)
             .obCard(tint: selected ? Color.corvanibAccent.opacity(0.14) : nil)
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected ? Color.corvanibAccent : .clear, lineWidth: 1.5))
             .shadow(color: selected ? Color.corvanibAccent.opacity(0.22) : .clear, radius: 8)
@@ -706,9 +708,14 @@ struct OnboardingView: View {
             return DictationResultView(final: r.final, raw: r.raw, seconds: controller.cleanupDuration)
         }()
         let shortcut = ShortcutLabel.name(of: controller.hotkey, separator: " ")
-        let instruction = controller.mode == .toggle
-            ? Text("Give it a go. Press \(Text(shortcut).bold()) to start, say something, then press it again.")
-            : Text("Give it a go. Hold \(Text(shortcut).bold()), say something, then let go.")
+        let instruction: Text = switch controller.mode {
+        case .hold:
+            Text("Give it a go. Hold \(Text(shortcut).bold()), say something, then let go.")
+        case .toggle:
+            Text("Give it a go. Press \(Text(shortcut).bold()) to start, say something, then press it again.")
+        case .hybrid:
+            Text("Give it a go. Hold \(Text(shortcut).bold()) to talk, or tap it once to keep recording and tap again to stop.")
+        }
         return content {
             StepHeader(symbol: "checkmark.seal", eyebrow: "Step 7 of 7 · Try it", title: "You’re all set")
             Lead(instruction)
@@ -734,7 +741,12 @@ struct OnboardingView: View {
             .padding(18).frame(maxWidth: .infinity, minHeight: 134, maxHeight: 134, alignment: .topLeading)
             .overlay(alignment: .bottom) {
                 if listening {
-                    ListeningHUD(level: DebugPreview.practice == "listening" ? 0.6 : controller.audioLevel, label: controller.mode == .toggle ? "Listening · press again to paste" : "Listening · release to paste")
+                    let listeningLabel: LocalizedStringKey = switch controller.mode {
+                    case .hold: "Listening · release to paste"
+                    case .toggle: "Listening · press again to paste"
+                    case .hybrid: controller.isRecordingLatched ? "Listening · press again to paste" : "Listening · release to paste"
+                    }
+                    ListeningHUD(level: DebugPreview.practice == "listening" ? 0.6 : controller.audioLevel, label: listeningLabel)
                         .padding(.bottom, 14).transition(.opacity.combined(with: .scale(scale: 0.95)))
                 }
             }
@@ -744,7 +756,11 @@ struct OnboardingView: View {
             GlassEffectContainer(spacing: 12) {
                 HStack(spacing: 12) {
                     tip(AnyView(Image("MenuBarIcon").resizable().renderingMode(.template).frame(width: 16, height: 16).foregroundStyle(Color.corvanibAccent)), "Corvanib lives in your menu bar", "Settings, history and models are there.")
-                    let shortcutTip: LocalizedStringKey = controller.mode == .toggle ? "Press \(shortcut) anywhere" : "Hold \(shortcut) anywhere"
+                    let shortcutTip: LocalizedStringKey = switch controller.mode {
+                    case .hold: "Hold \(shortcut) anywhere"
+                    case .toggle: "Press \(shortcut) anywhere"
+                    case .hybrid: "Tap or hold \(shortcut) anywhere"
+                    }
                     tip(shortcutTipIcon(for: controller.hotkey), shortcutTip, "Mail, Slack, Notes, your code editor…")
                 }
             }

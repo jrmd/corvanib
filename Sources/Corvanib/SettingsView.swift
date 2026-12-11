@@ -139,6 +139,14 @@ private struct GeneralSettings: View {
         controller.preferredInputDeviceUID.map { saved in !controller.inputDevices.contains { $0.uid == saved } } ?? false
     }
 
+    private var modeSubtitle: LocalizedStringKey {
+        switch controller.mode {
+        case .hold: "Hold the key while you speak, let go to paste."
+        case .toggle: "Press once to start, again to stop."
+        case .hybrid: "Hold while you speak, or tap once to start and tap again to stop."
+        }
+    }
+
     var body: some View {
         Form {
             Section {
@@ -171,9 +179,10 @@ private struct GeneralSettings: View {
                     Picker("Mode", selection: $controller.mode) {
                         Text("Hold to dictate").tag(DictationMode.hold)
                         Text("Press to toggle").tag(DictationMode.toggle)
+                        Text("Hybrid").tag(DictationMode.hybrid)
                     }.labelsHidden().pickerStyle(.menu).fixedSize()
                 } label: {
-                    SettingLabel(title: "Mode", subtitle: controller.mode == .toggle ? "Press once to start, again to stop." : "Hold the key while you speak, let go to paste.")
+                    SettingLabel(title: "Mode", subtitle: modeSubtitle)
                 }
                 LabeledContent {
                     HStack(spacing: 8) {
