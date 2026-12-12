@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 /// Manages Corvanib's user-visible Meetings Markdown folder, atomic writes, Trash deletion, and live folder watching.
@@ -219,8 +218,9 @@ public final class MeetingStore: @unchecked Sendable {
         let targetDir = directory
         try? ensureDirectoryExists()
         return AsyncStream { continuation in
-            let watcher = DirectoryWatcher(
+            let watcher = MarkdownDirectoryWatcher(
                 directory: targetDir,
+                queueLabel: "com.corvanib.meeting-store.watcher",
                 debounce: max(0.01, debounce),
                 onChange: { continuation.yield(()) }
             )
@@ -241,135 +241,5 @@ public final class MeetingStore: @unchecked Sendable {
         let collapsed = source.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if collapsed.count <= 160 { return collapsed }
         return String(collapsed.prefix(160)).trimmingCharacters(in: .whitespaces) + "…"
-    }
-}
-
-/// Watches a directory vnode and up to 256 `.md` file vnodes inside it so both atomic writes and
-/// in-place appends by external agents fire debounced notifications without leaking file descriptors.
-private final class DirectoryWatcher: @unchecked Sendable {
-    private static let maxWatchedFiles = 256
-
-    private let directory: URL
-    private let debounce: TimeInterval
-    private let onChange: @Sendable () -> Void
-    private let queue = DispatchQueue(label: "com.corvanib.meeting-store.watcher")
-    private var dirSource: DispatchSourceFileSystemObject?
-    private var fileSources: [String: DispatchSourceFileSystemObject] = [:]
-    private var pendingEmit: DispatchWorkItem?
-    private var stopped = false
-
-    init(directory: URL, debounce: TimeInterval, onChange: @escaping @Sendable () -> Void) {
-        self.directory = directory
-        self.debounce = debounce
-        self.onChange = onChange
-    }
-
-    func start() {
-        queue.async { [weak self] in
-            self?.startOnQueue()
-        }
-    }
-
-    func stop() {
-        queue.async { [weak self] in
-            self?.stopOnQueue()
-        }
-    }
-
-    private func startOnQueue() {
-        guard !stopped else { return }
-        let fd = open(directory.path, O_EVTONLY)
-        guard fd >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fd,
-            eventMask: [.write, .rename, .delete, .extend, .attrib],
-            queue: queue
-        )
-        source.setEventHandler { [weak self] in
-            guard let self, !self.stopped else { return }
-            self.refreshFileWatchersOnQueue()
-            self.scheduleEmitOnQueue()
-        }
-        source.setCancelHandler {
-            Darwin.close(fd)
-        }
-        dirSource = source
-        source.resume()
-        refreshFileWatchersOnQueue()
-    }
-
-    private func stopOnQueue() {
-        guard !stopped else { return }
-        stopped = true
-        pendingEmit?.cancel()
-        pendingEmit = nil
-        dirSource?.cancel()
-        dirSource = nil
-        for source in fileSources.values {
-            source.cancel()
-        }
-        fileSources.removeAll()
-    }
-
-    private func refreshFileWatchersOnQueue() {
-        guard !stopped else { return }
-        let fm = FileManager.default
-        let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey]
-        let entries = (try? fm.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles]
-        )) ?? []
-
-        let markdownFiles = entries
-            .filter { $0.pathExtension.lowercased() == "md" }
-            .sorted { lhs, rhs in
-                let lDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let rDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return lDate > rDate
-            }
-            .prefix(Self.maxWatchedFiles)
-
-        let wantedPaths = Set(markdownFiles.map(\.path))
-        for (path, source) in fileSources where !wantedPaths.contains(path) {
-            source.cancel()
-            fileSources.removeValue(forKey: path)
-        }
-
-        for url in markdownFiles where fileSources[url.path] == nil {
-            let fd = open(url.path, O_EVTONLY)
-            guard fd >= 0 else { continue }
-            let path = url.path
-            let source = DispatchSource.makeFileSystemObjectSource(
-                fileDescriptor: fd,
-                eventMask: [.write, .extend, .rename, .delete, .attrib],
-                queue: queue
-            )
-            source.setEventHandler { [weak self] in
-                guard let self, !self.stopped else { return }
-                let flags = source.data
-                if flags.contains(.delete) || flags.contains(.rename) {
-                    self.fileSources.removeValue(forKey: path)?.cancel()
-                    self.refreshFileWatchersOnQueue()
-                }
-                self.scheduleEmitOnQueue()
-            }
-            source.setCancelHandler {
-                Darwin.close(fd)
-            }
-            fileSources[path] = source
-            source.resume()
-        }
-    }
-
-    private func scheduleEmitOnQueue() {
-        guard !stopped else { return }
-        pendingEmit?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self, !self.stopped else { return }
-            self.onChange()
-        }
-        pendingEmit = item
-        queue.asyncAfter(deadline: .now() + debounce, execute: item)
     }
 }

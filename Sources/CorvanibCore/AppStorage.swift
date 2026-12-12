@@ -12,6 +12,8 @@ public final class AppStorage: @unchecked Sendable {
     public static let legacyDevFolderName = "Murmur (dev)"
     public static let meetingsFolderName = "Corvanib Meetings"
     public static let devMeetingsFolderName = "Corvanib Meetings (dev)"
+    public static let notesFolderName = "Corvanib Notes"
+    public static let devNotesFolderName = "Corvanib Notes (dev)"
 
     /// Legacy local GGUF file names mapped to their current Corvanib names.
     public static let legacyModelFileNames: [(legacy: String, current: String)] = [
@@ -119,6 +121,13 @@ public final class AppStorage: @unchecked Sendable {
         let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
         return documents.appendingPathComponent(isDev ? Self.devMeetingsFolderName : Self.meetingsFolderName, isDirectory: true)
+    }
+
+    /// Default user-visible folder for saved Quill Markdown notes.
+    public func defaultNotesDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+        return documents.appendingPathComponent(isDev ? Self.devNotesFolderName : Self.notesFolderName, isDirectory: true)
     }
 
     /// Temporary crash-recovery audio scratch directory under `~/Library/Caches/Corvanib`, deleted on save.
