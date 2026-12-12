@@ -72,6 +72,8 @@ struct QuillIOSNoteDetailView: View {
             controller.refreshTidierAvailability()
         }
         .onChange(of: document.id) { _, _ in
+            isTitleFocused = false
+            isTagFieldFocused = false
             titleDraft = document.title
             isAddingTag = false
             tagInputDraft = ""
@@ -105,85 +107,57 @@ struct QuillIOSNoteDetailView: View {
 
     // MARK: - Note Header (Reference Navigation · Title · Metadata · Rapid Multi-Tag Strip)
 
-    private var previousNoteTitle: String? {
-        guard let id = controller.navigationBackStack.last,
-              let match = controller.notes.first(where: { $0.id == id }) else {
-            return nil
-        }
-        return match.displayTitle
-    }
-
-    private var nextNoteTitle: String? {
-        guard let id = controller.navigationForwardStack.last,
-              let match = controller.notes.first(where: { $0.id == id }) else {
-            return nil
-        }
-        return match.displayTitle
-    }
-
     private var referenceNavigationStrip: some View {
-        HStack(spacing: 10) {
-            if controller.canGoBack {
+        HStack(spacing: 0) {
+            if let previousTitle = controller.previousNavigationNote?.displayTitle {
                 Button {
                     controller.goBack()
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(QuillTheme.emerald)
-                        Text(previousNoteTitle ?? "Back")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(QuillTheme.text)
+                            .font(.system(size: 11, weight: .semibold))
+                            .layoutPriority(1)
+                        Text(previousTitle)
+                            .font(.system(size: 13, weight: .medium))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
-                    .padding(.horizontal, 12)
-                    .frame(height: 32)
-                    .background(QuillTheme.elevatedSurface, in: Capsule(style: .continuous))
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(QuillTheme.cardStroke, lineWidth: 0.8)
-                    )
-                    .contentShape(Capsule(style: .continuous))
+                    .foregroundStyle(QuillTheme.secondaryText)
+                    .frame(minHeight: 32, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(controller.isDictating)
                 .opacity(controller.isDictating ? 0.45 : 1)
-                .accessibilityLabel(previousNoteTitle.map { "Back to \($0)" } ?? "Previous Note")
+                .accessibilityLabel("Back to \(previousTitle)")
             }
 
-            Spacer(minLength: 0)
+            Spacer(minLength: 16)
 
-            if controller.canGoForward {
+            if let nextTitle = controller.nextNavigationNote?.displayTitle {
                 Button {
                     controller.goForward()
                 } label: {
-                    HStack(spacing: 5) {
-                        Text(nextNoteTitle ?? "Forward")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(QuillTheme.text)
+                    HStack(spacing: 4) {
+                        Text(nextTitle)
+                            .font(.system(size: 13, weight: .medium))
                             .lineLimit(1)
                             .truncationMode(.tail)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(QuillTheme.emerald)
+                            .font(.system(size: 11, weight: .semibold))
+                            .layoutPriority(1)
                     }
-                    .padding(.horizontal, 12)
-                    .frame(height: 32)
-                    .background(QuillTheme.elevatedSurface, in: Capsule(style: .continuous))
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(QuillTheme.cardStroke, lineWidth: 0.8)
-                    )
-                    .contentShape(Capsule(style: .continuous))
+                    .foregroundStyle(QuillTheme.secondaryText)
+                    .frame(minHeight: 32, alignment: .trailing)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(controller.isDictating)
                 .opacity(controller.isDictating ? 0.45 : 1)
-                .accessibilityLabel(nextNoteTitle.map { "Forward to \($0)" } ?? "Next Note")
+                .accessibilityLabel("Forward to \(nextTitle)")
             }
         }
-        .padding(.bottom, 4)
+        .frame(height: 32)
     }
 
     private var noteHeader: some View {
@@ -216,7 +190,7 @@ struct QuillIOSNoteDetailView: View {
                 Text(QuillTheme.formatUpdatedTimestamp(document.updatedAt))
                 if controller.isDirty {
                     Text("· Saving…")
-                        .foregroundStyle(QuillTheme.emerald)
+                        .foregroundStyle(QuillTheme.secondaryText)
                 }
                 Spacer()
             }
@@ -238,13 +212,13 @@ struct QuillIOSNoteDetailView: View {
                         HStack(spacing: 4) {
                             Text("#\(tag)")
                                 .font(.caption.weight(.medium))
-                                .foregroundStyle(QuillTheme.emerald)
+                                .foregroundStyle(QuillTheme.accent)
                             Button {
                                 controller.removeTag(tag)
                             } label: {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 8.5, weight: .bold))
-                                    .foregroundStyle(QuillTheme.emerald.opacity(0.8))
+                                    .foregroundStyle(QuillTheme.secondaryText)
                                     .padding(2)
                             }
                             .buttonStyle(.plain)
@@ -252,15 +226,15 @@ struct QuillIOSNoteDetailView: View {
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(QuillTheme.emeraldFill, in: Capsule())
-                        .overlay(Capsule().strokeBorder(QuillTheme.emeraldStroke, lineWidth: 0.7))
+                        .background(QuillTheme.accentFill, in: Capsule())
+                        .overlay(Capsule().strokeBorder(QuillTheme.cardStroke, lineWidth: 0.7))
                     }
 
                     if isAddingTag {
                         HStack(spacing: 4) {
                             Text("#")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(QuillTheme.emerald)
+                                .foregroundStyle(QuillTheme.secondaryText)
                             TextField("tag", text: $tagInputDraft)
                                 .font(.caption)
                                 .foregroundStyle(QuillTheme.text)
@@ -303,14 +277,14 @@ struct QuillIOSNoteDetailView: View {
                             } label: {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 9.5, weight: .bold))
-                                    .foregroundStyle(QuillTheme.emerald)
+                                    .foregroundStyle(QuillTheme.accent)
                             }
                             .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
                         .background(QuillTheme.elevatedSurface, in: Capsule())
-                        .overlay(Capsule().strokeBorder(QuillTheme.emeraldStroke, lineWidth: 0.9))
+                        .overlay(Capsule().strokeBorder(QuillTheme.accentStroke, lineWidth: 0.9))
                     } else {
                         Button {
                             isAddingTag = true
@@ -408,12 +382,12 @@ struct QuillIOSNoteDetailView: View {
         let createCandidate = controller.wikilinkCreateCandidate
 
         return VStack(spacing: 0) {
-            Divider().overlay(QuillTheme.emeraldStroke)
+            Divider().overlay(QuillTheme.cardStroke)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     Image(systemName: "link")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(QuillTheme.emerald)
+                        .foregroundStyle(QuillTheme.secondaryText)
 
                     ForEach(suggestions) { note in
                         Button {
@@ -424,8 +398,8 @@ struct QuillIOSNoteDetailView: View {
                                 .foregroundStyle(QuillTheme.text)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(QuillTheme.emeraldFill, in: Capsule())
-                                .overlay(Capsule().strokeBorder(QuillTheme.emeraldStroke, lineWidth: 0.8))
+                                .background(QuillTheme.accentFill, in: Capsule())
+                                .overlay(Capsule().strokeBorder(QuillTheme.accentStroke, lineWidth: 0.8))
                         }
                         .buttonStyle(.plain)
                     }
@@ -436,11 +410,11 @@ struct QuillIOSNoteDetailView: View {
                         } label: {
                             Label("Create & link “\(candidate)”", systemImage: "plus.circle.fill")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(QuillTheme.emerald)
+                                .foregroundStyle(QuillTheme.accent)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .background(QuillTheme.elevatedSurface, in: Capsule())
-                                .overlay(Capsule().strokeBorder(QuillTheme.emeraldStroke, lineWidth: 0.8))
+                                .overlay(Capsule().strokeBorder(QuillTheme.accentStroke, lineWidth: 0.8))
                         }
                         .buttonStyle(.plain)
                     }
@@ -477,20 +451,20 @@ struct QuillIOSNoteDetailView: View {
                 .foregroundStyle(
                     isRecording
                         ? QuillTheme.corvanibIslandRed
-                        : (isBusy ? QuillTheme.secondaryText.opacity(0.45) : QuillTheme.emerald)
+                        : (isBusy ? QuillTheme.secondaryText.opacity(0.45) : QuillTheme.accent)
                 )
                 .frame(width: 30, height: 30)
                 .background(
                     isRecording
                         ? QuillTheme.corvanibIslandRed.opacity(0.18)
-                        : (isBusy ? QuillTheme.pillFill : QuillTheme.emeraldFill),
+                        : (isBusy ? QuillTheme.pillFill : QuillTheme.accentFill),
                     in: Circle()
                 )
                 .overlay(
                     Circle().strokeBorder(
                         isRecording
                             ? QuillTheme.corvanibIslandRed.opacity(0.45)
-                            : (isBusy ? QuillTheme.cardStroke : QuillTheme.emeraldStroke),
+                            : (isBusy ? QuillTheme.cardStroke : QuillTheme.accentStroke),
                         lineWidth: 0.8
                     )
                 )
@@ -511,12 +485,12 @@ struct QuillIOSNoteDetailView: View {
             if controller.isTidyingMarkdown {
                 ProgressView()
                     .controlSize(.small)
-                    .tint(QuillTheme.emerald)
+                    .tint(QuillTheme.accent)
             } else {
                 Image(systemName: "sparkles")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(
-                        controller.tidierAvailability.isAvailable ? QuillTheme.emerald : QuillTheme.tertiaryText
+                        controller.tidierAvailability.isAvailable ? QuillTheme.accent : QuillTheme.tertiaryText
                     )
             }
         }
@@ -530,7 +504,7 @@ struct QuillIOSNoteDetailView: View {
         } label: {
             Image(systemName: document.isPinned ? "pin.fill" : "pin")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(document.isPinned ? QuillTheme.emerald : QuillTheme.secondaryText)
+                .foregroundStyle(document.isPinned ? QuillTheme.accent : QuillTheme.secondaryText)
         }
         .accessibilityLabel(document.isPinned ? "Unpin Note" : "Pin Note")
     }
@@ -625,7 +599,7 @@ struct QuillIOSNoteDetailView: View {
         HStack(spacing: 10) {
             Image(systemName: "sparkles")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(QuillTheme.emerald)
+                .foregroundStyle(QuillTheme.accent)
             Text(snapshot.isSelectionTidy ? "Selection tidied into Markdown" : "Note tidied into Markdown")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(QuillTheme.text)
@@ -634,7 +608,7 @@ struct QuillIOSNoteDetailView: View {
                 controller.undoLastTidy()
             }
             .font(.caption.weight(.bold))
-            .foregroundStyle(QuillTheme.emerald)
+            .foregroundStyle(QuillTheme.accent)
 
             Button {
                 controller.dismissUndoTidyBanner()
@@ -648,9 +622,9 @@ struct QuillIOSNoteDetailView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(QuillTheme.emeraldFill)
+        .background(QuillTheme.accentFill)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(QuillTheme.emeraldStroke).frame(height: 0.5)
+            Rectangle().fill(QuillTheme.cardStroke).frame(height: 0.5)
         }
     }
 
@@ -668,7 +642,7 @@ struct QuillIOSNoteDetailView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.turn.down.right")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(QuillTheme.emerald)
+                        .foregroundStyle(QuillTheme.secondaryText)
                     Text("Referenced by \(controller.activeBacklinks.count)")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(QuillTheme.secondaryText)
@@ -688,12 +662,12 @@ struct QuillIOSNoteDetailView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(controller.activeBacklinks) { backlink in
                             Button {
-                                controller.selectNote(backlink.source.id, recordHistory: true)
+                                controller.openBacklink(backlink)
                             } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(backlink.source.displayTitle)
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(QuillTheme.emerald)
+                                        .foregroundStyle(QuillTheme.text)
                                         .lineLimit(1)
                                     Text(backlink.contextSnippet)
                                         .font(.caption2)

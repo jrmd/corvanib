@@ -9,7 +9,7 @@ struct QuillIOSApp: App {
     var body: some Scene {
         WindowGroup {
             QuillIOSRootView(controller: controller)
-                .tint(QuillTheme.emerald)
+                .tint(QuillTheme.accent)
                 .preferredColorScheme(.dark)
                 .onAppear {
                     controller.ensureLoaded()
@@ -123,7 +123,7 @@ struct QuillIOSRootView: View {
         HStack(spacing: 7) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(QuillTheme.emerald)
+                .foregroundStyle(QuillTheme.statusGreen)
             Text(message)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(QuillTheme.text)
@@ -131,7 +131,7 @@ struct QuillIOSRootView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(QuillTheme.elevatedSurface, in: Capsule())
-        .overlay(Capsule().strokeBorder(QuillTheme.emeraldStroke, lineWidth: 1))
+        .overlay(Capsule().strokeBorder(QuillTheme.cardStroke, lineWidth: 1))
         .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
     }
 }
@@ -145,8 +145,8 @@ private struct QuillIOSEmptyDetailView: View {
         ZStack {
             QuillTheme.canvasBackground.ignoresSafeArea()
             VStack(spacing: 18) {
-                QuillBrandIcon(size: 56)
-                    .shadow(color: QuillTheme.emerald.opacity(0.28), radius: 18, y: 4)
+                CorvanibBrandMarkIcon(size: 56)
+                    .shadow(color: Color.black.opacity(0.32), radius: 18, y: 4)
 
                 VStack(spacing: 6) {
                     Text("Quill")
@@ -180,8 +180,8 @@ private struct QuillIOSEmptyDetailView: View {
                             .padding(.vertical, 10)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(QuillTheme.emerald)
-                    .foregroundStyle(Color.black)
+                    .tint(QuillTheme.accent)
+                    .foregroundStyle(QuillTheme.accentForeground)
                 }
             }
             .padding(24)

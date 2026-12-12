@@ -38,7 +38,7 @@ struct QuillIOSSettingsView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                         .fontWeight(.semibold)
-                        .foregroundStyle(QuillTheme.emerald)
+                        .foregroundStyle(QuillTheme.accent)
                 }
             }
             .onAppear {
@@ -148,7 +148,7 @@ private struct QuillIOSSyncSettingsForm: View {
                         .foregroundStyle(QuillTheme.secondaryText)
                 }
             }
-            .tint(QuillTheme.emerald)
+            .tint(QuillTheme.toggleTint)
             .disabled(gitSync.isApplyingSetup)
 
             TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -178,7 +178,7 @@ private struct QuillIOSSyncSettingsForm: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .tint(QuillTheme.emerald)
+                    .tint(QuillTheme.accent)
                     .disabled(!gitSync.config.isEnabled || gitSync.isSyncing)
                 }
             }
@@ -196,7 +196,7 @@ private struct QuillIOSSyncSettingsForm: View {
         case .syncing:
             ProgressView()
                 .controlSize(.small)
-                .tint(QuillTheme.emerald)
+                .tint(QuillTheme.accent)
         case .offline:
             Image(systemName: "wifi.slash")
                 .foregroundStyle(QuillTheme.amber)
@@ -208,7 +208,7 @@ private struct QuillIOSSyncSettingsForm: View {
                 .foregroundStyle(QuillTheme.crimson)
         case .idle:
             Image(systemName: gitSync.notesConflicts.isEmpty ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .foregroundStyle(gitSync.notesConflicts.isEmpty ? QuillTheme.emerald : QuillTheme.amber)
+                .foregroundStyle(gitSync.notesConflicts.isEmpty ? QuillTheme.statusGreen : QuillTheme.amber)
         }
     }
 
@@ -262,7 +262,7 @@ private struct QuillIOSSyncSettingsForm: View {
 
             if !gitSync.config.isEnabled {
                 Toggle("Migrate existing notes into sync folder", isOn: $migrateExisting)
-                    .tint(QuillTheme.emerald)
+                    .tint(QuillTheme.toggleTint)
             }
 
             HStack {
@@ -292,7 +292,7 @@ private struct QuillIOSSyncSettingsForm: View {
                         }
                     }
                     .fontWeight(.semibold)
-                    .foregroundStyle(QuillTheme.emerald)
+                    .foregroundStyle(QuillTheme.accent)
                     .disabled(gitSync.isApplyingSetup)
                 }
             }
@@ -301,10 +301,10 @@ private struct QuillIOSSyncSettingsForm: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: result.isReachable ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                            .foregroundStyle(result.isReachable ? QuillTheme.emerald : QuillTheme.crimson)
+                            .foregroundStyle(result.isReachable ? QuillTheme.statusGreen : QuillTheme.crimson)
                         Text(result.message)
                             .font(.caption)
-                            .foregroundStyle(result.isReachable ? QuillTheme.emerald : QuillTheme.crimson)
+                            .foregroundStyle(result.isReachable ? QuillTheme.secondaryText : QuillTheme.crimson)
                     }
                     if result.isReachable,
                        let detected = result.detectedBranch,
@@ -313,7 +313,7 @@ private struct QuillIOSSyncSettingsForm: View {
                             branchDraft = detected
                         }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(QuillTheme.emerald)
+                        .foregroundStyle(QuillTheme.accent)
                     }
                 }
             }
@@ -333,7 +333,7 @@ private struct QuillIOSSyncSettingsForm: View {
                     HStack {
                         Label("SSH Key Ready", systemImage: "key.fill")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(QuillTheme.emerald)
+                            .foregroundStyle(QuillTheme.text)
                         Spacer()
                         if !keyPair.publicKey.isEmpty {
                             Button(copiedPublicKeyNotice ? "Copied!" : "Copy Public Key") {
@@ -346,7 +346,7 @@ private struct QuillIOSSyncSettingsForm: View {
                             }
                             .font(.caption.weight(.semibold))
                             .buttonStyle(.bordered)
-                            .tint(QuillTheme.emerald)
+                            .tint(QuillTheme.accent)
                         }
                     }
 
@@ -375,7 +375,7 @@ private struct QuillIOSSyncSettingsForm: View {
                     }
                 } label: {
                     Label("Generate Ed25519 Key", systemImage: "key.badge.plus")
-                        .foregroundStyle(QuillTheme.emerald)
+                        .foregroundStyle(QuillTheme.accent)
                 }
 
                 Button {
@@ -422,14 +422,18 @@ private struct QuillIOSSyncSettingsForm: View {
                     }
                 }
                 .disabled(tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .foregroundStyle(QuillTheme.emerald)
+                .foregroundStyle(QuillTheme.accent)
             }
 
             if gitSync.hasSavedKeychainToken {
                 HStack {
-                    Label("Token saved in Keychain", systemImage: "checkmark.shield.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(QuillTheme.emerald)
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.shield.fill")
+                            .foregroundStyle(QuillTheme.statusGreen)
+                        Text("Token saved in Keychain")
+                            .foregroundStyle(QuillTheme.secondaryText)
+                    }
+                    .font(.caption.weight(.semibold))
                     Spacer()
                     Button("Remove Token", role: .destructive) {
                         gitSync.clearKeychainToken()
@@ -496,7 +500,7 @@ private struct QuillIOSSyncSettingsForm: View {
                                 dismiss()
                             }
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(QuillTheme.emerald)
+                            .foregroundStyle(QuillTheme.accent)
                         }
                         Button("Dismiss") {
                             gitSync.dismissConflict(record)
@@ -579,7 +583,7 @@ private struct QuillIOSImportSSHKeySheet: View {
                         }
                     }
                     .fontWeight(.semibold)
-                    .foregroundStyle(QuillTheme.emerald)
+                    .foregroundStyle(QuillTheme.accent)
                     .disabled(privateKeyPEM.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -622,7 +626,7 @@ private struct QuillIOSModelsSettingsForm: View {
                         if !controller.cleanupEnabled {
                             Image(systemName: "checkmark")
                                 .font(.footnote.weight(.bold))
-                                .foregroundStyle(QuillTheme.emerald)
+                                .foregroundStyle(QuillTheme.accent)
                         }
                     }
                 }
@@ -645,7 +649,7 @@ private struct QuillIOSModelsSettingsForm: View {
                             .foregroundStyle(QuillTheme.secondaryText)
                     }
                 }
-                .tint(QuillTheme.emerald)
+                .tint(QuillTheme.toggleTint)
                 .disabled(!controller.tidierAvailability.isAvailable)
 
                 if !controller.tidierAvailability.isAvailable {
@@ -693,7 +697,7 @@ private struct QuillIOSModelsSettingsForm: View {
                             if isActive && isInstalled {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.caption)
-                                    .foregroundStyle(QuillTheme.emerald)
+                                    .foregroundStyle(QuillTheme.accent)
                             }
                         }
                         Text(model.detail)
@@ -732,7 +736,7 @@ private struct QuillIOSModelsSettingsForm: View {
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.bordered)
-                    .tint(QuillTheme.emerald)
+                    .tint(QuillTheme.accent)
                     .disabled(controller.downloadingSpeechModel != nil || controller.downloadingCleanupModel != nil)
                 }
             }
@@ -741,10 +745,10 @@ private struct QuillIOSModelsSettingsForm: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if let progress = controller.modelDownloadProgress {
                         ProgressView(value: progress)
-                            .tint(QuillTheme.emerald)
+                            .tint(QuillTheme.accent)
                     } else {
                         ProgressView()
-                            .tint(QuillTheme.emerald)
+                            .tint(QuillTheme.accent)
                     }
                     if let status = controller.modelDownloadStatus {
                         Text(status)
@@ -779,7 +783,7 @@ private struct QuillIOSModelsSettingsForm: View {
                             if isActive && isInstalled {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.caption)
-                                    .foregroundStyle(QuillTheme.emerald)
+                                    .foregroundStyle(QuillTheme.accent)
                             }
                         }
                         Text(model.detail)
@@ -818,7 +822,7 @@ private struct QuillIOSModelsSettingsForm: View {
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.bordered)
-                    .tint(QuillTheme.emerald)
+                    .tint(QuillTheme.accent)
                     .disabled(controller.downloadingSpeechModel != nil || controller.downloadingCleanupModel != nil)
                 }
             }
@@ -827,10 +831,10 @@ private struct QuillIOSModelsSettingsForm: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if let progress = controller.modelDownloadProgress {
                         ProgressView(value: progress)
-                            .tint(QuillTheme.emerald)
+                            .tint(QuillTheme.accent)
                     } else {
                         ProgressView()
-                            .tint(QuillTheme.emerald)
+                            .tint(QuillTheme.accent)
                     }
                 }
             }
@@ -862,7 +866,7 @@ private struct QuillIOSDictionarySettingsForm: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Toggle("Case sensitive", isOn: $caseSensitiveDraft)
-                    .tint(QuillTheme.emerald)
+                    .tint(QuillTheme.toggleTint)
                 Button {
                     let replacement = replacementDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                     let effectiveReplacement = replacement.isEmpty ? heardDraft.trimmingCharacters(in: .whitespacesAndNewlines) : replacement
@@ -879,7 +883,7 @@ private struct QuillIOSDictionarySettingsForm: View {
                 } label: {
                     Label("Add Entry", systemImage: "plus.circle.fill")
                         .fontWeight(.semibold)
-                        .foregroundStyle(canAdd ? QuillTheme.emerald : QuillTheme.tertiaryText)
+                        .foregroundStyle(canAdd ? QuillTheme.accent : QuillTheme.tertiaryText)
                 }
                 .disabled(!canAdd)
             } header: {
@@ -910,10 +914,10 @@ private struct QuillIOSDictionarySettingsForm: View {
                             if entry.caseSensitive {
                                 Text("Aa")
                                     .font(.caption2.weight(.bold))
-                                    .foregroundStyle(QuillTheme.emerald)
+                                    .foregroundStyle(QuillTheme.accent)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(QuillTheme.emeraldFill, in: Capsule())
+                                    .background(QuillTheme.accentFill, in: Capsule())
                             }
                         }
                         .swipeActions(edge: .trailing) {

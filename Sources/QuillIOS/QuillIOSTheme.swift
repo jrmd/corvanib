@@ -12,7 +12,7 @@ extension Color {
     }
 }
 
-// MARK: - Quill Design Tokens (Obsidian Ink · Warm Bone · Emerald)
+// MARK: - Quill Design Tokens (Obsidian Ink · Warm Bone Parchment)
 
 enum QuillTheme {
     // UIKit colors for UITextView and native bars
@@ -46,9 +46,30 @@ enum QuillTheme {
         light: UIColor(red: 0.086, green: 0.086, blue: 0.102, alpha: 0.40),
         dark: UIColor(red: 0.949, green: 0.933, blue: 0.914, alpha: 0.42)
     )
-    static let uiEmerald = uiAdaptive(
-        light: UIColor(red: 0.067, green: 0.502, blue: 0.329, alpha: 1),
-        dark: UIColor(red: 0.349, green: 0.855, blue: 0.639, alpha: 1)
+    /// Primary brand accent: deep obsidian ink (#1C1B21) in Light mode, warm bone parchment (#F2EEE9) in Dark mode.
+    static let uiAccent = uiAdaptive(
+        light: UIColor(red: 0.110, green: 0.106, blue: 0.129, alpha: 1),
+        dark: UIColor(red: 0.949, green: 0.933, blue: 0.914, alpha: 1)
+    )
+    /// High-contrast foreground placed on top of a filled `uiAccent` surface.
+    static let uiAccentForeground = uiAdaptive(
+        light: UIColor(red: 0.957, green: 0.945, blue: 0.929, alpha: 1),
+        dark: UIColor(red: 0.047, green: 0.047, blue: 0.059, alpha: 1)
+    )
+    /// Monochrome toggle tint that keeps the white iOS switch knob legible in both Light and Dark modes.
+    static let uiToggleTint = uiAdaptive(
+        light: UIColor(red: 0.110, green: 0.106, blue: 0.129, alpha: 1),
+        dark: UIColor(red: 0.560, green: 0.545, blue: 0.525, alpha: 1)
+    )
+    /// Neutral obsidian/slate tint for swipe actions (white icon/label remains crisp in both modes).
+    static let uiSwipeActionTint = uiAdaptive(
+        light: UIColor(red: 0.220, green: 0.216, blue: 0.255, alpha: 1),
+        dark: UIColor(red: 0.290, green: 0.286, blue: 0.320, alpha: 1)
+    )
+    /// Semantic status green — strictly for tiny Synced / Connected / Downloaded status dots & checkmarks.
+    static let uiStatusGreen = uiAdaptive(
+        light: UIColor(red: 0.118, green: 0.560, blue: 0.373, alpha: 1),
+        dark: UIColor(red: 0.247, green: 0.761, blue: 0.545, alpha: 1)
     )
     static let uiAmber = uiAdaptive(
         light: UIColor(red: 0.640, green: 0.431, blue: 0.110, alpha: 1),
@@ -70,9 +91,20 @@ enum QuillTheme {
     static let text = Color(uiColor: uiBodyText)
     static let secondaryText = Color(uiColor: uiSecondaryText)
     static let tertiaryText = Color(uiColor: uiTertiaryText)
-    static let emerald = Color(uiColor: uiEmerald)
-    static let emeraldFill = emerald.opacity(0.15)
-    static let emeraldStroke = emerald.opacity(0.32)
+    static let accent = Color(uiColor: uiAccent)
+    static let accentForeground = Color(uiColor: uiAccentForeground)
+    static let accentFill = Color(
+        quillLight: UIColor(red: 0.110, green: 0.106, blue: 0.129, alpha: 0.09),
+        dark: UIColor(red: 0.949, green: 0.933, blue: 0.914, alpha: 0.12)
+    )
+    static let accentStroke = Color(
+        quillLight: UIColor(red: 0.110, green: 0.106, blue: 0.129, alpha: 0.22),
+        dark: UIColor(red: 0.949, green: 0.933, blue: 0.914, alpha: 0.24)
+    )
+    static let toggleTint = Color(uiColor: uiToggleTint)
+    static let swipeActionTint = Color(uiColor: uiSwipeActionTint)
+    /// Semantic status green — strictly for tiny Synced / Connected / Downloaded status dots & checkmarks.
+    static let statusGreen = Color(uiColor: uiStatusGreen)
     static let amber = Color(uiColor: uiAmber)
     static let amberFill = amber.opacity(0.14)
     static let crimson = Color(uiColor: uiCrimson)
@@ -87,8 +119,8 @@ enum QuillTheme {
         dark: UIColor.white.withAlphaComponent(0.08)
     )
     static let selectedRowFill = Color(
-        quillLight: UIColor(red: 0.067, green: 0.502, blue: 0.329, alpha: 0.12),
-        dark: UIColor(red: 0.349, green: 0.855, blue: 0.639, alpha: 0.16)
+        quillLight: UIColor(red: 0.110, green: 0.106, blue: 0.129, alpha: 0.085),
+        dark: UIColor(red: 0.949, green: 0.933, blue: 0.914, alpha: 0.11)
     )
 
     // Corvanib signature companion/floater tokens (matching macOS FloatingPill)
@@ -422,7 +454,7 @@ struct QuillAudioWaveView: View {
                 let weight = barWeight(for: index)
                 let normalized = CGFloat(min(1, max(0.08, level * weight * 3.8)))
                 Capsule()
-                    .fill(QuillTheme.emerald)
+                    .fill(QuillTheme.accent)
                     .frame(width: 2.5, height: 4 + normalized * 14)
             }
         }

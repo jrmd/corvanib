@@ -37,10 +37,10 @@ struct QuillIOSNotesListView: View {
                 } label: {
                     Image(systemName: "mic.fill")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(QuillTheme.emerald)
+                        .foregroundStyle(QuillTheme.accent)
                         .frame(width: 30, height: 30)
-                        .background(QuillTheme.emeraldFill, in: Circle())
-                        .overlay(Circle().strokeBorder(QuillTheme.emeraldStroke, lineWidth: 0.8))
+                        .background(QuillTheme.accentFill, in: Circle())
+                        .overlay(Circle().strokeBorder(QuillTheme.accentStroke, lineWidth: 0.8))
                 }
                 .accessibilityLabel("New Voice Note")
 
@@ -126,17 +126,17 @@ struct QuillIOSNotesListView: View {
                                 .font(.caption2.weight(.semibold).monospacedDigit())
                         }
                     }
-                    .foregroundStyle(controller.selectedTag != nil ? QuillTheme.emerald : QuillTheme.secondaryText)
+                    .foregroundStyle(controller.selectedTag != nil ? QuillTheme.accent : QuillTheme.secondaryText)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 9)
                     .background(
-                        controller.selectedTag != nil ? QuillTheme.emeraldFill : QuillTheme.elevatedSurface,
+                        controller.selectedTag != nil ? QuillTheme.accentFill : QuillTheme.elevatedSurface,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .strokeBorder(
-                                controller.selectedTag != nil ? QuillTheme.emeraldStroke : QuillTheme.cardStroke,
+                                controller.selectedTag != nil ? QuillTheme.accentStroke : QuillTheme.cardStroke,
                                 lineWidth: 0.8
                             )
                     )
@@ -153,21 +153,21 @@ struct QuillIOSNotesListView: View {
                     HStack(spacing: 5) {
                         Text("#\(activeTag)")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(QuillTheme.emerald)
+                            .foregroundStyle(QuillTheme.accent)
                         Button {
                             controller.selectTagFilter(nil)
                         } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 9.5, weight: .bold))
-                                .foregroundStyle(QuillTheme.emerald)
+                                .foregroundStyle(QuillTheme.secondaryText)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Clear tag filter")
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
-                    .background(QuillTheme.emeraldFill, in: Capsule())
-                    .overlay(Capsule().strokeBorder(QuillTheme.emeraldStroke, lineWidth: 0.75))
+                    .background(QuillTheme.accentFill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(QuillTheme.accentStroke, lineWidth: 0.75))
                     Spacer()
                 }
             }
@@ -188,10 +188,13 @@ struct QuillIOSNotesListView: View {
             List(selection: Binding(
                 get: { controller.selectedNoteID },
                 set: { newID in
+                    guard newID != controller.selectedNoteID else { return }
                     if let newID {
-                        controller.selectNote(newID, recordHistory: true)
+                        controller.selectNote(newID)
                     } else if horizontalSizeClass == .compact {
-                        controller.handleCompactReturnedToSidebar()
+                        if controller.preferredCompactColumn == .sidebar {
+                            controller.handleCompactReturnedToSidebar()
+                        }
                     } else {
                         controller.selectNote(nil)
                     }
@@ -218,7 +221,7 @@ struct QuillIOSNotesListView: View {
                                             systemImage: note.isPinned ? "pin.slash.fill" : "pin.fill"
                                         )
                                     }
-                                    .tint(QuillTheme.emerald)
+                                    .tint(QuillTheme.swipeActionTint)
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                     Button(role: .destructive) {
@@ -233,7 +236,7 @@ struct QuillIOSNotesListView: View {
                             if section.group == .pinned {
                                 Image(systemName: "pin.fill")
                                     .font(.caption2)
-                                    .foregroundStyle(QuillTheme.emerald)
+                                    .foregroundStyle(QuillTheme.secondaryText)
                             }
                             Text(QuillTheme.groupTitle(for: section.group))
                                 .font(.caption.weight(.semibold))
@@ -261,7 +264,7 @@ struct QuillIOSNotesListView: View {
                 if note.isPinned {
                     Image(systemName: "pin.fill")
                         .font(.caption2)
-                        .foregroundStyle(QuillTheme.emerald)
+                        .foregroundStyle(QuillTheme.secondaryText)
                 }
                 Text(note.displayTitle)
                     .font(.subheadline.weight(.semibold))
@@ -285,10 +288,10 @@ struct QuillIOSNotesListView: View {
                     ForEach(note.tags.prefix(3), id: \.self) { tag in
                         Text("#\(tag)")
                             .font(.caption2.weight(.medium))
-                            .foregroundStyle(QuillTheme.emerald)
+                            .foregroundStyle(QuillTheme.secondaryText)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(QuillTheme.emeraldFill, in: Capsule())
+                            .background(QuillTheme.pillFill, in: Capsule())
                     }
                     if note.tags.count > 3 {
                         Text("+\(note.tags.count - 3)")
@@ -317,7 +320,7 @@ struct QuillIOSNotesListView: View {
                     controller.selectTagFilter(nil)
                 }
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(QuillTheme.emerald)
+                .foregroundStyle(QuillTheme.accent)
             } else {
                 Text("No notes yet")
                     .font(.subheadline.weight(.semibold))
@@ -343,8 +346,8 @@ struct QuillIOSNotesListView: View {
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(QuillTheme.emerald)
-                    .foregroundStyle(.black)
+                    .tint(QuillTheme.accent)
+                    .foregroundStyle(QuillTheme.accentForeground)
                 }
             }
             Spacer()
@@ -416,7 +419,7 @@ struct QuillIOSNotesListView: View {
         case .syncing:
             ProgressView()
                 .controlSize(.mini)
-                .tint(QuillTheme.emerald)
+                .tint(QuillTheme.accent)
         case .offline, .pausedForActivity:
             Circle()
                 .fill(QuillTheme.amber)
@@ -427,7 +430,7 @@ struct QuillIOSNotesListView: View {
                 .frame(width: 7, height: 7)
         case .idle:
             Circle()
-                .fill(gitSync.notesConflicts.isEmpty ? QuillTheme.emerald : QuillTheme.amber)
+                .fill(gitSync.notesConflicts.isEmpty ? QuillTheme.statusGreen : QuillTheme.amber)
                 .frame(width: 7, height: 7)
         }
     }
@@ -467,7 +470,7 @@ private struct QuillIOSTagFilterSheet: View {
                             if controller.selectedTag == nil {
                                 Image(systemName: "checkmark")
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(QuillTheme.emerald)
+                                    .foregroundStyle(QuillTheme.accent)
                             }
                         }
                     }
@@ -488,7 +491,7 @@ private struct QuillIOSTagFilterSheet: View {
                                 HStack {
                                     Text("#\(item.tag)")
                                         .font(.body.weight(isSelected ? .semibold : .regular))
-                                        .foregroundStyle(isSelected ? QuillTheme.emerald : QuillTheme.text)
+                                        .foregroundStyle(isSelected ? QuillTheme.accent : QuillTheme.text)
                                     Spacer()
                                     Text("\(item.count)")
                                         .font(.caption.monospacedDigit())
@@ -496,7 +499,7 @@ private struct QuillIOSTagFilterSheet: View {
                                     if isSelected {
                                         Image(systemName: "checkmark")
                                             .font(.caption.weight(.bold))
-                                            .foregroundStyle(QuillTheme.emerald)
+                                            .foregroundStyle(QuillTheme.accent)
                                     }
                                 }
                             }
@@ -514,7 +517,7 @@ private struct QuillIOSTagFilterSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(QuillTheme.emerald)
+                        .foregroundStyle(QuillTheme.accent)
                 }
             }
         }

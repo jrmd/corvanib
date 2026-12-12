@@ -354,12 +354,32 @@ final class QuillIOSController: ObservableObject {
         NoteSummary.group(filteredNotes)
     }
 
+    var previousNavigationNote: NoteSummary? {
+        let currentID = activeDocument?.id
+        for id in navigationBackStack.reversed() {
+            if id != currentID, let match = notes.first(where: { $0.id == id }) {
+                return match
+            }
+        }
+        return nil
+    }
+
+    var nextNavigationNote: NoteSummary? {
+        let currentID = activeDocument?.id
+        for id in navigationForwardStack.reversed() {
+            if id != currentID, let match = notes.first(where: { $0.id == id }) {
+                return match
+            }
+        }
+        return nil
+    }
+
     var canGoBack: Bool {
-        !navigationBackStack.isEmpty
+        previousNavigationNote != nil
     }
 
     var canGoForward: Bool {
-        !navigationForwardStack.isEmpty
+        nextNavigationNote != nil
     }
 
     var wikilinkResolutionSignature: Set<String> {
@@ -487,14 +507,14 @@ final class QuillIOSController: ObservableObject {
         ensureLoaded()
         let standardized = fileURL.standardizedFileURL
         if let match = notes.first(where: { $0.fileURL.standardizedFileURL == standardized }) {
-            selectNote(match.id, recordHistory: true)
+            selectNote(match.id)
             return
         }
         Task { [weak self] in
             guard let self else { return }
             await self.reloadFromDisk(selectFirstIfNeeded: false)
             if let match = self.notes.first(where: { $0.fileURL.standardizedFileURL == standardized }) {
-                self.selectNote(match.id, recordHistory: true)
+                self.selectNote(match.id)
             }
         }
     }
@@ -562,7 +582,8 @@ final class QuillIOSController: ObservableObject {
         refreshActiveBacklinks()
     }
 
-    private func loadDocument(from summary: NoteSummary, bumpEditorToken: Bool) {
+    @discardableResult
+    private func loadDocument(from summary: NoteSummary, bumpEditorToken: Bool) -> Bool {
         do {
             let raw = try store.loadRawMarkdown(at: summary.fileURL)
             let doc = NoteMarkdownCodec.decode(raw, fileURL: summary.fileURL)
@@ -578,16 +599,22 @@ final class QuillIOSController: ObservableObject {
                 editorReloadToken = UUID()
             }
             refreshActiveBacklinks()
+            return true
         } catch {
             errorMessage = error.localizedDescription
+            return false
         }
     }
 
     // MARK: - Note Selection & CRUD
 
-    func selectNote(_ id: UUID?, recordHistory: Bool = true) {
+    /// Selects a note directly from the Notes list or external open.
+    /// Always clears reference-traversal Back/Forward history so breadcrumbs only appear
+    /// when following a `[[wikilink]]` or backlink.
+    func selectNote(_ id: UUID?) {
         guard let id else {
             flushPendingSave()
+            clearNavigationHistory()
             selectedNoteID = nil
             activeDocument = nil
             wikilinkAutocomplete = nil
@@ -606,9 +633,7 @@ final class QuillIOSController: ObservableObject {
         }
         flushPendingSave()
         guard let summary = notes.first(where: { $0.id == id }) else { return }
-        if recordHistory {
-            recordHistoryVisit(leaving: activeDocument?.id, entering: id)
-        }
+        clearNavigationHistory()
         showRawMarkdown = false
         wikilinkAutocomplete = nil
         loadDocument(from: summary, bumpEditorToken: true)
@@ -622,6 +647,7 @@ final class QuillIOSController: ObservableObject {
             cancelDictation()
         }
         flushPendingSave()
+        clearNavigationHistory()
         if selectedNoteID != nil {
             selectedNoteID = nil
         }
@@ -669,6 +695,8 @@ final class QuillIOSController: ObservableObject {
             }
             if recordHistory {
                 recordHistoryVisit(leaving: previousID, entering: created.id)
+            } else {
+                clearNavigationHistory()
             }
             selectedNoteID = created.id
             activeDocument = created
@@ -819,13 +847,14 @@ final class QuillIOSController: ObservableObject {
     }
 
     func openWikilink(target: String) {
+        guard !isDictating else { return }
         let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         wikilinkAutocomplete = nil
 
         if let resolved = NoteLinkIndex.resolve(target: trimmed, in: notes) {
             if resolved.id != activeDocument?.id {
-                selectNote(resolved.id, recordHistory: true)
+                navigateToReference(noteID: resolved.id)
             }
             return
         }
@@ -841,35 +870,79 @@ final class QuillIOSController: ObservableObject {
         }
     }
 
+    func openBacklink(_ backlink: NoteBacklink) {
+        guard !isDictating else { return }
+        guard backlink.source.id != activeDocument?.id else { return }
+        navigateToReference(noteID: backlink.source.id)
+    }
+
+    private func navigateToReference(noteID targetID: UUID) {
+        flushPendingSave()
+        guard let summary = notes.first(where: { $0.id == targetID }) else { return }
+        let previousID = activeDocument?.id
+        showRawMarkdown = false
+        wikilinkAutocomplete = nil
+        editorBridge?.dismissKeyboard()
+        guard loadDocument(from: summary, bumpEditorToken: true) else { return }
+        recordHistoryVisit(leaving: previousID, entering: summary.id)
+        selectedNoteID = summary.id
+        preferredCompactColumn = .detail
+    }
+
     func goBack() {
         guard !isDictating else { return }
-        while let targetID = navigationBackStack.popLast() {
-            guard targetID != activeDocument?.id,
-                  notes.contains(where: { $0.id == targetID }) else { continue }
-            if let currentID = activeDocument?.id, navigationForwardStack.last != currentID {
-                navigationForwardStack.append(currentID)
-                if navigationForwardStack.count > Self.maxNavigationHistoryDepth {
-                    navigationForwardStack.removeFirst(navigationForwardStack.count - Self.maxNavigationHistoryDepth)
+        flushPendingSave()
+        let currentID = activeDocument?.id
+        while let prevID = navigationBackStack.popLast() {
+            guard prevID != currentID,
+                  let summary = notes.first(where: { $0.id == prevID }) else { continue }
+            showRawMarkdown = false
+            wikilinkAutocomplete = nil
+            editorBridge?.dismissKeyboard()
+            if loadDocument(from: summary, bumpEditorToken: true) {
+                if let currentID, navigationForwardStack.last != currentID {
+                    navigationForwardStack.append(currentID)
+                    if navigationForwardStack.count > Self.maxNavigationHistoryDepth {
+                        navigationForwardStack.removeFirst(navigationForwardStack.count - Self.maxNavigationHistoryDepth)
+                    }
                 }
+                selectedNoteID = summary.id
+                preferredCompactColumn = .detail
+                return
             }
-            selectNote(targetID, recordHistory: false)
-            return
         }
     }
 
     func goForward() {
         guard !isDictating else { return }
-        while let targetID = navigationForwardStack.popLast() {
-            guard targetID != activeDocument?.id,
-                  notes.contains(where: { $0.id == targetID }) else { continue }
-            if let currentID = activeDocument?.id, navigationBackStack.last != currentID {
-                navigationBackStack.append(currentID)
-                if navigationBackStack.count > Self.maxNavigationHistoryDepth {
-                    navigationBackStack.removeFirst(navigationBackStack.count - Self.maxNavigationHistoryDepth)
+        flushPendingSave()
+        let currentID = activeDocument?.id
+        while let nextID = navigationForwardStack.popLast() {
+            guard nextID != currentID,
+                  let summary = notes.first(where: { $0.id == nextID }) else { continue }
+            showRawMarkdown = false
+            wikilinkAutocomplete = nil
+            editorBridge?.dismissKeyboard()
+            if loadDocument(from: summary, bumpEditorToken: true) {
+                if let currentID, navigationBackStack.last != currentID {
+                    navigationBackStack.append(currentID)
+                    if navigationBackStack.count > Self.maxNavigationHistoryDepth {
+                        navigationBackStack.removeFirst(navigationBackStack.count - Self.maxNavigationHistoryDepth)
+                    }
                 }
+                selectedNoteID = summary.id
+                preferredCompactColumn = .detail
+                return
             }
-            selectNote(targetID, recordHistory: false)
-            return
+        }
+    }
+
+    private func clearNavigationHistory() {
+        if !navigationBackStack.isEmpty {
+            navigationBackStack.removeAll()
+        }
+        if !navigationForwardStack.isEmpty {
+            navigationForwardStack.removeAll()
         }
     }
 
@@ -1002,7 +1075,6 @@ final class QuillIOSController: ObservableObject {
             flushPendingSave()
         }
         do {
-            let previousID = activeDocument?.id
             let copy = try store.duplicate(at: summary.fileURL)
             if let url = copy.fileURL {
                 lastSavedMarkdownByURL[url.standardizedFileURL] = NoteMarkdownCodec.encode(copy)
@@ -1011,7 +1083,7 @@ final class QuillIOSController: ObservableObject {
                 notes.sort(by: NoteSummary.defaultSortComparator)
                 fullTextByID[copy.id] = copy.body
             }
-            recordHistoryVisit(leaving: previousID, entering: copy.id)
+            clearNavigationHistory()
             selectedNoteID = copy.id
             activeDocument = copy
             preferredCompactColumn = .detail
