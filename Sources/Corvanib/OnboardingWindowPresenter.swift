@@ -75,8 +75,16 @@ enum DockPresence {
 
     private static func handleWindowBecameKey(_ window: NSWindow) {
         guard !active.isEmpty else { return }
-        guard let kind = dockIconKind(for: window) else { return }
-        BrandAssets.applyDockIcon(for: kind)
+        if let mappedReason = reason(for: window) {
+            guard active.contains(mappedReason) else { return }
+            recentOrder.removeAll { $0 == mappedReason }
+            recentOrder.append(mappedReason)
+            BrandAssets.applyDockIcon(for: dockIconKind(for: mappedReason))
+            return
+        }
+        if let kind = fallbackDockIconKind(for: window) {
+            BrandAssets.applyDockIcon(for: kind)
+        }
     }
 
     private static func handleWindowWillClose(_ window: NSWindow) {
@@ -88,12 +96,13 @@ enum DockPresence {
         if let key = NSApp.keyWindow,
            key !== closedWindow,
            key.isVisible,
-           let kind = dockIconKind(for: key) {
+           !key.isMiniaturized,
+           let kind = activeDockIconKind(for: key) {
             return kind
         }
 
-        for window in NSApp.orderedWindows where window !== closedWindow && window.isVisible {
-            if let kind = dockIconKind(for: window) {
+        for window in NSApp.orderedWindows where window !== closedWindow && window.isVisible && !window.isMiniaturized {
+            if let kind = activeDockIconKind(for: window) {
                 return kind
             }
         }
@@ -113,25 +122,38 @@ enum DockPresence {
         }
     }
 
-    private static func dockIconKind(for window: NSWindow) -> BrandAssets.DockIconKind? {
+    private static func activeDockIconKind(for window: NSWindow) -> BrandAssets.DockIconKind? {
+        if let mappedReason = reason(for: window) {
+            guard active.contains(mappedReason) else { return nil }
+            return dockIconKind(for: mappedReason)
+        }
+        return fallbackDockIconKind(for: window)
+    }
+
+    private static func reason(for window: NSWindow) -> Reason? {
         if let id = window.identifier?.rawValue {
             switch id {
-            case "conspiracy": return .conspiracy
-            case "talon": return .talon
+            case "conspiracy": return .murderMode
+            case "talon": return .screenshotEditor
             case "quill": return .quill
-            case "onboarding", "settings": return .corvanib
+            case "onboarding": return .onboarding
+            case "settings", "com_apple_SwiftUI_Settings_window": return .settings
             default: break
             }
         }
 
         // Fallbacks when a window is identified by toolbar or autosave name.
         if window.frameAutosaveName == "MurderModeWindow" {
-            return .conspiracy
+            return .murderMode
         }
         if window.toolbar?.identifier == NSToolbar.Identifier("TalonToolbar") {
-            return .talon
+            return .screenshotEditor
         }
 
+        return nil
+    }
+
+    private static func fallbackDockIconKind(for window: NSWindow) -> BrandAssets.DockIconKind? {
         // Ignore floating panels / status bar popovers so they don't overwrite the active feature icon.
         guard !(window is NSPanel),
               window.styleMask.contains(.titled),

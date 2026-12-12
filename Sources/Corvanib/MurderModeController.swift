@@ -1142,7 +1142,7 @@ final class MurderModeController: ObservableObject {
                     speaker: .you,
                     startSeconds: 4,
                     endSeconds: 18,
-                    text: "Thanks everyone for hopping on. Let's walk through the on-device Murder Mode pipeline and sign off on the Markdown handoff format before we cut the beta."
+                    text: "Thanks everyone for hopping on. Let's walk through the on-device Conspiracy pipeline and sign off on the Markdown handoff format before we cut the beta."
                 ),
                 MeetingTurn(
                     speaker: .remote(0),

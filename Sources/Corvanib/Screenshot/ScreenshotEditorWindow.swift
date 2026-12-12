@@ -49,12 +49,12 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         bindStateObservers()
         installKeyMonitorIfNeeded()
 
+        notifyVisibility(true)
+
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         NSRunningApplication.current.activate(options: [.activateAllWindows])
         win.orderFrontRegardless()
-
-        notifyVisibility(true)
     }
 
     func replaceState(_ newState: ScreenshotEditorState) {
