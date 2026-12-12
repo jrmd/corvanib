@@ -914,4 +914,112 @@ final class ScreenshotAnnotationTests: XCTestCase {
         ctx.draw(image, in: CGRect(x: -x, y: -invertedY, width: image.width, height: image.height))
         return (pixel[0], pixel[1], pixel[2], pixel[3])
     }
+
+    // MARK: - Frozen Display Snapshot Cropping
+
+    func testDisplaySnapshotPixelCropRectPrimaryRetinaAndSecondaryDisplay() {
+        // Primary display: 1440x900 @ 2x (2880x1800 px)
+        let primaryFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+
+        // Top-left 100x100 in AppKit coords (y = 800..900) maps to top-left (0, 0, 200, 200) pixels
+        let topLeft = ScreenshotRenderer.displaySnapshotPixelCropRect(
+            appKitSelectionRect: CGRect(x: 0, y: 800, width: 100, height: 100),
+            displayFrame: primaryFrame,
+            primaryScreenHeight: 900,
+            imageWidth: 2880,
+            imageHeight: 1800
+        )
+        XCTAssertEqual(topLeft, CGRect(x: 0, y: 0, width: 200, height: 200))
+
+        // Bottom-right 100x100 in AppKit coords (y = 0..100) maps to bottom-right (2680, 1600, 200, 200) pixels
+        let bottomRight = ScreenshotRenderer.displaySnapshotPixelCropRect(
+            appKitSelectionRect: CGRect(x: 1340, y: 0, width: 100, height: 100),
+            displayFrame: primaryFrame,
+            primaryScreenHeight: 900,
+            imageWidth: 2880,
+            imageHeight: 1800
+        )
+        XCTAssertEqual(bottomRight, CGRect(x: 2680, y: 1600, width: 200, height: 200))
+
+        // Secondary 1x display positioned to the left and slightly above the primary display:
+        // CG global frame (-1920, -180, 1920, 1080) <-> AppKit frame (-1920, 0, 1920, 1080)
+        let secondaryFrame = CGRect(x: -1920, y: -180, width: 1920, height: 1080)
+        let secondaryTopLeft = ScreenshotRenderer.displaySnapshotPixelCropRect(
+            appKitSelectionRect: CGRect(x: -1920, y: 930, width: 200, height: 150),
+            displayFrame: secondaryFrame,
+            primaryScreenHeight: 900,
+            imageWidth: 1920,
+            imageHeight: 1080
+        )
+        XCTAssertEqual(secondaryTopLeft, CGRect(x: 0, y: 0, width: 200, height: 150))
+
+        // Selection completely outside the display returns nil
+        let disjoint = ScreenshotRenderer.displaySnapshotPixelCropRect(
+            appKitSelectionRect: CGRect(x: 500, y: 200, width: 100, height: 100),
+            displayFrame: secondaryFrame,
+            primaryScreenHeight: 900,
+            imageWidth: 1920,
+            imageHeight: 1080
+        )
+        XCTAssertNil(disjoint)
+    }
+
+    func testCropDisplaySnapshotPreservesExactQuadrantPixels() throws {
+        // 40x20 pixel image representing a 20x10 logical display @ 2x:
+        // Top-left quadrant = red, top-right = green, bottom-left = blue, bottom-right = yellow.
+        let width = 40
+        let height = 20
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                let isRight = x >= width / 2
+                let isBottom = y >= height / 2
+                switch (isBottom, isRight) {
+                case (false, false): // top-left: red
+                    bytes[offset] = 255; bytes[offset + 1] = 0; bytes[offset + 2] = 0; bytes[offset + 3] = 255
+                case (false, true):  // top-right: green
+                    bytes[offset] = 0; bytes[offset + 1] = 255; bytes[offset + 2] = 0; bytes[offset + 3] = 255
+                case (true, false):  // bottom-left: blue
+                    bytes[offset] = 0; bytes[offset + 1] = 0; bytes[offset + 2] = 255; bytes[offset + 3] = 255
+                case (true, true):   // bottom-right: yellow
+                    bytes[offset] = 255; bytes[offset + 1] = 255; bytes[offset + 2] = 0; bytes[offset + 3] = 255
+                }
+            }
+        }
+        let snapshot = try imageFromRGBA(bytes: bytes, width: width, height: height)
+        let displayFrame = CGRect(x: 0, y: 0, width: 20, height: 10)
+
+        // Select top-right quadrant in AppKit coordinates (x: 10..20, y: 5..10)
+        let croppedTopRight = try XCTUnwrap(
+            ScreenshotRenderer.cropDisplaySnapshot(
+                snapshot,
+                appKitSelectionRect: CGRect(x: 10, y: 5, width: 10, height: 5),
+                displayFrame: displayFrame,
+                primaryScreenHeight: 10
+            )
+        )
+        XCTAssertEqual(croppedTopRight.width, 20)
+        XCTAssertEqual(croppedTopRight.height, 10)
+        let topRightPixel = try pixelRGBA(in: croppedTopRight, x: 5, y: 5)
+        XCTAssertEqual(topRightPixel.r, 0)
+        XCTAssertEqual(topRightPixel.g, 255)
+        XCTAssertEqual(topRightPixel.b, 0)
+
+        // Select bottom-left quadrant in AppKit coordinates (x: 0..10, y: 0..5)
+        let croppedBottomLeft = try XCTUnwrap(
+            ScreenshotRenderer.cropDisplaySnapshot(
+                snapshot,
+                appKitSelectionRect: CGRect(x: 0, y: 0, width: 10, height: 5),
+                displayFrame: displayFrame,
+                primaryScreenHeight: 10
+            )
+        )
+        XCTAssertEqual(croppedBottomLeft.width, 20)
+        XCTAssertEqual(croppedBottomLeft.height, 10)
+        let bottomLeftPixel = try pixelRGBA(in: croppedBottomLeft, x: 5, y: 5)
+        XCTAssertEqual(bottomLeftPixel.r, 0)
+        XCTAssertEqual(bottomLeftPixel.g, 0)
+        XCTAssertEqual(bottomLeftPixel.b, 255)
+    }
 }

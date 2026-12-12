@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import CorvanibCore
 import ScreenCaptureKit
 import SwiftUI
 
@@ -10,6 +11,16 @@ struct CapturedScreenshot: Sendable {
     let displayScale: CGFloat
     let logicalSize: CGSize // pixelSize / displayScale
     let sourceScreenFrame: CGRect
+}
+
+struct FrozenDisplaySnapshot: Sendable {
+    let displayID: CGDirectDisplayID
+    let image: CGImage
+    let displayScale: CGFloat
+    /// Display bounds in CoreGraphics global coordinates (top-left origin, matching `SCDisplay.frame`).
+    let displayFrame: CGRect
+    /// Display bounds in AppKit global coordinates (bottom-left origin, matching `NSScreen.frame`).
+    let screenFrame: CGRect
 }
 
 enum ScreenshotCaptureMode: String, CaseIterable, Sendable {
@@ -51,6 +62,7 @@ enum ScreenshotPermissionPrompt {
     )!
 
     private static var activePanel: NSPanel?
+    private static var activeCloseObserver: NSObjectProtocol?
 
     static func openSystemSettings() {
         NSWorkspace.shared.open(settingsURL)
@@ -70,7 +82,8 @@ enum ScreenshotPermissionPrompt {
             defer: false
         )
         panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
+        panel.titlebarAppearsTransparent = false
+        panel.titlebarSeparatorStyle = .none
         panel.isMovableByWindowBackground = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -78,11 +91,38 @@ enum ScreenshotPermissionPrompt {
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
 
+        if let oldObserver = activeCloseObserver {
+            NotificationCenter.default.removeObserver(oldObserver)
+            activeCloseObserver = nil
+        }
+
         let dismiss: () -> Void = { [weak panel] in
             panel?.orderOut(nil)
+            panel?.contentView = nil
             panel?.close()
             if activePanel === panel {
                 activePanel = nil
+            }
+            if let observer = activeCloseObserver {
+                NotificationCenter.default.removeObserver(observer)
+                activeCloseObserver = nil
+            }
+        }
+
+        activeCloseObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: panel,
+            queue: .main
+        ) { [weak panel] _ in
+            MainActor.assumeIsolated {
+                panel?.contentView = nil
+                if activePanel === panel {
+                    activePanel = nil
+                }
+                if let observer = activeCloseObserver {
+                    NotificationCenter.default.removeObserver(observer)
+                    activeCloseObserver = nil
+                }
             }
         }
 
@@ -301,7 +341,11 @@ final class ScreenshotCaptureCoordinator {
     }
 
     /// Checks/requests permission; if denied, returns `.permissionDenied` without looping.
-    func capture(initialMode: ScreenshotCaptureMode = .region) async -> Result<CapturedScreenshot, ScreenshotCaptureError> {
+    func capture(
+        initialMode: ScreenshotCaptureMode = .region,
+        waitForMenuDismissal: Bool = false,
+        onOverlayPresented: (@MainActor () -> Void)? = nil
+    ) async -> Result<CapturedScreenshot, ScreenshotCaptureError> {
         cancel()
 
         guard Self.hasScreenRecordingPermission() else {
@@ -310,6 +354,11 @@ final class ScreenshotCaptureCoordinator {
                 _ = CGRequestScreenCaptureAccess()
             }
             return .failure(.permissionDenied)
+        }
+
+        if waitForMenuDismissal {
+            await waitForMenuBarDismissal()
+            guard !Task.isCancelled else { return .failure(.cancelled) }
         }
 
         let shareableContent: SCShareableContent
@@ -322,6 +371,8 @@ final class ScreenshotCaptureCoordinator {
             return .failure(.captureFailed(error.localizedDescription))
         }
 
+        guard !Task.isCancelled else { return .failure(.cancelled) }
+
         if initialMode == .fullScreen {
             guard let targetScreen = ScreenshotGeometry.screen(containing: NSEvent.mouseLocation) else {
                 return .failure(.captureFailed("No active display found."))
@@ -329,24 +380,54 @@ final class ScreenshotCaptureCoordinator {
             return await captureFullScreen(on: targetScreen, content: shareableContent)
         }
 
+        // Snapshot every display BEFORE presenting or activating the overlay so open menus,
+        // popovers (including Corvanib's own MenuBarExtra), dropdowns, and hover states stay frozen.
+        var frozenDisplays: [CGDirectDisplayID: FrozenDisplaySnapshot]
+        switch await captureFrozenDisplays(content: shareableContent) {
+        case .success(let snapshots):
+            frozenDisplays = snapshots
+        case .failure(let error):
+            return .failure(error)
+        }
+
+        guard !Task.isCancelled else { return .failure(.cancelled) }
+
         let candidates = buildWindowCandidates(from: shareableContent, excludingWindowIDs: [])
-        let outcome = await runOverlaySelection(initialMode: initialMode, candidates: candidates)
+        let outcome = await runOverlaySelection(
+            initialMode: initialMode,
+            candidates: candidates,
+            frozenDisplays: frozenDisplays,
+            onOverlayPresented: onOverlayPresented
+        )
 
         switch outcome {
         case .cancelled:
+            frozenDisplays.removeAll()
             restorePreviousApplication()
             return .failure(.cancelled)
 
         case .region(let appKitRect, let screen):
-            // Let WindowServer composite one clean frame after overlays are ordered out.
+            if let cropped = cropFrozenRegion(appKitRect, on: screen, from: frozenDisplays) {
+                frozenDisplays.removeAll()
+                return .success(cropped)
+            }
+            frozenDisplays.removeAll()
+            // Fallback if the target display had no frozen snapshot.
             await waitForOverlayDismissal()
             return await captureRegion(appKitRect, on: screen, content: shareableContent)
 
         case .window(let candidate):
+            frozenDisplays.removeAll()
+            restorePreviousApplication()
             await waitForOverlayDismissal()
             return await captureWindow(candidate)
 
         case .fullScreen(let screen):
+            if let snapshot = frozenSnapshot(for: screen, in: frozenDisplays) {
+                frozenDisplays.removeAll()
+                return .success(makeCapturedScreenshot(from: snapshot))
+            }
+            frozenDisplays.removeAll()
             await waitForOverlayDismissal()
             return await captureFullScreen(on: screen, content: shareableContent)
         }
@@ -363,7 +444,9 @@ final class ScreenshotCaptureCoordinator {
 
     private func runOverlaySelection(
         initialMode: ScreenshotCaptureMode,
-        candidates: [CaptureWindowCandidate]
+        candidates: [CaptureWindowCandidate],
+        frozenDisplays: [CGDirectDisplayID: FrozenDisplaySnapshot],
+        onOverlayPresented: (@MainActor () -> Void)?
     ) async -> CaptureOverlayOutcome {
         let frontmost = NSWorkspace.shared.frontmostApplication
         if let frontmost,
@@ -379,7 +462,9 @@ final class ScreenshotCaptureCoordinator {
                 self.activeContinuation = continuation
                 let session = CaptureOverlaySession(
                     initialMode: initialMode,
-                    windowCandidates: candidates
+                    windowCandidates: candidates,
+                    frozenDisplays: frozenDisplays,
+                    onOverlayPresented: onOverlayPresented
                 ) { [weak self] outcome in
                     guard let self else { return }
                     self.activeSession = nil
@@ -413,6 +498,11 @@ final class ScreenshotCaptureCoordinator {
     private func waitForOverlayDismissal() async {
         await Task.yield()
         try? await Task.sleep(for: .milliseconds(40))
+    }
+
+    private func waitForMenuBarDismissal() async {
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(60))
     }
 
     // MARK: - Window Candidate Filtering
@@ -484,6 +574,150 @@ final class ScreenshotCaptureCoordinator {
             }
         }
         return order
+    }
+
+    // MARK: - Frozen Display Snapshots
+
+    private func captureFrozenDisplays(
+        content: SCShareableContent
+    ) async -> Result<[CGDirectDisplayID: FrozenDisplaySnapshot], ScreenshotCaptureError> {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return .success([:]) }
+
+        struct CaptureJob {
+            let displayID: CGDirectDisplayID
+            let filter: SCContentFilter
+            let config: SCStreamConfiguration
+            let scale: CGFloat
+            let displayFrame: CGRect
+            let screenFrame: CGRect
+        }
+
+        var jobs: [CaptureJob] = []
+        jobs.reserveCapacity(screens.count)
+
+        for screen in screens {
+            guard let display = matchingDisplay(for: screen, in: content) else { continue }
+            let displayID = ScreenshotGeometry.displayID(for: screen) ?? display.displayID
+            let scale = max(1, screen.backingScaleFactor)
+
+            let config = SCStreamConfiguration()
+            config.sourceRect = CGRect(origin: .zero, size: display.frame.size)
+            config.width = max(1, Int(round(display.frame.width * scale)))
+            config.height = max(1, Int(round(display.frame.height * scale)))
+            config.scalesToFit = true
+            config.showsCursor = false
+
+            let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+            jobs.append(
+                CaptureJob(
+                    displayID: displayID,
+                    filter: filter,
+                    config: config,
+                    scale: scale,
+                    displayFrame: display.frame,
+                    screenFrame: screen.frame
+                )
+            )
+        }
+
+        guard !jobs.isEmpty else { return .success([:]) }
+
+        var snapshots: [CGDirectDisplayID: FrozenDisplaySnapshot] = [:]
+        var permissionDenied = false
+
+        await withTaskGroup(of: (CGDirectDisplayID, Result<FrozenDisplaySnapshot, Error>).self) { group in
+            for job in jobs {
+                group.addTask {
+                    do {
+                        let image = try await SCScreenshotManager.captureImage(
+                            contentFilter: job.filter,
+                            configuration: job.config
+                        )
+                        let snapshot = FrozenDisplaySnapshot(
+                            displayID: job.displayID,
+                            image: image,
+                            displayScale: job.scale,
+                            displayFrame: job.displayFrame,
+                            screenFrame: job.screenFrame
+                        )
+                        return (job.displayID, .success(snapshot))
+                    } catch {
+                        return (job.displayID, .failure(error))
+                    }
+                }
+            }
+
+            for await (displayID, result) in group {
+                switch result {
+                case .success(let snapshot):
+                    snapshots[displayID] = snapshot
+                case .failure(let error):
+                    if Self.isPermissionError(error) {
+                        permissionDenied = true
+                    }
+                }
+            }
+        }
+
+        if permissionDenied {
+            return .failure(.permissionDenied)
+        }
+        return .success(snapshots)
+    }
+
+    private func frozenSnapshot(
+        for screen: NSScreen,
+        in frozenDisplays: [CGDirectDisplayID: FrozenDisplaySnapshot]
+    ) -> FrozenDisplaySnapshot? {
+        if let displayID = ScreenshotGeometry.displayID(for: screen),
+           let exact = frozenDisplays[displayID] {
+            return exact
+        }
+        return frozenDisplays.values.first { $0.screenFrame.equalTo(screen.frame) }
+    }
+
+    private func cropFrozenRegion(
+        _ appKitRect: CGRect,
+        on preferredScreen: NSScreen,
+        from frozenDisplays: [CGDirectDisplayID: FrozenDisplaySnapshot]
+    ) -> CapturedScreenshot? {
+        let targetScreen = ScreenshotGeometry.screen(mostIntersecting: appKitRect) ?? preferredScreen
+        guard let snapshot = frozenSnapshot(for: targetScreen, in: frozenDisplays) else { return nil }
+
+        let primaryHeight = ScreenshotGeometry.primaryScreenHeight()
+        guard let cropped = ScreenshotRenderer.cropDisplaySnapshot(
+            snapshot.image,
+            appKitSelectionRect: appKitRect,
+            displayFrame: snapshot.displayFrame,
+            primaryScreenHeight: primaryHeight
+        ) else {
+            return nil
+        }
+
+        let logicalSize = CGSize(
+            width: CGFloat(cropped.width) / snapshot.displayScale,
+            height: CGFloat(cropped.height) / snapshot.displayScale
+        )
+        return CapturedScreenshot(
+            image: cropped,
+            displayScale: snapshot.displayScale,
+            logicalSize: logicalSize,
+            sourceScreenFrame: snapshot.screenFrame
+        )
+    }
+
+    private func makeCapturedScreenshot(from snapshot: FrozenDisplaySnapshot) -> CapturedScreenshot {
+        let logicalSize = CGSize(
+            width: CGFloat(snapshot.image.width) / snapshot.displayScale,
+            height: CGFloat(snapshot.image.height) / snapshot.displayScale
+        )
+        return CapturedScreenshot(
+            image: snapshot.image,
+            displayScale: snapshot.displayScale,
+            logicalSize: logicalSize,
+            sourceScreenFrame: snapshot.screenFrame
+        )
     }
 
     // MARK: - ScreenCaptureKit Execution

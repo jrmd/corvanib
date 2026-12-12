@@ -4,17 +4,19 @@ import CorvanibCore
 import SwiftUI
 
 @MainActor
-final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
+final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     private static let minimumSize = NSSize(width: 820, height: 520)
     private static let topHeaderHeight: CGFloat = 52
     private static let stageHorizontalChrome: CGFloat = 128
     private static let stageVerticalChrome: CGFloat = 160
+    private static let actionsToolbarItemID = NSToolbarItem.Identifier("TalonHeaderActions")
 
     private var state: ScreenshotEditorState
     private let onVisibilityChanged: @MainActor (Bool) -> Void
 
     private var window: NSWindow?
     private var hostingView: NSHostingView<ScreenshotEditorRootView>?
+    private var toolbarActionsView: TalonToolbarActionsView?
     private var pinnedCancellable: AnyCancellable?
     private var keyMonitor: Any?
     private var isCurrentlyVisible = false
@@ -62,10 +64,7 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
     func replaceState(_ newState: ScreenshotEditorState) {
         state = newState
         if let window {
-            let root = ScreenshotEditorRootView(state: newState) { [weak self] in
-                guard let self else { return }
-                self.state.saveAs(relativeTo: self.window)
-            }
+            let root = ScreenshotEditorRootView(state: newState)
             if let hostingView {
                 hostingView.rootView = root
             } else {
@@ -77,6 +76,7 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
                 window.contentView = makeGlassContainer(hosting: hosting, frame: bounds)
                 hostingView = hosting
             }
+            toolbarActionsView?.bind(to: newState)
             let frame = Self.preferredWindowFrame(for: newState.screenshot)
             window.setFrame(frame, display: true, animate: false)
             applyPinnedState(newState.isPinned, to: window)
@@ -91,10 +91,17 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         if let window {
             window.delegate = nil
             window.orderOut(nil)
+            window.toolbar?.delegate = nil
+            window.toolbar = nil
+            if let glass = window.contentView as? NSGlassEffectView {
+                glass.contentView = nil
+            }
+            window.contentView = nil
             window.close()
         }
         window = nil
         hostingView = nil
+        toolbarActionsView = nil
         notifyVisibility(false)
     }
 
@@ -105,10 +112,49 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         removeKeyMonitor()
         pinnedCancellable?.cancel()
         pinnedCancellable = nil
-        window?.delegate = nil
+        let closing = notification.object as? NSWindow ?? window
+        closing?.delegate = nil
+        closing?.toolbar?.delegate = nil
+        closing?.toolbar = nil
+        if let glass = closing?.contentView as? NSGlassEffectView {
+            glass.contentView = nil
+        }
+        closing?.contentView = nil
         window = nil
         hostingView = nil
+        toolbarActionsView = nil
         notifyVisibility(false)
+    }
+
+    // MARK: - NSToolbarDelegate
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.actionsToolbarItemID]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.actionsToolbarItemID]
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        guard itemIdentifier == Self.actionsToolbarItemID else { return nil }
+        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+        item.isBordered = false
+        item.visibilityPriority = .high
+        let view: TalonToolbarActionsView
+        if let existing = toolbarActionsView {
+            view = existing
+        } else {
+            let created = makeToolbarActionsView(for: state)
+            toolbarActionsView = created
+            view = created
+        }
+        item.view = view
+        return item
     }
 
     // MARK: - Window Construction & Sizing
@@ -124,7 +170,9 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         win.title = String(localized: "Talon", comment: "Window title for the Talon screenshot annotation editor.")
         win.identifier = NSUserInterfaceItemIdentifier("talon")
         win.titleVisibility = .hidden
-        win.titlebarAppearsTransparent = true
+        // Keep `titlebarAppearsTransparent = false` to avoid a macOS WindowServer bug where
+        // dragging across mixed-scale displays teleports the window off the cursor.
+        win.titlebarAppearsTransparent = false
         win.titlebarSeparatorStyle = .none
         win.isOpaque = false
         win.backgroundColor = .clear
@@ -134,20 +182,22 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         win.minSize = Self.minimumSize
         win.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
 
-        // Unified empty toolbar centers the macOS 26 traffic lights vertically inside the 52pt TalonTopBar.
+        // Unified 52pt toolbar centers the traffic lights on one horizontal line with the Talon
+        // brand mark and hosts native AppKit NSButton controls directly in NSToolbarView so every
+        // button receives clicks while `titlebarAppearsTransparent = false` keeps dragging rock-solid.
+        toolbarActionsView = makeToolbarActionsView(for: state)
         let toolbar = NSToolbar(identifier: NSToolbar.Identifier("TalonToolbar"))
         toolbar.allowsUserCustomization = false
+        toolbar.allowsDisplayModeCustomization = false
         toolbar.displayMode = .iconOnly
+        toolbar.delegate = self
         win.toolbar = toolbar
         win.toolbarStyle = .unified
 
         win.delegate = self
 
         let contentBounds = NSRect(origin: .zero, size: frame.size)
-        let root = ScreenshotEditorRootView(state: state) { [weak self] in
-            guard let self else { return }
-            self.state.saveAs(relativeTo: self.window)
-        }
+        let root = ScreenshotEditorRootView(state: state)
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []
         hosting.frame = contentBounds
@@ -155,11 +205,19 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         hostingView = hosting
 
         win.contentView = makeGlassContainer(hosting: hosting, frame: contentBounds)
+
         win.setFrame(frame, display: true)
         #if DEBUG
         applyDebugAppearance(to: win)
         #endif
         return win
+    }
+
+    private func makeToolbarActionsView(for state: ScreenshotEditorState) -> TalonToolbarActionsView {
+        TalonToolbarActionsView(state: state) { [weak self] in
+            guard let self else { return }
+            self.state.saveAs(relativeTo: self.window)
+        }
     }
 
     private func makeGlassContainer(hosting: NSView, frame: NSRect) -> NSGlassEffectView {
@@ -391,11 +449,672 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
     }
 }
 
+// MARK: - Native AppKit Toolbar Actions Cluster
+
+/// Native AppKit `NSButton`-backed trailing header controls hosted directly inside Talon's unified
+/// `NSToolbar`. Using real `NSControl`s avoids macOS 26/27 `NSToolbarItemViewer` click interception
+/// and `GlassEffectContainer` width clipping while matching Talon's exact visual design.
+@MainActor
+private final class TalonToolbarActionsView: NSView {
+    private weak var state: ScreenshotEditorState?
+    private let onSaveAs: () -> Void
+    private var cancellables: Set<AnyCancellable> = []
+
+    private let undoButton: TalonInnerCapsuleButton
+    private let redoButton: TalonInnerCapsuleButton
+    private let undoRedoCapsule: TalonSplitCapsuleContainer
+    private let pinButton: TalonStandaloneCapsuleButton
+    private let saveButton: TalonInnerCapsuleButton
+    private let saveMenuButton: TalonInnerCapsuleButton
+    private let saveSplitCapsule: TalonSplitCapsuleContainer
+    private let copyButton: TalonStandaloneCapsuleButton
+    private let copyAndCloseButton: TalonPrimaryCapsuleButton
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    init(state: ScreenshotEditorState, onSaveAs: @escaping () -> Void) {
+        self.onSaveAs = onSaveAs
+
+        undoButton = TalonInnerCapsuleButton(
+            symbolName: "arrow.uturn.backward",
+            symbolPointSize: 12,
+            symbolWeight: .semibold,
+            title: nil,
+            fixedWidth: 28
+        )
+        redoButton = TalonInnerCapsuleButton(
+            symbolName: "arrow.uturn.forward",
+            symbolPointSize: 12,
+            symbolWeight: .semibold,
+            title: nil,
+            fixedWidth: 28
+        )
+        undoRedoCapsule = TalonSplitCapsuleContainer(leading: undoButton, trailing: redoButton)
+
+        pinButton = TalonStandaloneCapsuleButton(
+            symbolName: "pin",
+            title: String(localized: "Pin", comment: "Toggle button to float the Talon window above other windows.")
+        )
+
+        saveButton = TalonInnerCapsuleButton(
+            symbolName: "square.and.arrow.down",
+            symbolPointSize: 11.5,
+            symbolWeight: .semibold,
+            title: String(localized: "Save", comment: "Quick-save screenshot PNG button."),
+            leadingPadding: 9,
+            trailingPadding: 7
+        )
+        saveMenuButton = TalonInnerCapsuleButton(
+            symbolName: "chevron.down",
+            symbolPointSize: 9,
+            symbolWeight: .bold,
+            title: nil,
+            fixedWidth: 22,
+            secondaryTint: true
+        )
+        saveSplitCapsule = TalonSplitCapsuleContainer(leading: saveButton, trailing: saveMenuButton)
+
+        copyButton = TalonStandaloneCapsuleButton(
+            symbolName: "doc.on.doc",
+            title: String(localized: "Copy", comment: "Copy annotated screenshot to clipboard button.")
+        )
+
+        copyAndCloseButton = TalonPrimaryCapsuleButton(
+            title: String(localized: "Copy & Close", comment: "Primary button that copies the screenshot and closes the editor."),
+            shortcutHint: "⌘↵"
+        )
+
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        undoButton.toolTip = String(localized: "Undo (⌘Z)", comment: "Tooltip for Undo annotation button.")
+        redoButton.toolTip = String(localized: "Redo (⇧⌘Z)", comment: "Tooltip for Redo annotation button.")
+        saveButton.toolTip = String(localized: "Save PNG (⌘S)", comment: "Tooltip for saving the screenshot directly to the screenshots folder.")
+        saveMenuButton.toolTip = String(localized: "Save options (⇧⌘S for Save As…)", comment: "Tooltip for Save menu chevron.")
+        copyButton.toolTip = String(localized: "Copy PNG (⌘C)", comment: "Tooltip for copying the screenshot to clipboard.")
+        copyAndCloseButton.toolTip = String(localized: "Copy & Close (⌘↵)", comment: "Tooltip for copying the screenshot and closing the editor.")
+
+        undoButton.onClick = { [weak self] in self?.state?.undo() }
+        redoButton.onClick = { [weak self] in self?.state?.redo() }
+        pinButton.onClick = { [weak self] in self?.state?.isPinned.toggle() }
+        saveButton.onClick = { [weak self] in self?.state?.saveQuick() }
+        saveMenuButton.onClick = { [weak self] in self?.presentSaveMenu() }
+        copyButton.onClick = { [weak self] in self?.state?.copyToClipboard() }
+        copyAndCloseButton.onClick = { [weak self] in
+            guard let state = self?.state else { return }
+            if state.selectedTool == .crop && state.draftCropRect != nil {
+                state.applyCrop()
+            }
+            state.copyAndClose()
+        }
+
+        let stack = NSStackView(views: [
+            undoRedoCapsule,
+            pinButton,
+            saveSplitCapsule,
+            copyButton,
+            copyAndCloseButton,
+        ])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heightAnchor.constraint(equalToConstant: 36),
+        ])
+
+        bind(to: state)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func bind(to newState: ScreenshotEditorState) {
+        cancellables.removeAll()
+        state = newState
+        applyState(canUndo: newState.canUndo, canRedo: newState.canRedo, isPinned: newState.isPinned)
+
+        newState.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, let s = self.state else { return }
+                self.applyState(canUndo: s.canUndo, canRedo: s.canRedo, isPinned: s.isPinned)
+            }
+            .store(in: &cancellables)
+    }
+
+    private var lastAppliedState: (canUndo: Bool, canRedo: Bool, isPinned: Bool)?
+
+    private func applyState(canUndo: Bool, canRedo: Bool, isPinned: Bool) {
+        if let last = lastAppliedState, last == (canUndo, canRedo, isPinned) {
+            return
+        }
+        lastAppliedState = (canUndo, canRedo, isPinned)
+        undoButton.isEnabled = canUndo
+        redoButton.isEnabled = canRedo
+        pinButton.isAccentHighlighted = isPinned
+        pinButton.symbolName = isPinned ? "pin.fill" : "pin"
+        pinButton.toolTip = isPinned
+            ? String(localized: "Unpin window", comment: "Tooltip to stop floating the screenshot editor above other windows.")
+            : String(localized: "Pin on top", comment: "Tooltip to float the screenshot editor above other windows.")
+    }
+
+    private func presentSaveMenu() {
+        let menu = NSMenu()
+        let quick = NSMenuItem(
+            title: String(localized: "Save (⌘S)", comment: "Menu item to save screenshot to default folder."),
+            action: #selector(handleMenuQuickSave),
+            keyEquivalent: ""
+        )
+        quick.target = self
+        menu.addItem(quick)
+
+        let saveAs = NSMenuItem(
+            title: String(localized: "Save As… (⇧⌘S)", comment: "Menu item to open Save As panel for screenshot."),
+            action: #selector(handleMenuSaveAs),
+            keyEquivalent: ""
+        )
+        saveAs.target = self
+        menu.addItem(saveAs)
+
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: saveMenuButton.bounds.height + 4), in: saveMenuButton)
+    }
+
+    @objc private func handleMenuQuickSave() {
+        state?.saveQuick()
+    }
+
+    @objc private func handleMenuSaveAs() {
+        onSaveAs()
+    }
+}
+
+@MainActor
+private final class TalonSplitCapsuleContainer: NSView {
+    private let divider = NSView()
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    init(leading: NSView, trailing: NSView) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.masksToBounds = true
+
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        divider.wantsLayer = true
+
+        let row = NSStackView(views: [leading, divider, trailing])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 2
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 30),
+            divider.widthAnchor.constraint(equalToConstant: 1),
+            divider.heightAnchor.constraint(equalToConstant: 14),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+
+        updateChrome()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateChrome()
+    }
+
+    private func updateChrome() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        layer?.backgroundColor = (isDark
+            ? NSColor.white.withAlphaComponent(0.10)
+            : NSColor.white.withAlphaComponent(0.74)).cgColor
+        layer?.borderWidth = 0.85
+        layer?.borderColor = (isDark
+            ? NSColor.white.withAlphaComponent(0.18)
+            : NSColor.black.withAlphaComponent(0.14)).cgColor
+        divider.layer?.backgroundColor = (isDark
+            ? NSColor.white.withAlphaComponent(0.14)
+            : NSColor.black.withAlphaComponent(0.12)).cgColor
+    }
+}
+
+@MainActor
+private final class TalonInnerCapsuleButton: NSButton {
+    var onClick: (() -> Void)?
+    private let symbolName: String
+    private let symbolPointSize: CGFloat
+    private let symbolWeight: NSFont.Weight
+    private let labelTitle: String?
+    private let fixedWidth: CGFloat?
+    private let leadingPadding: CGFloat
+    private let trailingPadding: CGFloat
+    private let secondaryTint: Bool
+    private var isHovered = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override var isEnabled: Bool {
+        didSet { updateAppearance() }
+    }
+
+    init(
+        symbolName: String,
+        symbolPointSize: CGFloat,
+        symbolWeight: NSFont.Weight,
+        title: String?,
+        fixedWidth: CGFloat? = nil,
+        leadingPadding: CGFloat = 0,
+        trailingPadding: CGFloat = 0,
+        secondaryTint: Bool = false
+    ) {
+        self.symbolName = symbolName
+        self.symbolPointSize = symbolPointSize
+        self.symbolWeight = symbolWeight
+        self.labelTitle = title
+        self.fixedWidth = fixedWidth
+        self.leadingPadding = leadingPadding
+        self.trailingPadding = trailingPadding
+        self.secondaryTint = secondaryTint
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isBordered = false
+        bezelStyle = .regularSquare
+        setButtonType(.momentaryChange)
+        focusRingType = .none
+        wantsLayer = true
+        layer?.masksToBounds = true
+        target = self
+        action = #selector(handleAction)
+        if let fixedWidth {
+            widthAnchor.constraint(equalToConstant: fixedWidth).isActive = true
+        }
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
+        updateAppearance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        if let fixedWidth {
+            return NSSize(width: fixedWidth, height: 24)
+        }
+        let base = super.intrinsicContentSize
+        return NSSize(width: ceil(base.width) + leadingPadding + trailingPadding, height: 24)
+    }
+
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        updateAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        updateAppearance()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    @objc private func handleAction() {
+        onClick?()
+    }
+
+    private func updateAppearance() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        alphaValue = isEnabled ? 1.0 : 0.34
+        let hoverFill = isDark
+            ? NSColor.white.withAlphaComponent(0.12)
+            : NSColor.black.withAlphaComponent(0.075)
+        layer?.backgroundColor = (isHovered && isEnabled) ? hoverFill.cgColor : NSColor.clear.cgColor
+
+        let fg: NSColor
+        if secondaryTint {
+            fg = isDark ? NSColor.white.withAlphaComponent(0.68) : NSColor.black.withAlphaComponent(0.56)
+        } else {
+            fg = isDark ? NSColor(calibratedRed: 0.96, green: 0.95, blue: 0.93, alpha: 1) : NSColor(calibratedRed: 0.11, green: 0.11, blue: 0.13, alpha: 1)
+        }
+
+        let symConfig = NSImage.SymbolConfiguration(pointSize: symbolPointSize, weight: symbolWeight)
+        let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: labelTitle ?? symbolName)?
+            .withSymbolConfiguration(symConfig)
+        contentTintColor = fg
+        image = img
+
+        if let labelTitle {
+            imagePosition = .imageLeading
+            imageHugsTitle = true
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
+                .foregroundColor: fg,
+            ]
+            attributedTitle = NSAttributedString(string: " " + labelTitle, attributes: attrs)
+        } else {
+            imagePosition = .imageOnly
+            title = ""
+        }
+        invalidateIntrinsicContentSize()
+    }
+}
+
+@MainActor
+private final class TalonStandaloneCapsuleButton: NSButton {
+    var onClick: (() -> Void)?
+    var symbolName: String {
+        didSet { updateAppearance() }
+    }
+    var isAccentHighlighted: Bool = false {
+        didSet { updateAppearance() }
+    }
+
+    private let labelTitle: String
+    private var isHovered = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    init(symbolName: String, title: String) {
+        self.symbolName = symbolName
+        self.labelTitle = title
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isBordered = false
+        bezelStyle = .regularSquare
+        setButtonType(.momentaryChange)
+        focusRingType = .none
+        wantsLayer = true
+        layer?.masksToBounds = true
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        target = self
+        action = #selector(handleAction)
+        heightAnchor.constraint(equalToConstant: 30).isActive = true
+        updateAppearance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let base = super.intrinsicContentSize
+        return NSSize(width: ceil(base.width) + 24, height: 30)
+    }
+
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        updateAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        updateAppearance()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    @objc private func handleAction() {
+        onClick?()
+    }
+
+    private func updateAppearance() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let amber = NSColor(calibratedRed: 0.92, green: 0.68, blue: 0.24, alpha: 1)
+
+        let fill: NSColor
+        let stroke: NSColor
+        let fg: NSColor
+        if isAccentHighlighted {
+            fill = amber.withAlphaComponent(isHovered ? (isDark ? 0.28 : 0.24) : (isDark ? 0.18 : 0.16))
+            stroke = amber.withAlphaComponent(isDark ? 0.48 : 0.45)
+            fg = isDark
+                ? NSColor(calibratedRed: 0.922, green: 0.773, blue: 0.502, alpha: 1)
+                : NSColor(calibratedRed: 0.640, green: 0.431, blue: 0.110, alpha: 1)
+        } else {
+            fill = isDark
+                ? NSColor.white.withAlphaComponent(isHovered ? 0.17 : 0.10)
+                : NSColor.white.withAlphaComponent(isHovered ? 0.94 : 0.74)
+            stroke = isDark
+                ? NSColor.white.withAlphaComponent(0.18)
+                : NSColor.black.withAlphaComponent(0.14)
+            fg = isDark
+                ? NSColor(calibratedRed: 0.96, green: 0.95, blue: 0.93, alpha: 1)
+                : NSColor(calibratedRed: 0.11, green: 0.11, blue: 0.13, alpha: 1)
+        }
+
+        layer?.backgroundColor = fill.cgColor
+        layer?.borderWidth = 0.85
+        layer?.borderColor = stroke.cgColor
+
+        let symConfig = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+        image = NSImage(systemSymbolName: symbolName, accessibilityDescription: labelTitle)?
+            .withSymbolConfiguration(symConfig)
+        contentTintColor = fg
+
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
+            .foregroundColor: fg,
+        ]
+        attributedTitle = NSAttributedString(string: " " + labelTitle, attributes: attrs)
+        invalidateIntrinsicContentSize()
+    }
+}
+
+@MainActor
+private final class TalonPrimaryCapsuleButton: NSButton {
+    var onClick: (() -> Void)?
+    private let labelTitle: String
+    private let shortcutHint: String
+    private let gradientLayer = CAGradientLayer()
+    private var isHovered = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    init(title: String, shortcutHint: String) {
+        self.labelTitle = title
+        self.shortcutHint = shortcutHint
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isBordered = false
+        bezelStyle = .regularSquare
+        setButtonType(.momentaryChange)
+        focusRingType = .none
+        wantsLayer = true
+        layer?.masksToBounds = true
+        gradientLayer.startPoint = CGPoint(x: 0.5, y: 1.0)
+        gradientLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
+        layer?.insertSublayer(gradientLayer, at: 0)
+
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        target = self
+        action = #selector(handleAction)
+        heightAnchor.constraint(equalToConstant: 30).isActive = true
+        updateAppearance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let base = super.intrinsicContentSize
+        return NSSize(width: ceil(base.width) + 28, height: 30)
+    }
+
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.frame = bounds
+        gradientLayer.cornerRadius = bounds.height / 2
+        CATransaction.commit()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        updateAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        updateAppearance()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    @objc private func handleAction() {
+        onClick?()
+    }
+
+    private func updateAppearance() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+
+        let topColor: NSColor
+        let bottomColor: NSColor
+        let fg: NSColor
+        if isDark {
+            topColor = isHovered
+                ? NSColor(calibratedRed: 0.99, green: 0.985, blue: 0.965, alpha: 1)
+                : NSColor(calibratedRed: 0.965, green: 0.953, blue: 0.925, alpha: 1)
+            bottomColor = isHovered
+                ? NSColor(calibratedRed: 0.92, green: 0.905, blue: 0.87, alpha: 1)
+                : NSColor(calibratedRed: 0.88, green: 0.862, blue: 0.822, alpha: 1)
+            fg = NSColor(calibratedRed: 0.047, green: 0.047, blue: 0.059, alpha: 1)
+        } else {
+            topColor = isHovered
+                ? NSColor(calibratedRed: 0.19, green: 0.19, blue: 0.23, alpha: 1)
+                : NSColor(calibratedRed: 0.145, green: 0.145, blue: 0.18, alpha: 1)
+            bottomColor = NSColor(calibratedRed: 0.075, green: 0.075, blue: 0.095, alpha: 1)
+            fg = NSColor(calibratedRed: 0.957, green: 0.945, blue: 0.929, alpha: 1)
+        }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.colors = [topColor.cgColor, bottomColor.cgColor]
+        CATransaction.commit()
+        layer?.borderWidth = 0.75
+        layer?.borderColor = NSColor.white.withAlphaComponent(isDark ? 0.30 : 0.16).cgColor
+
+        let symConfig = NSImage.SymbolConfiguration(pointSize: 11, weight: .bold)
+        image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: labelTitle)?
+            .withSymbolConfiguration(symConfig)
+        contentTintColor = fg
+
+        let text = NSMutableAttributedString(
+            string: " " + labelTitle,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
+                .foregroundColor: fg,
+            ]
+        )
+        text.append(NSAttributedString(
+            string: "  " + shortcutHint,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+                .foregroundColor: fg.withAlphaComponent(0.68),
+            ]
+        ))
+        attributedTitle = text
+        invalidateIntrinsicContentSize()
+    }
+}
+
 // MARK: - Root Editor SwiftUI View
 
 private struct ScreenshotEditorRootView: View {
     @ObservedObject var state: ScreenshotEditorState
-    let onSaveAs: () -> Void
 
     var body: some View {
         ZStack {
@@ -405,10 +1124,7 @@ private struct ScreenshotEditorRootView: View {
                 .allowsHitTesting(false)
 
             VStack(spacing: 0) {
-                TalonTopBar(
-                    state: state,
-                    onSaveAs: onSaveAs
-                )
+                TalonTopBar()
 
                 ZStack(alignment: .bottom) {
                     // Corvanib's signature 4x4 Bayer ordered-dither mist stays strictly inside

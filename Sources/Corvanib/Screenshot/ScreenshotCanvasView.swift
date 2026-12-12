@@ -1880,11 +1880,14 @@ private enum DraftAnnotation {
             self = .spotlight(start: start, end: shiftHeld ? constrainedSquarePoint(from: start, to: currentDoc) : currentDoc)
         case .freehand(var points):
             if let last = points.last, hypot(currentDoc.x - last.x, currentDoc.y - last.y) >= minStep {
+                // Release self's reference before appending so `points` stays uniquely referenced (O(1) amortized).
+                self = .freehand(points: [])
                 points.append(currentDoc)
                 self = .freehand(points: points)
             }
         case .highlighter(var points):
             if let last = points.last, hypot(currentDoc.x - last.x, currentDoc.y - last.y) >= minStep {
+                self = .highlighter(points: [])
                 points.append(currentDoc)
                 self = .highlighter(points: points)
             }

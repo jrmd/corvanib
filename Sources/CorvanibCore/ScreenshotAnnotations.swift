@@ -102,9 +102,31 @@ public enum AnnotationFont: String, Codable, CaseIterable, Identifiable, Equatab
         Self.makeCTFont(font: self, size: size, bold: bold)
     }
 
+    private struct CTFontCacheKey: Hashable {
+        let font: AnnotationFont
+        let sizeTenths: Int
+        let bold: Bool
+    }
+
+    private static let ctFontCacheLock = NSLock()
+    private static var ctFontCache: [CTFontCacheKey: CTFont] = [:]
+
     /// Resolves a CoreText `CTFont` for `font` at `size`, preserving bold weight cleanly without AppKit.
     public static func makeCTFont(font: AnnotationFont, size: CGFloat, bold: Bool = false) -> CTFont {
         let clampedSize = size.isFinite ? max(6, size) : defaultFontSize
+        let key = CTFontCacheKey(font: font, sizeTenths: Int((clampedSize * 10).rounded()), bold: bold)
+        if let cached = ctFontCacheLock.withLock({ ctFontCache[key] }) {
+            return cached
+        }
+        let created = resolveCTFont(font: font, size: clampedSize, bold: bold)
+        ctFontCacheLock.withLock {
+            if ctFontCache.count >= 128 { ctFontCache.removeAll(keepingCapacity: true) }
+            ctFontCache[key] = created
+        }
+        return created
+    }
+
+    private static func resolveCTFont(font: AnnotationFont, size clampedSize: CGFloat, bold: Bool) -> CTFont {
         switch font {
         case .system:
             return makeSystemFont(size: clampedSize, bold: bold)
@@ -240,6 +262,7 @@ public struct AnnotationDocument: Equatable, Sendable {
     public var items: [AnnotationItem]
     public var cropRect: CGRect? {
         didSet {
+            guard cropRect != nil else { return }
             let normalized = Self.normalizeCropRect(cropRect, within: contentBounds)
             if cropRect != normalized {
                 cropRect = normalized
@@ -779,6 +802,28 @@ internal enum AnnotationTextMetrics {
         return normalized
     }
 
+    private struct MeasureKey: Hashable {
+        let text: String
+        let font: AnnotationFont
+        let sizeTenths: Int
+        let maxWidthTenths: Int
+    }
+
+    private static let measureCacheLock = NSLock()
+    private static var measureCache: [MeasureKey: CGSize] = [:]
+
+    private static let sharedWordWrapParagraphStyle: CTParagraphStyle = {
+        var lineBreak = CTLineBreakMode.byWordWrapping
+        return withUnsafePointer(to: &lineBreak) { ptr -> CTParagraphStyle in
+            var setting = CTParagraphStyleSetting(
+                spec: .lineBreakMode,
+                valueSize: MemoryLayout<CTLineBreakMode>.size,
+                value: ptr
+            )
+            return CTParagraphStyleCreate(&setting, 1)
+        }
+    }()
+
     static func attributedString(
         _ text: String,
         font: AnnotationFont = .system,
@@ -787,19 +832,10 @@ internal enum AnnotationTextMetrics {
         bold: Bool = false
     ) -> NSAttributedString {
         let ctFont = AnnotationFont.makeCTFont(font: font, size: fontSize, bold: bold)
-        var lineBreak = CTLineBreakMode.byWordWrapping
-        let paragraph = withUnsafePointer(to: &lineBreak) { ptr -> CTParagraphStyle in
-            var setting = CTParagraphStyleSetting(
-                spec: .lineBreakMode,
-                valueSize: MemoryLayout<CTLineBreakMode>.size,
-                value: ptr
-            )
-            return CTParagraphStyleCreate(&setting, 1)
-        }
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): ctFont,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
-            NSAttributedString.Key(kCTParagraphStyleAttributeName as String): paragraph
+            NSAttributedString.Key(kCTParagraphStyleAttributeName as String): sharedWordWrapParagraphStyle
         ]
         return NSAttributedString(string: normalizedLineEndings(text), attributes: attributes)
     }
@@ -810,12 +846,27 @@ internal enum AnnotationTextMetrics {
         fontSize: CGFloat,
         maxWidth: CGFloat
     ) -> CGSize {
+        let constraintWidth = max(24, maxWidth)
+        let key = MeasureKey(
+            text: text,
+            font: font,
+            sizeTenths: Int((fontSize * 10).rounded()),
+            maxWidthTenths: Int((constraintWidth * 10).rounded())
+        )
+        if let cached = measureCacheLock.withLock({ measureCache[key] }) {
+            return cached
+        }
+
         let display = normalizedForMeasurement(text)
-        let attr = attributedString(display, font: font, fontSize: fontSize, color: AnnotationColor.white.cgColor)
         let ctFont = AnnotationFont.makeCTFont(font: font, size: fontSize, bold: false)
+        let attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): ctFont,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): AnnotationColor.white.cgColor,
+            NSAttributedString.Key(kCTParagraphStyleAttributeName as String): sharedWordWrapParagraphStyle
+        ]
+        let attr = NSAttributedString(string: normalizedLineEndings(display), attributes: attributes)
         let minLineHeight = max(fontSize * 1.25, ceil(CTFontGetAscent(ctFont) + CTFontGetDescent(ctFont) + CTFontGetLeading(ctFont)))
         let framesetter = CTFramesetterCreateWithAttributedString(attr)
-        let constraintWidth = max(24, maxWidth)
         let constraints = CGSize(width: constraintWidth, height: 10_000)
         var fitRange = CFRange(location: 0, length: 0)
         let suggested = CTFramesetterSuggestFrameSizeWithConstraints(
@@ -825,10 +876,15 @@ internal enum AnnotationTextMetrics {
             constraints,
             &fitRange
         )
-        return CGSize(
+        let result = CGSize(
             width: ceil(min(constraintWidth, max(suggested.width, fontSize * 0.6))) + 2,
             height: ceil(max(suggested.height, minLineHeight)) + 2
         )
+        measureCacheLock.withLock {
+            if measureCache.count >= 512 { measureCache.removeAll(keepingCapacity: true) }
+            measureCache[key] = result
+        }
+        return result
     }
 
     static func textPadding(fontSize: CGFloat) -> (horizontal: CGFloat, vertical: CGFloat) {

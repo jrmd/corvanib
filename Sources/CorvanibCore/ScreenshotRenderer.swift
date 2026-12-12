@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// Pure CoreGraphics / CoreImage / CoreText renderer that flattens an `AnnotationDocument`
 /// onto a base screenshot at native resolution.
 public enum ScreenshotRenderer {
-    private static let ciContext = CIContext()
+    private static let ciContext = CIContext(options: [.cacheIntermediates: false])
 
     /// Renders `document` over `baseImage` at `scale` pixels per logical point.
     ///
@@ -23,6 +23,22 @@ public enum ScreenshotRenderer {
 
         let pixelWidth = max(1, Int((effectiveRect.width * scale).rounded()))
         let pixelHeight = max(1, Int((effectiveRect.height * scale).rounded()))
+
+        let baseRect = document.baseRect
+        let extendsOutsideBase =
+            effectiveRect.minX < baseRect.minX ||
+            effectiveRect.minY < baseRect.minY ||
+            effectiveRect.maxX > baseRect.maxX ||
+            effectiveRect.maxY > baseRect.maxY
+
+        // Fast-path: unannotated, uncropped screenshot at matching pixel dimensions needs no full-res copy.
+        if document.items.isEmpty,
+           !extendsOutsideBase,
+           document.cropRect == nil,
+           baseImage.width == pixelWidth,
+           baseImage.height == pixelHeight {
+            return baseImage
+        }
 
         guard let ctx = makeBitmapContext(
             width: pixelWidth,
@@ -42,13 +58,6 @@ public enum ScreenshotRenderer {
         ctx.translateBy(x: 0, y: CGFloat(pixelHeight))
         ctx.scaleBy(x: scale, y: -scale)
         ctx.translateBy(x: -effectiveRect.origin.x, y: -effectiveRect.origin.y)
-
-        let baseRect = document.baseRect
-        let extendsOutsideBase =
-            effectiveRect.minX < baseRect.minX ||
-            effectiveRect.minY < baseRect.minY ||
-            effectiveRect.maxX > baseRect.maxX ||
-            effectiveRect.maxY > baseRect.maxY
 
         // 0. Expanded studio backdrop + subtle drop shadow & hairline border behind the screenshot
         if extendsOutsideBase {
@@ -139,7 +148,8 @@ public enum ScreenshotRenderer {
         height: Int,
         preferredColorSpace: CGColorSpace?
     ) -> CGContext? {
-        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        // Native Apple Silicon / ScreenCaptureKit / Metal BGRA8888 layout avoids swizzle copies on draw and upload.
+        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
         let primarySpace: CGColorSpace = {
             if let preferredColorSpace, preferredColorSpace.model == .rgb {
@@ -662,5 +672,80 @@ public enum ScreenshotRenderer {
         ctx.textPosition = CGPoint(x: -width * 0.5, y: -(ascent - descent) * 0.5)
         CTLineDraw(line, ctx)
         ctx.restoreGState()
+    }
+
+    // MARK: - Frozen Display Snapshot Cropping
+
+    /// Computes the top-left pixel crop rect within a full-display snapshot image corresponding to
+    /// an AppKit global selection rect (primary display bottom-left origin, +Y up).
+    public static func displaySnapshotPixelCropRect(
+        appKitSelectionRect: CGRect,
+        displayFrame: CGRect,
+        primaryScreenHeight: CGFloat,
+        imageWidth: Int,
+        imageHeight: Int
+    ) -> CGRect? {
+        guard displayFrame.width > 0, displayFrame.height > 0,
+              imageWidth > 0, imageHeight > 0 else {
+            return nil
+        }
+
+        let cgGlobal = CGRect(
+            x: appKitSelectionRect.origin.x,
+            y: primaryScreenHeight - appKitSelectionRect.maxY,
+            width: appKitSelectionRect.width,
+            height: appKitSelectionRect.height
+        )
+        let clamped = cgGlobal.intersection(displayFrame)
+        guard !clamped.isNull, clamped.width >= 1, clamped.height >= 1 else {
+            return nil
+        }
+
+        let localPoints = CGRect(
+            x: clamped.origin.x - displayFrame.origin.x,
+            y: clamped.origin.y - displayFrame.origin.y,
+            width: clamped.width,
+            height: clamped.height
+        )
+
+        let scaleX = CGFloat(imageWidth) / displayFrame.width
+        let scaleY = CGFloat(imageHeight) / displayFrame.height
+
+        let minX = max(0, min(imageWidth - 1, Int((localPoints.minX * scaleX).rounded())))
+        let minY = max(0, min(imageHeight - 1, Int((localPoints.minY * scaleY).rounded())))
+        let maxX = max(minX + 1, min(imageWidth, Int((localPoints.maxX * scaleX).rounded())))
+        let maxY = max(minY + 1, min(imageHeight, Int((localPoints.maxY * scaleY).rounded())))
+
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    /// Crops a full-display `CGImage` snapshot to an AppKit global selection rect.
+    public static func cropDisplaySnapshot(
+        _ image: CGImage,
+        appKitSelectionRect: CGRect,
+        displayFrame: CGRect,
+        primaryScreenHeight: CGFloat
+    ) -> CGImage? {
+        guard let pixelRect = displaySnapshotPixelCropRect(
+            appKitSelectionRect: appKitSelectionRect,
+            displayFrame: displayFrame,
+            primaryScreenHeight: primaryScreenHeight,
+            imageWidth: image.width,
+            imageHeight: image.height
+        ) else {
+            return nil
+        }
+        guard let cropped = image.cropping(to: pixelRect) else { return nil }
+        // Copy cropped pixels into a tight standalone bitmap so small region captures never pin
+        // the full 5K/6K display IOSurface framebuffer for the entire Talon editor session.
+        guard let ctx = makeBitmapContext(
+            width: cropped.width,
+            height: cropped.height,
+            preferredColorSpace: cropped.colorSpace ?? image.colorSpace
+        ) else {
+            return cropped
+        }
+        ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+        return ctx.makeImage() ?? cropped
     }
 }

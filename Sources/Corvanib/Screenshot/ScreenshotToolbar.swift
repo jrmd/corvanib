@@ -76,20 +76,16 @@ enum TalonUI {
 // MARK: - Top Studio Header Bar
 
 struct TalonTopBar: View {
-    @ObservedObject var state: ScreenshotEditorState
-    let onSaveAs: () -> Void
-
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 brandCluster
 
                 Spacer(minLength: 16)
-
-                actionsCluster
             }
             // Unified NSToolbar centers traffic lights at y=26pt with zoom button ending at x=79pt.
-            // A 94pt leading inset aligns the brand mark cleanly alongside the traffic lights on one centerline.
+            // A 94pt leading inset aligns the brand mark cleanly alongside the traffic lights on one centerline,
+            // while the trailing interactive buttons are hosted natively in `TalonToolbarActionsView`.
             .padding(.leading, 94)
             .padding(.trailing, 16)
             .frame(height: 52)
@@ -114,114 +110,7 @@ struct TalonTopBar: View {
                 .fixedSize(horizontal: true, vertical: false)
         }
     }
-
-    private var actionsCluster: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                undoRedoCluster
-
-                pinButton
-
-                saveSplitButton
-
-                copyButton
-
-                copyAndCloseButton
-            }
-        }
-        .layoutPriority(1)
-    }
-
-    private var undoRedoCluster: some View {
-        HStack(spacing: 2) {
-            HeaderIconButton(
-                systemImage: "arrow.uturn.backward",
-                isEnabled: state.canUndo,
-                tooltip: String(localized: "Undo (⌘Z)", comment: "Tooltip for Undo annotation button.")
-            ) {
-                state.undo()
-            }
-
-            Rectangle()
-                .fill(TalonUI.hairline)
-                .frame(width: 1, height: 14)
-
-            HeaderIconButton(
-                systemImage: "arrow.uturn.forward",
-                isEnabled: state.canRedo,
-                tooltip: String(localized: "Redo (⇧⌘Z)", comment: "Tooltip for Redo annotation button.")
-            ) {
-                state.redo()
-            }
-        }
-        .padding(.horizontal, 3)
-        .frame(height: 30)
-        .glassEffect(.regular, in: .capsule)
-        .background(TalonUI.headerButtonFill, in: .capsule)
-        .overlay(Capsule().strokeBorder(TalonUI.headerButtonStroke, lineWidth: 0.85))
-        .clipShape(Capsule())
-        .contentShape(Capsule())
-    }
-
-    private var pinButton: some View {
-        TalonGlassActionButton(
-            title: String(localized: "Pin", comment: "Toggle button to float the Talon window above other windows."),
-            systemImage: state.isPinned ? "pin.fill" : "pin",
-            isHighlighted: state.isPinned,
-            tooltip: state.isPinned
-                ? String(localized: "Unpin window", comment: "Tooltip to stop floating the screenshot editor above other windows.")
-                : String(localized: "Pin on top", comment: "Tooltip to float the screenshot editor above other windows.")
-        ) {
-            state.isPinned.toggle()
-        }
-    }
-
-    private var saveSplitButton: some View {
-        TalonSaveSplitControl(
-            onQuickSave: { state.saveQuick() },
-            onSaveAs: onSaveAs
-        )
-    }
-
-    private var copyButton: some View {
-        TalonGlassActionButton(
-            title: String(localized: "Copy", comment: "Copy annotated screenshot to clipboard button."),
-            systemImage: "doc.on.doc",
-            isHighlighted: false,
-            tooltip: String(localized: "Copy PNG (⌘C)", comment: "Tooltip for copying the screenshot to clipboard.")
-        ) {
-            state.copyToClipboard()
-        }
-    }
-
-    private var copyAndCloseButton: some View {
-        Button {
-            if state.selectedTool == .crop && state.draftCropRect != nil {
-                state.applyCrop()
-            }
-            state.copyAndClose()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
-                Text(String(localized: "Copy & Close", comment: "Primary button that copies the screenshot and closes the editor."))
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                Text("⌘↵")
-                    .font(.system(size: 11, weight: .medium))
-                    .opacity(0.72)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-        }
-        .buttonStyle(TalonPrimaryCapsuleStyle())
-        .fixedSize(horizontal: true, vertical: false)
-        .help(String(localized: "Copy & Close (⌘↵)", comment: "Tooltip for copying the screenshot and closing the editor."))
-    }
 }
-
-// MARK: - Header Button Subcomponents
 
 private struct TalonPrimaryCapsuleStyle: ButtonStyle {
     var height: CGFloat = 30
@@ -246,165 +135,6 @@ private struct TalonPrimaryCapsuleStyle: ButtonStyle {
             .brightness(configuration.isPressed ? -0.05 : 0)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-private struct HeaderIconButton: View {
-    let systemImage: String
-    let isEnabled: Bool
-    let tooltip: String
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(TalonUI.text)
-                .frame(width: 28, height: 24)
-                .background {
-                    if isHovered && isEnabled {
-                        Capsule()
-                            .fill(TalonUI.surfaceHover)
-                    }
-                }
-                .clipShape(Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.34)
-        .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: isHovered)
-        .help(tooltip)
-    }
-}
-
-private struct TalonGlassActionButton: View {
-    let title: String
-    let systemImage: String
-    let isHighlighted: Bool
-    let tooltip: String
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5.5) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 11.5, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .foregroundStyle(isHighlighted ? TalonUI.amberText : TalonUI.text)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .glassEffect(
-                isHighlighted
-                    ? .regular.tint(Color.corvanibAmber.opacity(0.24)).interactive()
-                    : .regular.interactive(),
-                in: .capsule
-            )
-            .background(
-                isHighlighted
-                    ? (isHovered ? TalonUI.amberFillHover : TalonUI.amberFill)
-                    : (isHovered ? TalonUI.headerButtonHover : TalonUI.headerButtonFill),
-                in: .capsule
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(isHighlighted ? TalonUI.amberStroke : TalonUI.headerButtonStroke, lineWidth: 0.85)
-            )
-            .clipShape(Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .fixedSize(horizontal: true, vertical: false)
-        .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: isHovered)
-        .help(tooltip)
-    }
-}
-
-private struct TalonSaveSplitControl: View {
-    let onQuickSave: () -> Void
-    let onSaveAs: () -> Void
-
-    @State private var isSaveHovered = false
-    @State private var isMenuHovered = false
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Button(action: onQuickSave) {
-                HStack(spacing: 5.5) {
-                    Image(systemName: "square.and.arrow.down")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text(String(localized: "Save", comment: "Quick-save screenshot PNG button."))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .foregroundStyle(TalonUI.text)
-                .padding(.leading, 9)
-                .padding(.trailing, 7)
-                .frame(height: 24)
-                .background {
-                    if isSaveHovered {
-                        Capsule().fill(TalonUI.surfaceHover)
-                    }
-                }
-                .clipShape(Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .fixedSize(horizontal: true, vertical: false)
-            .onHover { isSaveHovered = $0 }
-            .animation(.easeOut(duration: 0.12), value: isSaveHovered)
-            .help(String(localized: "Save PNG (⌘S)", comment: "Tooltip for saving the screenshot directly to the screenshots folder."))
-
-            Rectangle()
-                .fill(TalonUI.hairline)
-                .frame(width: 1, height: 14)
-
-            Menu {
-                Button(String(localized: "Save (⌘S)", comment: "Menu item to save screenshot to default folder.")) {
-                    onQuickSave()
-                }
-                Button(String(localized: "Save As… (⇧⌘S)", comment: "Menu item to open Save As panel for screenshot.")) {
-                    onSaveAs()
-                }
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(TalonUI.secondaryText)
-                    .frame(width: 22, height: 24)
-                    .background {
-                        if isMenuHovered {
-                            Capsule().fill(TalonUI.surfaceHover)
-                        }
-                    }
-                    .clipShape(Capsule())
-                    .contentShape(Capsule())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .onHover { isMenuHovered = $0 }
-            .animation(.easeOut(duration: 0.12), value: isMenuHovered)
-            .help(String(localized: "Save options (⇧⌘S for Save As…)", comment: "Tooltip for Save menu chevron."))
-        }
-        .padding(.horizontal, 3)
-        .frame(height: 30)
-        .glassEffect(.regular, in: .capsule)
-        .background(TalonUI.headerButtonFill, in: .capsule)
-        .overlay(Capsule().strokeBorder(TalonUI.headerButtonStroke, lineWidth: 0.85))
-        .clipShape(Capsule())
-        .contentShape(Capsule())
-        .fixedSize(horizontal: true, vertical: false)
     }
 }
 

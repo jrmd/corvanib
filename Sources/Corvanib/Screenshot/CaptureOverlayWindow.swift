@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import QuartzCore
 import SwiftUI
 
 // MARK: - Overlay Outcome & Shared State
@@ -27,6 +28,8 @@ final class CaptureOverlayHUDModel: ObservableObject {
 final class CaptureOverlaySession {
     private let hudModel: CaptureOverlayHUDModel
     private let windowCandidates: [CaptureWindowCandidate]
+    private var frozenDisplays: [CGDirectDisplayID: FrozenDisplaySnapshot]
+    private var onOverlayPresented: (@MainActor () -> Void)?
     private var onFinish: ((CaptureOverlayOutcome) -> Void)?
 
     private var entries: [ScreenOverlayEntry] = []
@@ -51,11 +54,15 @@ final class CaptureOverlaySession {
     init(
         initialMode: ScreenshotCaptureMode,
         windowCandidates: [CaptureWindowCandidate],
+        frozenDisplays: [CGDirectDisplayID: FrozenDisplaySnapshot] = [:],
+        onOverlayPresented: (@MainActor () -> Void)? = nil,
         onFinish: @escaping (CaptureOverlayOutcome) -> Void
     ) {
         let normalizedMode: ScreenshotCaptureMode = initialMode == .window ? .window : .region
         self.hudModel = CaptureOverlayHUDModel(mode: normalizedMode)
         self.windowCandidates = windowCandidates
+        self.frozenDisplays = frozenDisplays
+        self.onOverlayPresented = onOverlayPresented
         self.onFinish = onFinish
     }
 
@@ -94,17 +101,35 @@ final class CaptureOverlaySession {
 
         syncAllCanvases()
 
-        // Activate so our borderless panel becomes key and receives Esc/Space/F/Return even when LSUIElement = true.
-        NSApp.activate()
-        var keyEntry = entries.first { $0.displayID == activeScreenID } ?? entries.first
+        // Render and order every frozen overlay panel front BEFORE activating Corvanib so
+        // open menus, popovers, dropdowns, and tooltips stay visually frozen without flashing away.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let keyEntry = entries.first { $0.displayID == activeScreenID } ?? entries.first
+        for entry in entries {
+            entry.panel.displayIfNeeded()
+        }
         for entry in entries where entry.panel !== keyEntry?.panel {
             entry.panel.orderFrontRegardless()
         }
         if let key = keyEntry {
+            key.panel.orderFrontRegardless()
+        }
+        CATransaction.commit()
+        CATransaction.flush()
+        frozenDisplays.removeAll()
+
+        let presentedCallback = onOverlayPresented
+        onOverlayPresented = nil
+        presentedCallback?()
+
+        // Activate so our borderless panel becomes key and receives Esc/Space/F/Return even when LSUIElement = true,
+        // and cleanly exits any native NSMenu tracking loop behind the frozen backdrop.
+        NSApp.activate()
+        if let key = keyEntry {
             key.panel.makeKeyAndOrderFront(nil)
             key.panel.makeFirstResponder(key.canvas)
         }
-        keyEntry = nil
 
         applyCursor(for: initialMouse)
     }
@@ -121,6 +146,9 @@ final class CaptureOverlaySession {
             NotificationCenter.default.removeObserver(screenChangeObserver)
             self.screenChangeObserver = nil
         }
+
+        frozenDisplays.removeAll()
+        onOverlayPresented = nil
 
         for entry in entries {
             entry.panel.onKeyDown = nil
@@ -154,6 +182,9 @@ final class CaptureOverlaySession {
         panel.acceptsMouseMovedEvents = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
+        // Suppress macOS's default window zoom-in animation so the frozen display appears
+        // instantaneously on a single frame without jumping.
+        panel.animationBehavior = .none
         // Belt-and-suspenders exclusion so WindowServer never composites the overlay into captures.
         panel.sharingType = .none
 
@@ -164,7 +195,9 @@ final class CaptureOverlaySession {
             self?.finish(with: .cancelled)
         }
 
-        let canvas = CaptureCanvasView(frame: NSRect(origin: .zero, size: screen.frame.size), screen: screen)
+        let rootBounds = NSRect(origin: .zero, size: screen.frame.size)
+        let canvas = CaptureCanvasView(frame: rootBounds, screen: screen)
+        canvas.autoresizingMask = [.width, .height]
         canvas.onMouseMoved = { [weak self] globalPoint in
             self?.handleMouseMoved(at: globalPoint, on: screen)
         }
@@ -203,7 +236,28 @@ final class CaptureOverlaySession {
         canvas.hudView = hudHost
         canvas.addSubview(hudHost)
 
-        panel.contentView = canvas
+        let frozenSnapshot: FrozenDisplaySnapshot? = {
+            if let displayID, let exact = frozenDisplays[displayID] {
+                return exact
+            }
+            return frozenDisplays.values.first { $0.screenFrame.equalTo(screen.frame) }
+        }()
+
+        if let frozenSnapshot {
+            let container = NSView(frame: rootBounds)
+            container.wantsLayer = true
+            let backdrop = CaptureBackdropView(
+                frame: rootBounds,
+                image: frozenSnapshot.image,
+                scale: frozenSnapshot.displayScale
+            )
+            backdrop.autoresizingMask = [.width, .height]
+            container.addSubview(backdrop)
+            container.addSubview(canvas)
+            panel.contentView = container
+        } else {
+            panel.contentView = canvas
+        }
 
         return ScreenOverlayEntry(
             screen: screen,
@@ -322,7 +376,8 @@ final class CaptureOverlaySession {
 
     private func handleMouseMoved(at globalPoint: NSPoint, on screen: NSScreen) {
         let newScreenID = ScreenshotGeometry.displayID(for: screen)
-        if activeScreenID != newScreenID {
+        let screenChanged = activeScreenID != newScreenID
+        if screenChanged {
             activeScreenID = newScreenID
             if let entry = entries.first(where: { $0.displayID == newScreenID }), !entry.panel.isKeyWindow {
                 entry.panel.makeKeyAndOrderFront(nil)
@@ -330,14 +385,18 @@ final class CaptureOverlaySession {
         }
 
         let overHUD = isPointOverHUD(globalPoint)
+        var hoveredWindowChanged = false
         if hudModel.mode == .window {
             let nextWindow = overHUD ? nil : hitTestWindow(at: globalPoint)
             if nextWindow?.windowID != hoveredWindow?.windowID {
                 hoveredWindow = nextWindow
+                hoveredWindowChanged = true
             }
         }
 
-        syncAllCanvases()
+        if screenChanged || hoveredWindowChanged {
+            syncAllCanvases()
+        }
         applyCursor(for: globalPoint)
     }
 
@@ -398,16 +457,30 @@ final class CaptureOverlaySession {
             activeSelectionRect = nil
         }
 
+        frozenDisplays.removeAll()
+        onOverlayPresented = nil
+
         for entry in entries {
             let isActive = entry.displayID == activeScreenID || (activeScreenID == nil && entry.screen == entries.first?.screen)
-            entry.hudHost.isHidden = !isActive
+            if entry.hudHost.isHidden != !isActive {
+                entry.hudHost.isHidden = !isActive
+            }
             entry.hudHost.allowsInteraction = !hudModel.isDragging
             entry.hudHost.alphaValue = hudModel.isDragging ? 0.22 : 1.0
 
-            entry.canvas.mode = hudModel.mode
-            entry.canvas.selectionRectGlobal = (dragScreen == entry.screen) ? activeSelectionRect : nil
-            entry.canvas.hoveredWindow = (hudModel.mode == .window) ? hoveredWindow : nil
-            entry.canvas.needsDisplay = true
+            let nextMode = hudModel.mode
+            let nextSelection = (dragScreen == entry.screen) ? activeSelectionRect : nil
+            let nextHovered = (hudModel.mode == .window) ? hoveredWindow : nil
+
+            let canvasChanged = entry.canvas.mode != nextMode
+                || entry.canvas.selectionRectGlobal != nextSelection
+                || entry.canvas.hoveredWindow?.windowID != nextHovered?.windowID
+            if canvasChanged {
+                entry.canvas.mode = nextMode
+                entry.canvas.selectionRectGlobal = nextSelection
+                entry.canvas.hoveredWindow = nextHovered
+                entry.canvas.needsDisplay = true
+            }
         }
     }
 
@@ -487,6 +560,35 @@ private final class CaptureOverlayPanel: NSPanel {
 
     override func cancelOperation(_ sender: Any?) {
         onCancel?()
+    }
+}
+
+private final class CaptureBackdropView: NSView {
+    private let image: CGImage
+    private let backingScale: CGFloat
+
+    init(frame: NSRect, image: CGImage, scale: CGFloat) {
+        self.image = image
+        self.backingScale = max(1, scale)
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        needsDisplay = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { true }
+    override var isOpaque: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func updateLayer() {
+        guard let layer else { return }
+        layer.contents = image
+        layer.contentsGravity = .resize
+        layer.contentsScale = backingScale
+        layer.isOpaque = true
     }
 }
 

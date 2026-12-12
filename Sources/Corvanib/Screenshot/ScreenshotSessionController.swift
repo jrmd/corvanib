@@ -29,9 +29,10 @@ final class ScreenshotSessionController: ObservableObject {
     @Published private(set) var hasActiveEditor = false
     @Published private(set) var isCapturing = false
 
-    private let voiceBridge: ScreenshotVoiceBridge
+    private weak var voiceBridge: ScreenshotVoiceBridge?
     private let saveDirectoryProvider: () -> URL
     private let onEditorVisibilityChanged: @MainActor (Bool) -> Void
+    private let onCaptureOverlayPresented: @MainActor () -> Void
 
     private var captureCoordinator: ScreenshotCaptureCoordinator?
     private var captureTask: Task<Void, Never>?
@@ -41,14 +42,16 @@ final class ScreenshotSessionController: ObservableObject {
     init(
         voiceBridge: ScreenshotVoiceBridge,
         saveDirectoryProvider: @escaping () -> URL,
-        onEditorVisibilityChanged: @escaping @MainActor (Bool) -> Void = { _ in }
+        onEditorVisibilityChanged: @escaping @MainActor (Bool) -> Void = { _ in },
+        onCaptureOverlayPresented: @escaping @MainActor () -> Void = {}
     ) {
         self.voiceBridge = voiceBridge
         self.saveDirectoryProvider = saveDirectoryProvider
         self.onEditorVisibilityChanged = onEditorVisibilityChanged
+        self.onCaptureOverlayPresented = onCaptureOverlayPresented
     }
 
-    func startCapture(mode: ScreenshotCaptureMode = .region) {
+    func startCapture(mode: ScreenshotCaptureMode = .region, waitForMenuDismissal: Bool = false) {
         cancelCapture()
         isCapturing = true
 
@@ -56,7 +59,12 @@ final class ScreenshotSessionController: ObservableObject {
         captureCoordinator = coordinator
 
         captureTask = Task { @MainActor [weak self] in
-            let result = await coordinator.capture(initialMode: mode)
+            let onPresented = self?.onCaptureOverlayPresented
+            let result = await coordinator.capture(
+                initialMode: mode,
+                waitForMenuDismissal: waitForMenuDismissal,
+                onOverlayPresented: onPresented
+            )
             guard let self else { return }
             guard self.captureCoordinator === coordinator else { return }
             self.captureCoordinator = nil
@@ -275,7 +283,7 @@ enum VoiceAnnotationPhase: Equatable {
 @MainActor
 final class ScreenshotEditorState: ObservableObject {
     let screenshot: CapturedScreenshot
-    private let voiceBridge: ScreenshotVoiceBridge
+    private weak var voiceBridge: ScreenshotVoiceBridge?
     private let saveDirectoryProvider: () -> URL
     private let onRequestClose: () -> Void
 
@@ -314,7 +322,7 @@ final class ScreenshotEditorState: ObservableObject {
 
     init(
         screenshot: CapturedScreenshot,
-        voiceBridge: ScreenshotVoiceBridge,
+        voiceBridge: ScreenshotVoiceBridge?,
         saveDirectoryProvider: @escaping () -> URL,
         onRequestClose: @escaping () -> Void
     ) {
@@ -337,12 +345,12 @@ final class ScreenshotEditorState: ObservableObject {
     var document: AnnotationDocument { history.current }
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
-    var dictationShortcutLabel: String { voiceBridge.dictationShortcutLabel }
+    var dictationShortcutLabel: String { voiceBridge?.dictationShortcutLabel ?? "" }
 
     /// Live microphone RMS level read directly at 60fps by `DitheredAudioWave` and `VoiceAnchorPulseView`
     /// without publishing periodic view-tree invalidations.
     var currentVoiceAudioLevel: Float {
-        voicePhase.isRecording ? voiceBridge.voiceAudioLevel : 0
+        voicePhase.isRecording ? (voiceBridge?.voiceAudioLevel ?? 0) : 0
     }
 
     var selectedItem: AnnotationItem? {
@@ -769,7 +777,7 @@ final class ScreenshotEditorState: ObservableObject {
     func stopVoiceAnnotation() {
         guard case .recording(let itemID, let isNewCallout) = voicePhase else { return }
         voicePhase = .transcribing(itemID: itemID, isNewCallout: isNewCallout)
-        voiceBridge.stopVoiceAnnotation()
+        voiceBridge?.stopVoiceAnnotation()
     }
 
     func cancelVoiceAnnotation() {
@@ -787,7 +795,7 @@ final class ScreenshotEditorState: ObservableObject {
         voicePhase = .idle
         voiceStartedViaHotkey = false
         hotkeyPressStart = nil
-        voiceBridge.cancelVoiceAnnotation()
+        voiceBridge?.cancelVoiceAnnotation()
 
         if wasNewCallout, let before = voiceBeforeDoc {
             history.replaceCurrent(before)
@@ -818,7 +826,7 @@ final class ScreenshotEditorState: ObservableObject {
         voiceStartedViaHotkey = viaHotkey
         voicePhase = .recording(itemID: itemID, isNewCallout: isNewCallout)
 
-        voiceBridge.startVoiceAnnotation(
+        voiceBridge?.startVoiceAnnotation(
             onComplete: { [weak self] transcript in
                 self?.handleVoiceComplete(itemID: itemID, transcript: transcript)
             },
@@ -1075,21 +1083,20 @@ final class ScreenshotEditorState: ObservableObject {
             return false
         }
 
-        let scale = max(1, screenshot.displayScale)
-        let nsImage = NSImage(
-            cgImage: rendered,
-            size: NSSize(width: CGFloat(rendered.width) / scale, height: CGFloat(rendered.height) / scale)
-        )
-
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
 
-        // Supply both PNG and TIFF representations so browsers, Slack, Claude/ChatGPT, Mail, and Preview all paste cleanly.
+        // Write compact PNG eagerly and fulfill TIFF lazily only if a legacy paste consumer requests it,
+        // avoiding ~50–60 MB uncompressed TIFF encoding & pasteboard IPC on every copy.
         let item = NSPasteboardItem()
         item.setData(pngData, forType: .png)
-        if let tiffData = nsImage.tiffRepresentation {
-            item.setData(tiffData, forType: .tiff)
+        let tiffProvider = LazyTIFFPasteboardProvider(pngData: pngData) { finishedProvider in
+            if Self.activePasteboardTIFFProvider === finishedProvider {
+                Self.activePasteboardTIFFProvider = nil
+            }
         }
+        item.setDataProvider(tiffProvider, forTypes: [.tiff])
+        Self.activePasteboardTIFFProvider = tiffProvider
         pasteboard.writeObjects([item])
 
         showToast(
@@ -1099,6 +1106,9 @@ final class ScreenshotEditorState: ObservableObject {
         )
         return true
     }
+
+    /// Retained solely so AppKit's weak pasteboard data provider pointer stays valid until the next clipboard write.
+    private static var activePasteboardTIFFProvider: LazyTIFFPasteboardProvider?
 
     func copyAndClose() {
         if copyToClipboard() {
@@ -1113,34 +1123,45 @@ final class ScreenshotEditorState: ObservableObject {
         if editingTextItemID != nil {
             commitEditingText()
         }
-        guard let pngData = ScreenshotRenderer.renderPNG(
-            baseImage: screenshot.image,
-            document: document,
-            scale: screenshot.displayScale
-        ) else {
-            showToast(
-                String(localized: "Failed to render screenshot", comment: "Error toast when rendering the annotated screenshot fails."),
-                systemImage: "exclamationmark.triangle.fill",
-                isError: true
-            )
-            return
-        }
-
+        let baseImage = screenshot.image
+        let doc = document
+        let scale = screenshot.displayScale
         let directory = saveDirectoryProvider()
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let fileURL = uniqueScreenshotURL(in: directory, baseName: Self.defaultScreenshotBaseName())
-            try pngData.write(to: fileURL, options: .atomic)
-            showToast(
-                String(
-                    localized: "Saved to \(directory.lastPathComponent)",
-                    comment: "Toast confirming screenshot was saved to the configured folder."
-                ),
-                systemImage: "checkmark.circle.fill",
-                isError: false
-            )
-        } catch {
-            showToast(error.localizedDescription, systemImage: "exclamationmark.triangle.fill", isError: true)
+        let baseName = Self.defaultScreenshotBaseName()
+
+        Task { [weak self] in
+            let outcome: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+                guard let pngData = ScreenshotRenderer.renderPNG(baseImage: baseImage, document: doc, scale: scale) else {
+                    return .failure(NSError(
+                        domain: "CorvanibScreenshot",
+                        code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: String(localized: "Failed to render screenshot", comment: "Error toast when rendering the annotated screenshot fails.")]
+                    ))
+                }
+                do {
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    let fileURL = Self.uniqueScreenshotURL(in: directory, baseName: baseName)
+                    try pngData.write(to: fileURL, options: .atomic)
+                    return .success(directory.lastPathComponent)
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+
+            guard let self else { return }
+            switch outcome {
+            case .success(let folderName):
+                self.showToast(
+                    String(
+                        localized: "Saved to \(folderName)",
+                        comment: "Toast confirming screenshot was saved to the configured folder."
+                    ),
+                    systemImage: "checkmark.circle.fill",
+                    isError: false
+                )
+            case .failure(let error):
+                self.showToast(error.localizedDescription, systemImage: "exclamationmark.triangle.fill", isError: true)
+            }
         }
     }
 
@@ -1151,18 +1172,10 @@ final class ScreenshotEditorState: ObservableObject {
         if editingTextItemID != nil {
             commitEditingText()
         }
-        guard let pngData = ScreenshotRenderer.renderPNG(
-            baseImage: screenshot.image,
-            document: document,
-            scale: screenshot.displayScale
-        ) else {
-            showToast(
-                String(localized: "Failed to render screenshot", comment: "Error toast when rendering the annotated screenshot fails."),
-                systemImage: "exclamationmark.triangle.fill",
-                isError: true
-            )
-            return
-        }
+
+        let baseImage = screenshot.image
+        let doc = document
+        let scale = screenshot.displayScale
 
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
@@ -1173,15 +1186,34 @@ final class ScreenshotEditorState: ObservableObject {
 
         let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }
-            do {
-                try pngData.write(to: url, options: .atomic)
-                self.showToast(
-                    String(localized: "Saved", comment: "Toast confirming screenshot was saved via Save As."),
-                    systemImage: "checkmark.circle.fill",
-                    isError: false
-                )
-            } catch {
-                self.showToast(error.localizedDescription, systemImage: "exclamationmark.triangle.fill", isError: true)
+            Task { [weak self] in
+                let result: Result<Void, Error> = await Task.detached(priority: .userInitiated) {
+                    guard let pngData = ScreenshotRenderer.renderPNG(baseImage: baseImage, document: doc, scale: scale) else {
+                        return .failure(NSError(
+                            domain: "CorvanibScreenshot",
+                            code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: String(localized: "Failed to render screenshot", comment: "Error toast when rendering the annotated screenshot fails.")]
+                        ))
+                    }
+                    do {
+                        try pngData.write(to: url, options: .atomic)
+                        return .success(())
+                    } catch {
+                        return .failure(error)
+                    }
+                }.value
+
+                guard let self else { return }
+                switch result {
+                case .success:
+                    self.showToast(
+                        String(localized: "Saved", comment: "Toast confirming screenshot was saved via Save As."),
+                        systemImage: "checkmark.circle.fill",
+                        isError: false
+                    )
+                case .failure(let error):
+                    self.showToast(error.localizedDescription, systemImage: "exclamationmark.triangle.fill", isError: true)
+                }
             }
         }
 
@@ -1253,7 +1285,7 @@ final class ScreenshotEditorState: ObservableObject {
         "Talon \(filenameDateFormatter.string(from: date))"
     }
 
-    private func uniqueScreenshotURL(in directory: URL, baseName: String) -> URL {
+    nonisolated private static func uniqueScreenshotURL(in directory: URL, baseName: String) -> URL {
         let fm = FileManager.default
         var candidate = directory.appendingPathComponent("\(baseName).png")
         var counter = 2
@@ -1262,6 +1294,41 @@ final class ScreenshotEditorState: ObservableObject {
             counter += 1
         }
         return candidate
+    }
+}
+
+/// Lazily synthesizes LZW-compressed TIFF pasteboard data from compact PNG bytes only if a
+/// legacy paste consumer explicitly requests `.tiff`, freeing the buffer once the pasteboard changes.
+private final class LazyTIFFPasteboardProvider: NSObject, NSPasteboardItemDataProvider {
+    private var pngData: Data?
+    private let onFinished: @MainActor (LazyTIFFPasteboardProvider) -> Void
+
+    init(pngData: Data, onFinished: @escaping @MainActor (LazyTIFFPasteboardProvider) -> Void) {
+        self.pngData = pngData
+        self.onFinished = onFinished
+        super.init()
+    }
+
+    func pasteboard(
+        _ pasteboard: NSPasteboard?,
+        item: NSPasteboardItem,
+        provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        guard type == .tiff,
+              let data = pngData,
+              let tiff = NSImage(data: data)?.tiffRepresentation(using: .lzw, factor: 0) else {
+            return
+        }
+        item.setData(tiff, forType: .tiff)
+    }
+
+    func pasteboardFinishedWithDataProvider(_ pasteboard: NSPasteboard) {
+        pngData = nil
+        let finished = onFinished
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            finished(self)
+        }
     }
 }
 
