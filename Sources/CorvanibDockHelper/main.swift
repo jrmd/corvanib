@@ -121,6 +121,7 @@ private final class DockHelperAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        applyBundledIcon()
         buildMainMenu()
         installTerminateObserver()
 
@@ -306,6 +307,18 @@ private final class DockHelperAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: - Bundled Icon
+
+    /// Loads the helper's `.icns` directly from `Bundle.main` so the Dock and ⌘-Tab always show
+    /// the current bundle icon immediately instead of stale macOS IconServices cache entries.
+    func applyBundledIcon() {
+        guard let url = Bundle.main.url(forResource: config.section.displayName, withExtension: "icns"),
+              let image = NSImage(contentsOf: url) else {
+            return
+        }
+        NSApp.applicationIconImage = image
+    }
+
     // MARK: - Minimal Menu Bar (Shown When Helper Is Active Before Handoff / During ⌘-Tab)
 
     private func buildMainMenu() {
@@ -349,5 +362,6 @@ private let config = LaunchConfig.parse()
 private let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 private let delegate = DockHelperAppDelegate(config: config)
+delegate.applyBundledIcon()
 app.delegate = delegate
 app.run()

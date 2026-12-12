@@ -27,26 +27,38 @@ ICONS = [
     {
         "name": "Conspiracy",
         "sprite": ASSETS / "MurderModeIcon.imageset/MurderModeIcon.png",
-        "topColor": [0.125, 0.082, 0.105, 1.0],
-        "bottomColor": [0.055, 0.050, 0.072, 1.0],
-        "auraColor": [0.88, 0.22, 0.28, 0.30],
-        "rimColor": [0.96, 0.36, 0.40, 0.46],
+        "palette": [
+            [0.067, 0.039, 0.063, 1.0],
+            [0.165, 0.067, 0.102, 1.0],
+            [0.361, 0.094, 0.149, 1.0],
+            [0.561, 0.141, 0.212, 1.0],
+        ],
+        "rimColor": [0.92, 0.34, 0.40, 0.56],
+        "targetMaxPx": 640.0,
     },
     {
         "name": "Talon",
         "sprite": ASSETS / "TalonIcon.imageset/TalonIcon.png",
-        "topColor": [0.095, 0.112, 0.168, 1.0],
-        "bottomColor": [0.048, 0.055, 0.088, 1.0],
-        "auraColor": [0.96, 0.66, 0.16, 0.26],
-        "rimColor": [0.98, 0.74, 0.28, 0.48],
+        "palette": [
+            [0.039, 0.059, 0.110, 1.0],
+            [0.082, 0.125, 0.227, 1.0],
+            [0.149, 0.231, 0.400, 1.0],
+            [0.239, 0.357, 0.580, 1.0],
+        ],
+        "rimColor": [0.96, 0.75, 0.31, 0.56],
+        "targetMaxPx": 576.0,
     },
     {
         "name": "Quill",
         "sprite": ASSETS / "QuillIcon.imageset/QuillIcon.png",
-        "topColor": [0.072, 0.124, 0.112, 1.0],
-        "bottomColor": [0.045, 0.062, 0.072, 1.0],
-        "auraColor": [0.25, 0.76, 0.55, 0.28],
-        "rimColor": [0.34, 0.84, 0.62, 0.46],
+        "palette": [
+            [0.071, 0.063, 0.086, 1.0],
+            [0.153, 0.129, 0.149, 1.0],
+            [0.322, 0.259, 0.188, 1.0],
+            [0.529, 0.427, 0.271, 1.0],
+        ],
+        "rimColor": [0.89, 0.78, 0.53, 0.54],
+        "targetMaxPx": 576.0,
     },
 ]
 
@@ -58,11 +70,17 @@ struct IconSpec: Decodable {
     let name: String
     let spritePath: String
     let iconsetDir: String
-    let topColor: [CGFloat]
-    let bottomColor: [CGFloat]
-    let auraColor: [CGFloat]
+    let palette: [[CGFloat]]
     let rimColor: [CGFloat]
+    let targetMaxPx: CGFloat
 }
+
+let bayer4: [[CGFloat]] = [
+    [ 0,  8,  2, 10],
+    [12,  4, 14,  6],
+    [ 3, 11,  1,  9],
+    [15,  7, 13,  5],
+].map { row in row.map { ($0 + 0.5) / 16.0 } }
 
 func makeColor(_ rgba: [CGFloat]) -> NSColor {
     NSColor(calibratedRed: rgba[0], green: rgba[1], blue: rgba[2], alpha: rgba[3])
@@ -90,6 +108,52 @@ func makeSuperellipsePath(in rect: CGRect, exponent n: CGFloat = 5.0, steps: Int
     }
     path.closeSubpath()
     return path
+}
+
+/// Fills `tileRect` with a crisp 4×4 Bayer ordered-dithered pixel-art backdrop across `palette`
+/// (ordered darkest -> brightest), transitioning from an upper-center glow into deep corners.
+func drawBayerDitheredBackdrop(in cg: CGContext, tileRect: CGRect, palette: [NSColor], cellPt: CGFloat = 8.0) {
+    guard !palette.isEmpty else { return }
+    let steps = max(1, palette.count - 1)
+    let cols = Int(ceil(tileRect.width / cellPt))
+    let rows = Int(ceil(tileRect.height / cellPt))
+
+    let paths = (0..<palette.count).map { _ in CGMutablePath() }
+
+    for r in 0..<rows {
+        let y = tileRect.minY + CGFloat(r) * cellPt
+        // In AppKit/CG coordinates, y increases upward: v = 0 at bottom, v = 1 at top.
+        let v = (CGFloat(r) + 0.5) / CGFloat(rows)
+        for c in 0..<cols {
+            let x = tileRect.minX + CGFloat(c) * cellPt
+            let u = (CGFloat(c) + 0.5) / CGFloat(cols)
+
+            // Upper-center radial focus + subtle vertical lift so corners sit in deep shadow.
+            let dx = (u - 0.5) * 1.12
+            let dy = (v - 0.58) * 1.18
+            let dist = sqrt(dx * dx + dy * dy)
+            let radial = max(0, min(1, 1.0 - dist * 1.18))
+            let field = max(0, min(1, radial * 0.78 + v * 0.24 - 0.04))
+
+            let scaled = field * CGFloat(steps)
+            let base = min(steps - 1, max(0, Int(floor(scaled))))
+            let frac = scaled - CGFloat(base)
+            let threshold = bayer4[r & 3][c & 3]
+            let colorIdx = min(palette.count - 1, base + (frac > threshold ? 1 : 0))
+
+            paths[colorIdx].addRect(CGRect(x: x, y: y, width: cellPt, height: cellPt))
+        }
+    }
+
+    cg.saveGState()
+    cg.setAllowsAntialiasing(false)
+    cg.setShouldAntialias(false)
+    for (idx, path) in paths.enumerated() where !path.isEmpty {
+        cg.addPath(path)
+        cg.setFillColor(palette[idx].cgColor)
+        cg.fillPath()
+    }
+    cg.restoreGState()
 }
 
 func renderMaster1024(spec: IconSpec) throws -> NSBitmapImageRep {
@@ -130,12 +194,10 @@ func renderMaster1024(spec: IconSpec) throws -> NSBitmapImageRep {
     }
     NSGraphicsContext.current = nsContext
     let cg = nsContext.cgContext
-    let colorSpace = CGColorSpaceCreateDeviceRGB()
     let squirclePath = makeSuperellipsePath(in: tileRect, exponent: 5.0)
 
-    let topColor = makeColor(spec.topColor)
-    let bottomColor = makeColor(spec.bottomColor)
-    let auraColor = makeColor(spec.auraColor)
+    let palette = spec.palette.map(makeColor)
+    let shadowBase = palette.first ?? NSColor.black
     let rimColor = makeColor(spec.rimColor)
 
     // 1. Apple-style outer drop shadow beneath the squircle tile.
@@ -146,83 +208,22 @@ func renderMaster1024(spec: IconSpec) throws -> NSBitmapImageRep {
         color: NSColor.black.withAlphaComponent(0.38).cgColor
     )
     cg.addPath(squirclePath)
-    cg.setFillColor(bottomColor.cgColor)
+    cg.setFillColor(shadowBase.cgColor)
     cg.fillPath()
     cg.restoreGState()
 
-    // 2. Clipped squircle interior: vertical obsidian gradient + accent radial aura + halftone dots + top gloss.
+    // 2. Clipped squircle interior: crisp 4×4 Bayer ordered-dithered pixel-art backdrop.
     cg.saveGState()
     cg.addPath(squirclePath)
     cg.clip()
 
-    if let bgGradient = CGGradient(
-        colorsSpace: colorSpace,
-        colors: [topColor.cgColor, bottomColor.cgColor] as CFArray,
-        locations: [0, 1]
-    ) {
-        cg.drawLinearGradient(
-            bgGradient,
-            start: CGPoint(x: tileRect.midX, y: tileRect.maxY),
-            end: CGPoint(x: tileRect.midX, y: tileRect.minY),
-            options: []
-        )
-    }
-
-    if let auraGradient = CGGradient(
-        colorsSpace: colorSpace,
-        colors: [auraColor.cgColor, auraColor.withAlphaComponent(0).cgColor] as CFArray,
-        locations: [0, 1]
-    ) {
-        let center = CGPoint(x: tileRect.midX, y: tileRect.midY)
-        cg.drawRadialGradient(
-            auraGradient,
-            startCenter: center,
-            startRadius: 16,
-            endCenter: center,
-            endRadius: tilePt * 0.58,
-            options: []
-        )
-    }
-
-    // Subtle halftone dot matrix echoing Corvanib's DockIcon backdrop texture.
-    let dotPitch: CGFloat = 14
-    let dotSize: CGFloat = 2.0
-    let dotPath = CGMutablePath()
-    var y = tileRect.minY + 8
-    while y < tileRect.maxY - 6 {
-        var x = tileRect.minX + 8
-        while x < tileRect.maxX - 6 {
-            dotPath.addRect(CGRect(x: x, y: y, width: dotSize, height: dotSize))
-            x += dotPitch
-        }
-        y += dotPitch
-    }
-    cg.addPath(dotPath)
-    cg.setFillColor(NSColor.white.withAlphaComponent(0.045).cgColor)
-    cg.fillPath()
-
-    // Gentle top glass specular sheen.
-    if let glossGradient = CGGradient(
-        colorsSpace: colorSpace,
-        colors: [
-            NSColor.white.withAlphaComponent(0.11).cgColor,
-            NSColor.white.withAlphaComponent(0).cgColor
-        ] as CFArray,
-        locations: [0, 1]
-    ) {
-        cg.drawLinearGradient(
-            glossGradient,
-            start: CGPoint(x: tileRect.midX, y: tileRect.maxY),
-            end: CGPoint(x: tileRect.midX, y: tileRect.midY),
-            options: []
-        )
-    }
+    drawBayerDitheredBackdrop(in: cg, tileRect: tileRect, palette: palette, cellPt: 8.0)
 
     // 3. Centered feature sprite (integer nearest-neighbor scale for pixel art; proportional fit for high-res).
     let srcW = CGFloat(spriteCG.width)
     let srcH = CGFloat(spriteCG.height)
     let maxSrc = max(srcW, srcH)
-    let targetMaxPx: CGFloat = 576
+    let targetMaxPx: CGFloat = spec.targetMaxPx
     let drawW: CGFloat
     let drawH: CGFloat
     let useNearest: Bool
@@ -250,7 +251,7 @@ func renderMaster1024(spec: IconSpec) throws -> NSBitmapImageRep {
     cg.setShadow(
         offset: CGSize(width: 0, height: -5),
         blur: 14,
-        color: NSColor.black.withAlphaComponent(0.50).cgColor
+        color: NSColor.black.withAlphaComponent(0.55).cgColor
     )
     if useNearest {
         nsContext.imageInterpolation = .none
@@ -412,10 +413,9 @@ def main() -> int:
                     "name": icon["name"],
                     "spritePath": str(icon["sprite"]),
                     "iconsetDir": str(iconset_dir),
-                    "topColor": icon["topColor"],
-                    "bottomColor": icon["bottomColor"],
-                    "auraColor": icon["auraColor"],
+                    "palette": icon["palette"],
                     "rimColor": icon["rimColor"],
+                    "targetMaxPx": icon["targetMaxPx"],
                 }
             )
 

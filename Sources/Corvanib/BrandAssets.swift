@@ -64,12 +64,18 @@ enum BrandAssets {
 
     private struct FeatureDockStyle {
         let spriteName: String
-        let topColor: NSColor
-        let bottomColor: NSColor
-        let auraColor: NSColor
+        /// Four-stop pixel-art palette ordered darkest -> brightest for the 4×4 Bayer ordered dither backdrop.
+        let palette: [NSColor]
         let rimColor: NSColor
         let spritePoints: CGFloat
     }
+
+    private static let bayer4: [[CGFloat]] = [
+        [ 0,  8,  2, 10],
+        [12,  4, 14,  6],
+        [ 3, 11,  1,  9],
+        [15,  7, 13,  5],
+    ].map { row in row.map { ($0 + 0.5) / 16.0 } }
 
     private static func isDarkAppearance() -> Bool {
         let appearance = NSApp?.effectiveAppearance ?? NSAppearance.currentDrawing()
@@ -83,40 +89,84 @@ enum BrandAssets {
         case .conspiracy:
             return FeatureDockStyle(
                 spriteName: "MurderModeIcon",
-                topColor: isDark
-                    ? NSColor(calibratedRed: 0.125, green: 0.082, blue: 0.105, alpha: 1)
-                    : NSColor(calibratedRed: 0.155, green: 0.102, blue: 0.128, alpha: 1),
-                bottomColor: NSColor(calibratedRed: 0.055, green: 0.050, blue: 0.072, alpha: 1),
-                auraColor: NSColor(calibratedRed: 0.88, green: 0.22, blue: 0.28, alpha: isDark ? 0.30 : 0.26),
-                rimColor: NSColor(calibratedRed: 0.96, green: 0.36, blue: 0.40, alpha: isDark ? 0.46 : 0.38),
-                // Exact 8× integer upscale of 71×71px MurderModeIcon -> 568×568px (284pt @ 2×)
-                spritePoints: 284
+                palette: [
+                    NSColor(calibratedRed: 0.067, green: 0.039, blue: 0.063, alpha: 1),
+                    NSColor(calibratedRed: 0.165, green: 0.067, blue: 0.102, alpha: 1),
+                    NSColor(calibratedRed: 0.361, green: 0.094, blue: 0.149, alpha: 1),
+                    NSColor(calibratedRed: 0.561, green: 0.141, blue: 0.212, alpha: 1),
+                ],
+                rimColor: NSColor(calibratedRed: 0.92, green: 0.34, blue: 0.40, alpha: isDark ? 0.56 : 0.46),
+                // Exact 9× integer upscale of 71×71px MurderModeIcon -> 639×639px (319.5pt @ 2×)
+                spritePoints: 319.5
             )
         case .talon:
             return FeatureDockStyle(
                 spriteName: "TalonIcon",
-                topColor: isDark
-                    ? NSColor(calibratedRed: 0.095, green: 0.112, blue: 0.168, alpha: 1)
-                    : NSColor(calibratedRed: 0.122, green: 0.145, blue: 0.215, alpha: 1),
-                bottomColor: NSColor(calibratedRed: 0.048, green: 0.055, blue: 0.088, alpha: 1),
-                auraColor: NSColor(calibratedRed: 0.96, green: 0.66, blue: 0.16, alpha: isDark ? 0.26 : 0.22),
-                rimColor: NSColor(calibratedRed: 0.98, green: 0.74, blue: 0.28, alpha: isDark ? 0.48 : 0.40),
+                palette: [
+                    NSColor(calibratedRed: 0.039, green: 0.059, blue: 0.110, alpha: 1),
+                    NSColor(calibratedRed: 0.082, green: 0.125, blue: 0.227, alpha: 1),
+                    NSColor(calibratedRed: 0.149, green: 0.231, blue: 0.400, alpha: 1),
+                    NSColor(calibratedRed: 0.239, green: 0.357, blue: 0.580, alpha: 1),
+                ],
+                rimColor: NSColor(calibratedRed: 0.96, green: 0.75, blue: 0.31, alpha: isDark ? 0.56 : 0.46),
                 // Exact 8× integer upscale of 72×72px TalonIcon -> 576×576px (288pt @ 2×)
                 spritePoints: 288
             )
         case .quill:
             return FeatureDockStyle(
                 spriteName: "QuillIcon",
-                topColor: isDark
-                    ? NSColor(calibratedRed: 0.072, green: 0.124, blue: 0.112, alpha: 1)
-                    : NSColor(calibratedRed: 0.095, green: 0.158, blue: 0.142, alpha: 1),
-                bottomColor: NSColor(calibratedRed: 0.045, green: 0.062, blue: 0.072, alpha: 1),
-                auraColor: NSColor(calibratedRed: 0.25, green: 0.76, blue: 0.55, alpha: isDark ? 0.28 : 0.24),
-                rimColor: NSColor(calibratedRed: 0.34, green: 0.84, blue: 0.62, alpha: isDark ? 0.46 : 0.38),
+                palette: [
+                    NSColor(calibratedRed: 0.071, green: 0.063, blue: 0.086, alpha: 1),
+                    NSColor(calibratedRed: 0.153, green: 0.129, blue: 0.149, alpha: 1),
+                    NSColor(calibratedRed: 0.322, green: 0.259, blue: 0.188, alpha: 1),
+                    NSColor(calibratedRed: 0.529, green: 0.427, blue: 0.271, alpha: 1),
+                ],
+                rimColor: NSColor(calibratedRed: 0.89, green: 0.78, blue: 0.53, alpha: isDark ? 0.54 : 0.44),
                 // Exact 8× integer upscale of 72×72px QuillIcon -> 576×576px (288pt @ 2×)
                 spritePoints: 288
             )
         }
+    }
+
+    private static func drawBayerDitheredBackdrop(in cg: CGContext, tileRect: CGRect, palette: [NSColor], cellPt: CGFloat = 8.0) {
+        guard !palette.isEmpty else { return }
+        let steps = max(1, palette.count - 1)
+        let cols = Int(ceil(tileRect.width / cellPt))
+        let rows = Int(ceil(tileRect.height / cellPt))
+        let paths = (0..<palette.count).map { _ in CGMutablePath() }
+
+        for r in 0..<rows {
+            let y = tileRect.minY + CGFloat(r) * cellPt
+            let v = (CGFloat(r) + 0.5) / CGFloat(rows)
+            for c in 0..<cols {
+                let x = tileRect.minX + CGFloat(c) * cellPt
+                let u = (CGFloat(c) + 0.5) / CGFloat(cols)
+
+                let dx = (u - 0.5) * 1.12
+                let dy = (v - 0.58) * 1.18
+                let dist = sqrt(dx * dx + dy * dy)
+                let radial = max(0, min(1, 1.0 - dist * 1.18))
+                let field = max(0, min(1, radial * 0.78 + v * 0.24 - 0.04))
+
+                let scaled = field * CGFloat(steps)
+                let base = min(steps - 1, max(0, Int(floor(scaled))))
+                let frac = scaled - CGFloat(base)
+                let threshold = bayer4[r & 3][c & 3]
+                let colorIdx = min(palette.count - 1, base + (frac > threshold ? 1 : 0))
+
+                paths[colorIdx].addRect(CGRect(x: x, y: y, width: cellPt, height: cellPt))
+            }
+        }
+
+        cg.saveGState()
+        cg.setAllowsAntialiasing(false)
+        cg.setShouldAntialias(false)
+        for (idx, path) in paths.enumerated() where !path.isEmpty {
+            cg.addPath(path)
+            cg.setFillColor(palette[idx].cgColor)
+            cg.fillPath()
+        }
+        cg.restoreGState()
     }
 
     private static func renderFeatureDockIcon(for kind: DockIconKind, isDark: Bool) -> NSImage? {
@@ -156,8 +206,8 @@ enum BrandAssets {
         }
         NSGraphicsContext.current = nsContext
         let cg = nsContext.cgContext
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
         let squirclePath = makeSuperellipsePath(in: tileRect, exponent: 5.0)
+        let shadowBase = style.palette.first ?? NSColor.black
 
         // 1. Apple-style outer drop shadow beneath the squircle tile.
         cg.saveGState()
@@ -167,77 +217,16 @@ enum BrandAssets {
             color: NSColor.black.withAlphaComponent(isDark ? 0.42 : 0.32).cgColor
         )
         cg.addPath(squirclePath)
-        cg.setFillColor(style.bottomColor.cgColor)
+        cg.setFillColor(shadowBase.cgColor)
         cg.fillPath()
         cg.restoreGState()
 
-        // 2. Clipped squircle interior: vertical obsidian gradient + accent radial aura + subtle dot texture + top gloss.
+        // 2. Clipped squircle interior: crisp 4×4 Bayer ordered-dithered pixel-art backdrop.
         cg.saveGState()
         cg.addPath(squirclePath)
         cg.clip()
 
-        if let bgGradient = CGGradient(
-            colorsSpace: colorSpace,
-            colors: [style.topColor.cgColor, style.bottomColor.cgColor] as CFArray,
-            locations: [0, 1]
-        ) {
-            cg.drawLinearGradient(
-                bgGradient,
-                start: CGPoint(x: tileRect.midX, y: tileRect.maxY),
-                end: CGPoint(x: tileRect.midX, y: tileRect.minY),
-                options: []
-            )
-        }
-
-        if let auraGradient = CGGradient(
-            colorsSpace: colorSpace,
-            colors: [style.auraColor.cgColor, style.auraColor.withAlphaComponent(0).cgColor] as CFArray,
-            locations: [0, 1]
-        ) {
-            let center = CGPoint(x: tileRect.midX, y: tileRect.midY)
-            cg.drawRadialGradient(
-                auraGradient,
-                startCenter: center,
-                startRadius: 16,
-                endCenter: center,
-                endRadius: tilePt * 0.58,
-                options: []
-            )
-        }
-
-        // Subtle halftone dot matrix echoing Corvanib's DockIcon backdrop texture.
-        let dotPitch: CGFloat = 14
-        let dotSize: CGFloat = 2.0
-        let dotPath = CGMutablePath()
-        var y = tileRect.minY + 8
-        while y < tileRect.maxY - 6 {
-            var x = tileRect.minX + 8
-            while x < tileRect.maxX - 6 {
-                dotPath.addRect(CGRect(x: x, y: y, width: dotSize, height: dotSize))
-                x += dotPitch
-            }
-            y += dotPitch
-        }
-        cg.addPath(dotPath)
-        cg.setFillColor(NSColor.white.withAlphaComponent(0.045).cgColor)
-        cg.fillPath()
-
-        // Gentle top glass specular sheen.
-        if let glossGradient = CGGradient(
-            colorsSpace: colorSpace,
-            colors: [
-                NSColor.white.withAlphaComponent(0.11).cgColor,
-                NSColor.white.withAlphaComponent(0).cgColor
-            ] as CFArray,
-            locations: [0, 1]
-        ) {
-            cg.drawLinearGradient(
-                glossGradient,
-                start: CGPoint(x: tileRect.midX, y: tileRect.maxY),
-                end: CGPoint(x: tileRect.midX, y: tileRect.midY),
-                options: []
-            )
-        }
+        drawBayerDitheredBackdrop(in: cg, tileRect: tileRect, palette: style.palette, cellPt: 8.0)
 
         // 3. Pixel-art feature sprite centered at exact integer pixel scale with nearest-neighbor sampling.
         let spriteDim = style.spritePoints
@@ -252,7 +241,7 @@ enum BrandAssets {
         cg.setShadow(
             offset: CGSize(width: 0, height: -5),
             blur: 14,
-            color: NSColor.black.withAlphaComponent(0.50).cgColor
+            color: NSColor.black.withAlphaComponent(0.55).cgColor
         )
         nsContext.imageInterpolation = .none
         cg.interpolationQuality = .none
