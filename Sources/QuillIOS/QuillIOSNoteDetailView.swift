@@ -46,6 +46,7 @@ struct QuillIOSNoteDetailView: View {
             if controller.isDictating {
                 CorvanibDictationDockBar(
                     phase: controller.dictationPhase,
+                    preparingLabel: controller.dictationPreparingLabel,
                     audioLevel: controller.audioLevel,
                     audioLevelProvider: { controller.audioLevel },
                     onCancel: { controller.cancelDictation() },
@@ -185,7 +186,8 @@ struct QuillIOSNoteDetailView: View {
                 }
 
             HStack(spacing: 6) {
-                Text("\(document.wordCount) \(document.wordCount == 1 ? "word" : "words")")
+                let words = document.wordCount
+                Text("\(words) \(words == 1 ? "word" : "words")")
                 Text("·")
                 Text(QuillTheme.formatUpdatedTimestamp(document.updatedAt))
                 if controller.isDirty {
@@ -701,6 +703,7 @@ struct QuillIOSNoteDetailView: View {
 
 struct CorvanibDictationDockBar: View {
     let phase: QuillIOSDictationPhase
+    let preparingLabel: String
     let audioLevel: Float
     let audioLevelProvider: @MainActor () -> Float
     let onCancel: () -> Void
@@ -808,7 +811,7 @@ struct CorvanibDictationDockBar: View {
             .padding(.horizontal, 2)
 
         case .preparing:
-            statusIndicator(label: "Preparing…")
+            statusIndicator(label: preparingLabel)
 
         case .transcribing:
             statusIndicator(label: "Finishing…")

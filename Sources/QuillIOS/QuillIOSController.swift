@@ -116,7 +116,10 @@ final class QuillIOSController: ObservableObject {
     // MARK: - Published Voice & Model State
 
     @Published private(set) var dictationPhase: QuillIOSDictationPhase = .idle
-    @Published private(set) var audioLevel: Float = 0
+    /// Non-`@Published` so 30–60 Hz audio meter ticks are polled directly by `CorvanibDitheredAudioWave`'s
+    /// `TimelineView` without invalidating the entire SwiftUI navigation/editor tree.
+    private(set) var audioLevel: Float = 0
+    @Published private(set) var isSpeechModelWarm: Bool = false
     @Published var selectedSpeechModel: SpeechModel
     @Published var cleanupEnabled: Bool
     @Published var selectedCleanupModel: CleanupModel
@@ -145,6 +148,9 @@ final class QuillIOSController: ObservableObject {
     private var tidyTask: Task<Void, Never>?
     private var dictationTask: Task<Void, Never>?
     private var modelDownloadTask: Task<Void, Never>?
+    private var warmUpTask: Task<Void, Error>?
+    private var warmUpTaskID: UUID?
+    private var memoryWarningObserver: NSObjectProtocol?
     private var audioLevelTask: Task<Void, Never>?
     private var liveTranscriptTask: Task<Void, Never>?
     private var pipelineEventsTask: Task<Void, Never>?
@@ -209,15 +215,28 @@ final class QuillIOSController: ObservableObject {
 
         wireGitSyncHooks()
         startPipelineObservers()
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleMemoryWarning()
+            }
+        }
     }
 
     deinit {
+        if let memoryWarningObserver {
+            NotificationCenter.default.removeObserver(memoryWarningObserver)
+        }
         watcherTask?.cancel()
         autoSaveTask?.cancel()
         noticeTask?.cancel()
         tidyTask?.cancel()
         dictationTask?.cancel()
         modelDownloadTask?.cancel()
+        warmUpTask?.cancel()
         audioLevelTask?.cancel()
         liveTranscriptTask?.cancel()
         pipelineEventsTask?.cancel()
@@ -303,6 +322,10 @@ final class QuillIOSController: ObservableObject {
 
     var isTranscribingDictation: Bool {
         dictationPhase == .transcribing
+    }
+
+    var dictationPreparingLabel: String {
+        isSpeechModelWarm ? "Starting mic…" : "Loading \(selectedSpeechModel.shortName)…"
     }
 
     var hasTextSelection: Bool {
@@ -424,6 +447,7 @@ final class QuillIOSController: ObservableObject {
             gitSync.startIfEnabled()
         }
         startWatcherIfNeeded()
+        startModelWarmUpIfNeeded()
     }
 
     func handleScenePhaseChange(_ phase: ScenePhase) {
@@ -434,6 +458,7 @@ final class QuillIOSController: ObservableObject {
             if hasLoadedOnce {
                 reloadNotes(selectFirstIfNeeded: false)
             }
+            startModelWarmUpIfNeeded()
         case .inactive:
             flushPendingSave()
         case .background:
@@ -445,6 +470,70 @@ final class QuillIOSController: ObservableObject {
             break
         }
         gitSync.handleScenePhaseChange(phase)
+    }
+
+    private func handleMemoryWarning() {
+        guard !isDictating, downloadingSpeechModel == nil, downloadingCleanupModel == nil else { return }
+        warmUpTask?.cancel()
+        warmUpTask = nil
+        warmUpTaskID = nil
+        isSpeechModelWarm = false
+        let pipeline = self.pipeline
+        Task {
+            _ = await pipeline.unloadIfIdle(reason: "iOS memory warning")
+        }
+    }
+
+    private func startModelWarmUpIfNeeded(forceRestart: Bool = false) {
+        guard !isDictating,
+              downloadingSpeechModel == nil,
+              downloadingCleanupModel == nil,
+              selectedSpeechModel.isInstalled else { return }
+        if !forceRestart, warmUpTask != nil { return }
+        if !forceRestart, isSpeechModelWarm { return }
+
+        let previous = warmUpTask
+        let taskID = UUID()
+        warmUpTaskID = taskID
+        let targetSpeech = selectedSpeechModel
+        let targetCleanup = selectedCleanupModel
+        let shouldRunCleanup = cleanupEnabled && targetCleanup.isInstalled
+        let pipeline = self.pipeline
+
+        let task = Task<Void, Error>(priority: .utility) { [weak self] in
+            defer {
+                Task { @MainActor [weak self] in
+                    guard let self, self.warmUpTaskID == taskID else { return }
+                    self.warmUpTask = nil
+                    self.warmUpTaskID = nil
+                }
+            }
+            if let previous {
+                previous.cancel()
+                _ = try? await previous.value
+            }
+            try Task.checkCancellation()
+            await pipeline.setSpeechModel(targetSpeech)
+            await pipeline.setCleanupModel(targetCleanup)
+            await pipeline.setCleanupEnabled(shouldRunCleanup)
+            if await !pipeline.isPrepared {
+                try await pipeline.prepare()
+            }
+            try Task.checkCancellation()
+            await MainActor.run { [weak self] in
+                guard let self, self.warmUpTaskID == taskID else { return }
+                self.isSpeechModelWarm = true
+            }
+        }
+        warmUpTask = task
+    }
+
+    private func cancelAndAwaitModelWarmUp() async {
+        guard let previous = warmUpTask else { return }
+        warmUpTask = nil
+        warmUpTaskID = nil
+        previous.cancel()
+        _ = try? await previous.value
     }
 
     func refreshTidierAvailability() {
@@ -627,9 +716,19 @@ final class QuillIOSController: ObservableObject {
             return
         }
         if isDictating {
-            pendingNoteSwitchAfterDictation = id
-            stopDictation()
-            return
+            switch dictationPhase {
+            case .preparing:
+                cancelDictation()
+            case .recording:
+                pendingNoteSwitchAfterDictation = id
+                stopDictation()
+                return
+            case .transcribing:
+                pendingNoteSwitchAfterDictation = id
+                return
+            case .idle:
+                break
+            }
         }
         flushPendingSave()
         guard let summary = notes.first(where: { $0.id == id }) else { return }
@@ -1029,8 +1128,19 @@ final class QuillIOSController: ObservableObject {
         if clearUndoTidyBanner && undoTidyBanner?.noteID == doc.id {
             undoTidyBanner = nil
         }
-        updateSidebarSummaryInPlace(for: doc)
+        scheduleSidebarSummaryRefresh()
         markDirtyAndScheduleSave()
+    }
+
+    private var sidebarSummaryTask: Task<Void, Never>?
+
+    private func scheduleSidebarSummaryRefresh() {
+        sidebarSummaryTask?.cancel()
+        sidebarSummaryTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self, let doc = self.activeDocument else { return }
+            self.updateSidebarSummaryInPlace(for: doc)
+        }
     }
 
     func updateSelectionLength(_ length: Int) {
@@ -1195,6 +1305,8 @@ final class QuillIOSController: ObservableObject {
     func flushPendingSave() {
         autoSaveTask?.cancel()
         autoSaveTask = nil
+        sidebarSummaryTask?.cancel()
+        sidebarSummaryTask = nil
         guard isDirty, let doc = activeDocument else { return }
         do {
             let saved = try store.save(doc, touchUpdatedAt: false)
@@ -1378,29 +1490,54 @@ final class QuillIOSController: ObservableObject {
 
     func selectSpeechModel(_ model: SpeechModel) {
         guard model.isSupportedOnCurrentPlatform else { return }
+        let changed = selectedSpeechModel != model
         selectedSpeechModel = model
         UserDefaults.standard.set(model.rawValue, forKey: Self.speechModelDefaultsKey)
-        Task {
-            await pipeline.setSpeechModel(model)
+        if changed {
+            isSpeechModelWarm = false
+        }
+        if model.isInstalled {
+            startModelWarmUpIfNeeded(forceRestart: changed)
+        } else {
+            Task { [weak self] in
+                guard let self else { return }
+                await self.cancelAndAwaitModelWarmUp()
+                await self.pipeline.setSpeechModel(model)
+            }
         }
     }
 
     func setCleanupSelection(_ model: CleanupModel?) {
         if let model {
             guard model.isSupportedOnCurrentPlatform else { return }
+            let changed = !cleanupEnabled || selectedCleanupModel != model
             cleanupEnabled = true
             selectedCleanupModel = model
             UserDefaults.standard.set(true, forKey: Self.cleanupEnabledDefaultsKey)
             UserDefaults.standard.set(model.rawValue, forKey: Self.cleanupModelDefaultsKey)
-            Task {
-                await pipeline.setCleanupModel(model)
-                await pipeline.setCleanupEnabled(model.isInstalled)
+            if changed {
+                isSpeechModelWarm = false
+            }
+            if selectedSpeechModel.isInstalled {
+                startModelWarmUpIfNeeded(forceRestart: changed)
+            } else {
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.cancelAndAwaitModelWarmUp()
+                    await self.pipeline.setCleanupModel(model)
+                    await self.pipeline.setCleanupEnabled(model.isInstalled)
+                }
             }
         } else {
             cleanupEnabled = false
             UserDefaults.standard.set(false, forKey: Self.cleanupEnabledDefaultsKey)
-            Task {
-                await pipeline.setCleanupEnabled(false)
+            Task { [weak self] in
+                guard let self else { return }
+                await self.cancelAndAwaitModelWarmUp()
+                await self.pipeline.setCleanupEnabled(false)
+                if self.selectedSpeechModel.isInstalled {
+                    self.startModelWarmUpIfNeeded()
+                }
             }
         }
     }
@@ -1431,17 +1568,25 @@ final class QuillIOSController: ObservableObject {
                 self.modelRevision += 1
             }
             do {
+                await self.cancelAndAwaitModelWarmUp()
+                self.isSpeechModelWarm = false
                 await self.pipeline.setCleanupEnabled(false)
                 await self.pipeline.setSpeechModel(model)
                 try await self.pipeline.prepare()
                 guard !Task.isCancelled else { return }
                 self.selectedSpeechModel = model
                 UserDefaults.standard.set(model.rawValue, forKey: Self.speechModelDefaultsKey)
-                await self.pipeline.setCleanupEnabled(previousCleanupEnabled && self.selectedCleanupModel.isInstalled)
+                let shouldRunCleanup = previousCleanupEnabled && self.selectedCleanupModel.isInstalled
+                await self.pipeline.setCleanupEnabled(shouldRunCleanup)
+                self.isSpeechModelWarm = !shouldRunCleanup
+                if shouldRunCleanup {
+                    self.startModelWarmUpIfNeeded(forceRestart: true)
+                }
                 self.showStatusNotice("Downloaded \(model.shortName)")
             } catch is CancellationError {
                 await self.pipeline.setSpeechModel(previousSpeech)
                 await self.pipeline.setCleanupEnabled(previousCleanupEnabled && self.selectedCleanupModel.isInstalled)
+                self.startModelWarmUpIfNeeded()
             } catch {
                 await self.pipeline.setSpeechModel(previousSpeech)
                 await self.pipeline.setCleanupEnabled(previousCleanupEnabled && self.selectedCleanupModel.isInstalled)
@@ -1506,7 +1651,9 @@ final class QuillIOSController: ObservableObject {
             return
         }
         Task {
+            await cancelAndAwaitModelWarmUp()
             if selectedSpeechModel == model {
+                isSpeechModelWarm = false
                 await pipeline.unloadSpeech()
             }
             do {
@@ -1528,7 +1675,9 @@ final class QuillIOSController: ObservableObject {
             return
         }
         Task {
+            await cancelAndAwaitModelWarmUp()
             if selectedCleanupModel == model {
+                isSpeechModelWarm = false
                 await pipeline.unloadCleanup()
             }
             do {
@@ -1589,14 +1738,28 @@ final class QuillIOSController: ObservableObject {
         dictationTask = Task { [weak self] in
             guard let self else { return }
             do {
+                // If background warm-up is already loading the models, join it instead of
+                // racing on `pipeline.prepare()` (which throws `.busy`).
+                if let inFlightWarmUp = self.warmUpTask {
+                    do {
+                        try await inFlightWarmUp.value
+                    } catch is CancellationError {
+                        try Task.checkCancellation()
+                    }
+                }
+                guard !Task.isCancelled,
+                      self.dictationPhase == .preparing,
+                      self.activeDictationNoteID == targetNoteID else { return }
+
                 await self.pipeline.setSpeechModel(self.selectedSpeechModel)
                 let shouldRunCleanup = self.cleanupEnabled && self.selectedCleanupModel.isInstalled
                 await self.pipeline.setCleanupModel(self.selectedCleanupModel)
                 await self.pipeline.setCleanupEnabled(shouldRunCleanup)
 
-                // Always invoke `prepare()` so both speech and any newly enabled, downloaded,
-                // or switched cleanup tagger are prepared (no-op when already prepared).
-                try await self.pipeline.prepare()
+                if await !self.pipeline.isPrepared {
+                    try await self.pipeline.prepare()
+                }
+                self.isSpeechModelWarm = true
                 guard !Task.isCancelled,
                       self.dictationPhase == .preparing,
                       self.activeDictationNoteID == targetNoteID else { return }

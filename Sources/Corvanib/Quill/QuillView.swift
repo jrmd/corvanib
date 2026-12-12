@@ -506,17 +506,9 @@ private struct QuillSidebar: View {
             .frame(maxWidth: .infinity)
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(sections) { section in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: QuillUI.localizedGroupTitle(for: section.group))
-                                .textCase(.uppercase)
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .tracking(0.65)
-                                .foregroundStyle(OB.tertiary)
-                                .padding(.horizontal, 10)
-                                .padding(.bottom, 2)
-
+                        Section {
                             ForEach(section.notes) { note in
                                 QuillSidebarNoteRow(
                                     note: note,
@@ -530,6 +522,15 @@ private struct QuillSidebar: View {
                                     onDelete: { onDeleteRequest(note) }
                                 )
                             }
+                        } header: {
+                            Text(verbatim: QuillUI.localizedGroupTitle(for: section.group))
+                                .textCase(.uppercase)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .tracking(0.65)
+                                .foregroundStyle(OB.tertiary)
+                                .padding(.horizontal, 10)
+                                .padding(.top, section.id == sections.first?.id ? 0 : 10)
+                                .padding(.bottom, 2)
                         }
                     }
                 }
@@ -1049,11 +1050,15 @@ private struct QuillNoteDetailView: View {
         return QuillUI.formatUpdatedTimestamp(document.updatedAt)
     }
 
+    private var hasNonWhitespaceBody: Bool {
+        document.body.contains(where: { !$0.isWhitespace })
+    }
+
     private var canTidy: Bool {
         controller.tidierAvailability.isAvailable
             && !controller.isTidyingMarkdown
             && !controller.isDictating
-            && !document.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && hasNonWhitespaceBody
     }
 
     private var tidyPopoverTitle: String {
@@ -1076,7 +1081,7 @@ private struct QuillNoteDetailView: View {
         if controller.isDictating {
             return String(localized: "Finish dictation to tidy note", comment: "Hover popover detail when Tidy is disabled during dictation in Quill.")
         }
-        if document.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !hasNonWhitespaceBody {
             return String(localized: "Add some text to tidy into Markdown", comment: "Hover popover detail when Tidy is disabled on an empty note in Quill.")
         }
         if controller.hasTextSelection {
@@ -1716,56 +1721,61 @@ private struct QuillEmptyWorkspaceView: View {
     @ObservedObject var controller: QuillController
 
     var body: some View {
-        VStack(spacing: 16) {
-            Spacer()
+        ZStack {
+            DitheredBackdrop()
+                .ignoresSafeArea()
 
-            PixelQuillIcon(size: 56)
-                .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+            VStack(spacing: 16) {
+                Spacer()
 
-            VStack(spacing: 6) {
-                Text("Voice-ready Markdown notes")
-                    .font(.system(size: 20, weight: .bold))
-                    .tracking(-0.35)
-                    .foregroundStyle(OB.text)
+                PixelQuillIcon(size: 56)
+                    .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
 
-                Text("Write in live Markdown or speak directly into a note. Everything saves locally as plain .md files in your notes folder.")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(OB.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(2.5)
-                    .frame(maxWidth: 420)
-            }
+                VStack(spacing: 6) {
+                    Text("Voice-ready Markdown notes")
+                        .font(.system(size: 20, weight: .bold))
+                        .tracking(-0.35)
+                        .foregroundStyle(OB.text)
 
-            HStack(spacing: 10) {
-                Button {
-                    controller.createNewNote()
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "square.and.pencil")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text("New Note")
-                            .font(.system(size: 13.5, weight: .semibold))
-                    }
+                    Text("Write in live Markdown or speak directly into a note. Everything saves locally as plain .md files in your notes folder.")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(OB.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(2.5)
+                        .frame(maxWidth: 420)
                 }
-                .buttonStyle(QuillPrimaryCapsuleStyle(height: 36, horizontalPadding: 18))
 
-                Button {
-                    controller.createNewNote(startDictating: true)
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "mic.fill")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("New Voice Note")
+                HStack(spacing: 10) {
+                    Button {
+                        controller.createNewNote()
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("New Note")
+                                .font(.system(size: 13.5, weight: .semibold))
+                        }
                     }
-                }
-                .buttonStyle(GlassCapsuleStyle(small: false))
-            }
-            .padding(.top, 4)
+                    .buttonStyle(QuillPrimaryCapsuleStyle(height: 36, horizontalPadding: 18))
 
-            Spacer()
+                    Button {
+                        controller.createNewNote(startDictating: true)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "mic.fill")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Text("New Voice Note")
+                        }
+                    }
+                    .buttonStyle(GlassCapsuleStyle(small: false))
+                }
+                .padding(.top, 4)
+
+                Spacer()
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -1950,6 +1960,7 @@ private final class QuillTooltipPanel {
         }
         if activeOwnerID == ownerID {
             panel.orderOut(nil)
+            panel.contentView = nil
             activeOwnerID = nil
         }
         cleanupMonitorsIfIdle()
@@ -1961,6 +1972,7 @@ private final class QuillTooltipPanel {
         pendingOwnerID = nil
         if activeOwnerID != nil || panel.isVisible {
             panel.orderOut(nil)
+            panel.contentView = nil
             activeOwnerID = nil
         }
         teardownMonitors()

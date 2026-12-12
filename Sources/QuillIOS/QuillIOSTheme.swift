@@ -162,11 +162,15 @@ enum QuillTheme {
         return date.formatted(.dateTime.month(.abbreviated).day())
     }
 
-    static func formatBytes(_ bytes: Int64) -> String {
+    private static let sharedByteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useMB, .useGB]
         formatter.countStyle = .file
-        return formatter.string(fromByteCount: max(0, bytes))
+        return formatter
+    }()
+
+    static func formatBytes(_ bytes: Int64) -> String {
+        sharedByteFormatter.string(fromByteCount: max(0, bytes))
     }
 
     static func iosAvailabilityReason(for availability: NoteMarkdownTidierAvailability) -> String {
@@ -226,36 +230,66 @@ struct CorvanibBayerSurface: View {
         [15,  7, 13,  5],
     ].map { $0.map { ($0 + 0.5) / 16.0 } }
 
-    var body: some View {
-        Canvas(opaque: false, rendersAsynchronously: false) { context, size in
+    private struct CacheKey: Hashable {
+        let width: Int
+        let height: Int
+        let originBucket: Int
+    }
+
+    @MainActor
+    private static var maskCache: [CacheKey: UIImage] = [:]
+
+    @MainActor
+    private static func maskImage(size: CGSize, originX: Double) -> UIImage? {
+        let w = max(1, Int(size.width.rounded()))
+        let h = max(1, Int(size.height.rounded()))
+        let key = CacheKey(width: w, height: h, originBucket: Int((originX * 100).rounded()))
+        if let cached = maskCache[key] { return cached }
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format)
+        let image = renderer.image { ctx in
+            let cg = ctx.cgContext
+            cg.setFillColor(UIColor.white.cgColor)
             let step: CGFloat = 3
-            let cols = Int(ceil(size.width / step))
-            let rows = Int(ceil(size.height / step))
-            guard cols > 0, rows > 0 else { return }
-
-            let boost: Double = isListening
-                ? 0.24 + min(0.28, Double(audioLevel) * 1.1)
-                : 0.28
-            let tint = QuillTheme.corvanibBone.opacity(isListening ? 0.085 : 0.075)
-
-            var path = Path()
-            let invW = 1.0 / Double(max(1, size.width))
-            let invH = 1.0 / Double(max(1, size.height))
+            let cols = Int(ceil(CGFloat(w) / step))
+            let rows = Int(ceil(CGFloat(h) / step))
+            let invW = 1.0 / Double(w)
+            let invH = 1.0 / Double(h)
+            let dotSize = step * 0.68
+            let boost = 0.30
             for r in 0..<rows {
                 let y = CGFloat(r) * step
-                let ny = Double(y) * invH
-                let bRow = Self.bayer4[r & 3]
+                let dy = (Double(y) * invH - 0.5) * 0.95
+                let dySq = dy * dy
+                let bRow = bayer4[r & 3]
                 for c in 0..<cols {
                     let x = CGFloat(c) * step
-                    let nx = Double(x) * invW
-                    let d = hypot((nx - originX) * 1.35, (ny - 0.5) * 0.95)
+                    let dx = (Double(x) * invW - originX) * 1.35
+                    let d = sqrt(dx * dx + dySq)
                     let density = max(0, 1.0 - d * 1.15) * boost
                     if density > bRow[c & 3] {
-                        path.addRect(CGRect(x: x, y: y, width: step * 0.68, height: step * 0.68))
+                        cg.fill(CGRect(x: x, y: y, width: dotSize, height: dotSize))
                     }
                 }
             }
-            context.fill(path, with: .color(tint))
+        }.withRenderingMode(.alwaysTemplate)
+        if maskCache.count >= 8 { maskCache.removeAll(keepingCapacity: true) }
+        maskCache[key] = image
+        return image
+    }
+
+    var body: some View {
+        let tint = QuillTheme.corvanibBone.opacity(isListening ? 0.085 : 0.075)
+        GeometryReader { geo in
+            if geo.size.width > 0, geo.size.height > 0,
+               let mask = Self.maskImage(size: geo.size, originX: originX) {
+                Image(uiImage: mask)
+                    .renderingMode(.template)
+                    .foregroundStyle(tint)
+            }
         }
         .allowsHitTesting(false)
     }

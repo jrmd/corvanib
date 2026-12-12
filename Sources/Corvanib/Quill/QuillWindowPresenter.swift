@@ -55,11 +55,15 @@ final class QuillWindowPresenter: NSObject, NSWindowDelegate {
     }
 
     func close() {
-        guard let window, window.isVisible || window.isMiniaturized else { return }
+        guard let window else { return }
+        let wasVisible = window.isVisible || window.isMiniaturized
         appController?.quill.flushPendingSave()
         appController?.cancelQuillDictationIfActive()
-        window.orderOut(nil)
-        DockPresence.release(.quill)
+        if wasVisible {
+            window.orderOut(nil)
+            DockPresence.release(.quill)
+        }
+        teardownWindow(window)
     }
 
     // MARK: - NSWindowDelegate
@@ -68,6 +72,20 @@ final class QuillWindowPresenter: NSObject, NSWindowDelegate {
         appController?.quill.flushPendingSave()
         appController?.cancelQuillDictationIfActive()
         DockPresence.release(.quill)
+        if let closing = notification.object as? NSWindow ?? window {
+            teardownWindow(closing)
+        }
+    }
+
+    private func teardownWindow(_ target: NSWindow) {
+        target.delegate = nil
+        if let glass = target.contentView as? NSGlassEffectView {
+            glass.contentView = nil
+        }
+        target.contentView = nil
+        if window === target {
+            window = nil
+        }
     }
 
     // MARK: - Window Construction
@@ -83,7 +101,10 @@ final class QuillWindowPresenter: NSObject, NSWindowDelegate {
         window.identifier = NSUserInterfaceItemIdentifier("quill")
         window.title = String(localized: "Quill", comment: "Title of the standalone Quill Markdown notes window.")
         window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
+        // Keep `titlebarAppearsTransparent = false` to avoid a macOS WindowServer bug where
+        // dragging across mixed-scale displays teleports the window off the cursor.
+        window.titlebarAppearsTransparent = false
+        window.titlebarSeparatorStyle = .none
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true

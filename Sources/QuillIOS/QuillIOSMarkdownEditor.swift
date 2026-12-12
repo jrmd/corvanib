@@ -111,25 +111,24 @@ private enum QuillIOSEditorPalette {
 private enum QuillIOSMarkdownStyler {
     static let bodyFontSize: CGFloat = 16.0
 
-    static var baseBodyFont: UIFont {
-        .systemFont(ofSize: bodyFontSize, weight: .regular)
-    }
+    static let baseBodyFont: UIFont = .systemFont(ofSize: bodyFontSize, weight: .regular)
 
-    static var baseParagraphStyle: NSParagraphStyle {
+    static let baseParagraphStyle: NSParagraphStyle = {
         let style = NSMutableParagraphStyle()
-        style.lineHeightMultiple = 1.40
+        // Use `lineSpacing` rather than `lineHeightMultiple` so TextKit 1 does not add
+        // extra leading above line 1 (which shifts typed text below the placeholder and
+        // stretches the caret well above the glyphs).
+        style.lineSpacing = 6.5
         style.paragraphSpacing = 6
         return style
-    }
+    }()
 
-    static var baseTypingAttributes: [NSAttributedString.Key: Any] {
-        [
-            .font: baseBodyFont,
-            .foregroundColor: QuillIOSEditorPalette.bodyText,
-            .paragraphStyle: baseParagraphStyle,
-            .kern: 0.0,
-        ]
-    }
+    static let baseTypingAttributes: [NSAttributedString.Key: Any] = [
+        .font: baseBodyFont,
+        .foregroundColor: QuillIOSEditorPalette.bodyText,
+        .paragraphStyle: baseParagraphStyle,
+        .kern: 0.0,
+    ]
 
     private static let headingRegex = try! NSRegularExpression(pattern: "^(#{1,6})(\\s+)(.*)$")
     private static let fenceRegex = try! NSRegularExpression(pattern: "^\\s*(```|~~~)")
@@ -182,7 +181,7 @@ private enum QuillIOSMarkdownStyler {
             if fenceRegex.firstMatch(in: lineString, range: localFull) != nil {
                 inCodeBlock.toggle()
                 let codePara = NSMutableParagraphStyle()
-                codePara.lineHeightMultiple = 1.32
+                codePara.lineSpacing = 4.5
                 codePara.paragraphSpacing = 2
                 codePara.firstLineHeadIndent = 14
                 codePara.headIndent = 14
@@ -198,7 +197,7 @@ private enum QuillIOSMarkdownStyler {
 
             if inCodeBlock {
                 let codePara = NSMutableParagraphStyle()
-                codePara.lineHeightMultiple = 1.32
+                codePara.lineSpacing = 4.5
                 codePara.paragraphSpacing = 1.5
                 codePara.firstLineHeadIndent = 14
                 codePara.headIndent = 14
@@ -220,7 +219,7 @@ private enum QuillIOSMarkdownStyler {
             // Horizontal rule
             if ruleRegex.firstMatch(in: lineString, range: localFull) != nil {
                 let rulePara = NSMutableParagraphStyle()
-                rulePara.lineHeightMultiple = 1.25
+                rulePara.lineSpacing = 3
                 rulePara.paragraphSpacingBefore = 6
                 rulePara.paragraphSpacing = 6
                 textStorage.addAttributes([
@@ -250,7 +249,7 @@ private enum QuillIOSMarkdownStyler {
                 let headingFont = UIFont.systemFont(ofSize: size, weight: weight)
                 let markerFont = UIFont.systemFont(ofSize: max(13, size * 0.72), weight: .medium)
                 let headingPara = NSMutableParagraphStyle()
-                headingPara.lineHeightMultiple = 1.25
+                headingPara.lineSpacing = 4.5
                 headingPara.paragraphSpacingBefore = lineStart == 0 ? 2 : beforeSpacing
                 headingPara.paragraphSpacing = afterSpacing
 
@@ -279,7 +278,7 @@ private enum QuillIOSMarkdownStyler {
                 let markerRange = match.range(at: 1)
                 let contentRange = match.range(at: 2)
                 let quotePara = NSMutableParagraphStyle()
-                quotePara.lineHeightMultiple = 1.40
+                quotePara.lineSpacing = 6.5
                 quotePara.paragraphSpacing = 4
                 quotePara.firstLineHeadIndent = 16
                 quotePara.headIndent = 16
@@ -316,7 +315,7 @@ private enum QuillIOSMarkdownStyler {
                 let extraIndent = CGFloat(indentCount) * 7
 
                 let listPara = NSMutableParagraphStyle()
-                listPara.lineHeightMultiple = 1.40
+                listPara.lineSpacing = 6.5
                 listPara.paragraphSpacing = 4
                 listPara.firstLineHeadIndent = 4 + extraIndent
                 listPara.headIndent = 30 + extraIndent
@@ -361,7 +360,7 @@ private enum QuillIOSMarkdownStyler {
                 let extraIndent = CGFloat(indentCount) * 7
 
                 let listPara = NSMutableParagraphStyle()
-                listPara.lineHeightMultiple = 1.40
+                listPara.lineSpacing = 6.5
                 listPara.paragraphSpacing = 4
                 listPara.firstLineHeadIndent = 4 + extraIndent
                 listPara.headIndent = 20 + extraIndent
@@ -386,7 +385,7 @@ private enum QuillIOSMarkdownStyler {
                 let extraIndent = CGFloat(indentCount) * 7
 
                 let listPara = NSMutableParagraphStyle()
-                listPara.lineHeightMultiple = 1.40
+                listPara.lineSpacing = 6.5
                 listPara.paragraphSpacing = 4
                 listPara.firstLineHeadIndent = 4 + extraIndent
                 listPara.headIndent = 24 + extraIndent
@@ -427,6 +426,7 @@ private enum QuillIOSMarkdownStyler {
         in storage: NSTextStorage,
         resolveWikilink: (String) -> Bool
     ) {
+        guard storage.string.contains("[[") else { return }
         let links = NoteLinkParser.extractLinks(in: storage.string)
         guard !links.isEmpty else { return }
         let fullNS = storage.string as NSString
@@ -500,77 +500,147 @@ private enum QuillIOSMarkdownStyler {
     ) {
         guard subrange.length > 0 else { return }
 
+        var hasBacktick = false
+        var hasAsterisk = false
+        var hasUnderscore = false
+        var hasTilde = false
+        var hasBracket = false
+        for b in text.utf8 {
+            switch b {
+            case 0x60: hasBacktick = true
+            case 0x2A: hasAsterisk = true
+            case 0x5F: hasUnderscore = true
+            case 0x7E: hasTilde = true
+            case 0x5B: hasBracket = true
+            default: break
+            }
+        }
+        guard hasBacktick || hasAsterisk || hasUnderscore || hasTilde || hasBracket else { return }
+
         var codeRanges: [NSRange] = []
-        let codeFont = UIFont.monospacedSystemFont(ofSize: max(13, baseFont.pointSize - 1.5), weight: .regular)
-        for match in inlineCodeRegex.matches(in: text, range: subrange) {
-            let full = match.range
-            let openTick = match.range(at: 1)
-            let codeContent = match.range(at: 2)
-            let closeTick = match.range(at: 3)
-            codeRanges.append(full)
+        if hasBacktick {
+            let codeMatches = inlineCodeRegex.matches(in: text, range: subrange)
+            if !codeMatches.isEmpty {
+                let codeFont = cachedMonoFont(size: max(13, baseFont.pointSize - 1.5))
+                for match in codeMatches {
+                    let full = match.range
+                    let openTick = match.range(at: 1)
+                    let codeContent = match.range(at: 2)
+                    let closeTick = match.range(at: 3)
+                    codeRanges.append(full)
 
-            let openGlobal = NSRange(location: lineOffset + openTick.location, length: openTick.length)
-            let contentGlobal = NSRange(location: lineOffset + codeContent.location, length: codeContent.length)
-            let closeGlobal = NSRange(location: lineOffset + closeTick.location, length: closeTick.length)
-            let fullGlobal = NSRange(location: lineOffset + full.location, length: full.length)
+                    let openGlobal = NSRange(location: lineOffset + openTick.location, length: openTick.length)
+                    let contentGlobal = NSRange(location: lineOffset + codeContent.location, length: codeContent.length)
+                    let closeGlobal = NSRange(location: lineOffset + closeTick.location, length: closeTick.length)
+                    let fullGlobal = NSRange(location: lineOffset + full.location, length: full.length)
 
-            storage.addAttributes([.backgroundColor: QuillIOSEditorPalette.inlineCodeBackground], range: fullGlobal)
-            storage.addAttributes([.font: codeFont, .foregroundColor: QuillIOSEditorPalette.syntaxMuted], range: openGlobal)
-            storage.addAttributes([.font: codeFont, .foregroundColor: QuillIOSEditorPalette.bodyText], range: contentGlobal)
-            storage.addAttributes([.font: codeFont, .foregroundColor: QuillIOSEditorPalette.syntaxMuted], range: closeGlobal)
+                    storage.addAttributes([.backgroundColor: QuillIOSEditorPalette.inlineCodeBackground], range: fullGlobal)
+                    storage.addAttributes([.font: codeFont, .foregroundColor: QuillIOSEditorPalette.syntaxMuted], range: openGlobal)
+                    storage.addAttributes([.font: codeFont, .foregroundColor: QuillIOSEditorPalette.bodyText], range: contentGlobal)
+                    storage.addAttributes([.font: codeFont, .foregroundColor: QuillIOSEditorPalette.syntaxMuted], range: closeGlobal)
+                }
+            }
         }
 
         func overlapsCode(_ range: NSRange) -> Bool {
-            codeRanges.contains { NSIntersectionRange($0, range).length > 0 }
+            !codeRanges.isEmpty && codeRanges.contains { NSIntersectionRange($0, range).length > 0 }
         }
 
-        let boldItalicFont = fontWithTraits([.traitBold, .traitItalic], from: baseFont)
-        for match in boldItalicRegex.matches(in: text, range: subrange) where !overlapsCode(match.range) {
-            applyDelimitedStyle(in: storage, lineOffset: lineOffset, match: match, contentFont: boldItalicFont)
-        }
-
-        let boldFont = fontWithTraits(.traitBold, from: baseFont)
-        for regex in [boldAsteriskRegex, boldUnderscoreRegex] {
-            for match in regex.matches(in: text, range: subrange) where !overlapsCode(match.range) {
-                applyDelimitedStyle(in: storage, lineOffset: lineOffset, match: match, contentFont: boldFont)
+        if hasAsterisk {
+            let matches = boldItalicRegex.matches(in: text, range: subrange)
+            if !matches.isEmpty {
+                let boldItalicFont = fontWithTraits([.traitBold, .traitItalic], from: baseFont)
+                for match in matches where !overlapsCode(match.range) {
+                    applyDelimitedStyle(in: storage, lineOffset: lineOffset, match: match, contentFont: boldItalicFont)
+                }
             }
         }
 
-        let italicFont = fontWithTraits(.traitItalic, from: baseFont)
-        for regex in [italicAsteriskRegex, italicUnderscoreRegex] {
-            for match in regex.matches(in: text, range: subrange) where !overlapsCode(match.range) {
-                applyDelimitedStyle(in: storage, lineOffset: lineOffset, match: match, contentFont: italicFont)
+        if hasAsterisk || hasUnderscore {
+            var cachedBold: UIFont?
+            if hasAsterisk {
+                for match in boldAsteriskRegex.matches(in: text, range: subrange) where !overlapsCode(match.range) {
+                    let font = cachedBold ?? { let f = fontWithTraits(.traitBold, from: baseFont); cachedBold = f; return f }()
+                    applyDelimitedStyle(in: storage, lineOffset: lineOffset, match: match, contentFont: font)
+                }
+            }
+            if hasUnderscore {
+                for match in boldUnderscoreRegex.matches(in: text, range: subrange) where !overlapsCode(match.range) {
+                    let font = cachedBold ?? { let f = fontWithTraits(.traitBold, from: baseFont); cachedBold = f; return f }()
+                    applyDelimitedStyle(in: storage, lineOffset: lineOffset, match: match, contentFont: font)
+                }
             }
         }
 
-        for match in strikethroughRegex.matches(in: text, range: subrange) where !overlapsCode(match.range) {
-            let openGlobal = NSRange(location: lineOffset + match.range(at: 1).location, length: match.range(at: 1).length)
-            let contentGlobal = NSRange(location: lineOffset + match.range(at: 2).location, length: match.range(at: 2).length)
-            let closeGlobal = NSRange(location: lineOffset + match.range(at: 3).location, length: match.range(at: 3).length)
-            storage.addAttribute(.foregroundColor, value: QuillIOSEditorPalette.syntaxMuted, range: openGlobal)
-            storage.addAttribute(.foregroundColor, value: QuillIOSEditorPalette.syntaxMuted, range: closeGlobal)
-            storage.addAttributes([
-                .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                .foregroundColor: QuillIOSEditorPalette.secondaryText,
-            ], range: contentGlobal)
+        if hasAsterisk || hasUnderscore {
+            var cachedItalic: UIFont?
+            if hasAsterisk {
+                for match in italicAsteriskRegex.matches(in: text, range: subrange) where !overlapsCode(match.range) {
+                    let font = cachedItalic ?? { let f = fontWithTraits(.traitItalic, from: baseFont); cachedItalic = f; return f }()
+                    applyDelimitedStyle(in: storage, lineOffset: lineOffset, match: match, contentFont: font)
+                }
+            }
+            if hasUnderscore {
+                for match in italicUnderscoreRegex.matches(in: text, range: subrange) where !overlapsCode(match.range) {
+                    let font = cachedItalic ?? { let f = fontWithTraits(.traitItalic, from: baseFont); cachedItalic = f; return f }()
+                    applyDelimitedStyle(in: storage, lineOffset: lineOffset, match: match, contentFont: font)
+                }
+            }
         }
 
-        for match in linkRegex.matches(in: text, range: subrange) where !overlapsCode(match.range) {
-            let openGlobal = NSRange(location: lineOffset + match.range(at: 1).location, length: match.range(at: 1).length)
-            let labelGlobal = NSRange(location: lineOffset + match.range(at: 2).location, length: match.range(at: 2).length)
-            let urlGlobal = NSRange(location: lineOffset + match.range(at: 3).location, length: match.range(at: 3).length)
-            storage.addAttribute(.foregroundColor, value: QuillIOSEditorPalette.syntaxMuted, range: openGlobal)
-            storage.addAttributes([
-                .foregroundColor: QuillIOSEditorPalette.accent,
-                .underlineStyle: NSUnderlineStyle.single.rawValue,
-                .underlineColor: QuillIOSEditorPalette.wikilinkResolvedUnderline,
-            ], range: labelGlobal)
-            storage.addAttributes([
-                .foregroundColor: QuillIOSEditorPalette.syntaxMuted,
-                .font: UIFont.systemFont(ofSize: max(12, baseFont.pointSize - 2), weight: .regular),
-            ], range: urlGlobal)
+        if hasTilde {
+            for match in strikethroughRegex.matches(in: text, range: subrange) where !overlapsCode(match.range) {
+                let openGlobal = NSRange(location: lineOffset + match.range(at: 1).location, length: match.range(at: 1).length)
+                let contentGlobal = NSRange(location: lineOffset + match.range(at: 2).location, length: match.range(at: 2).length)
+                let closeGlobal = NSRange(location: lineOffset + match.range(at: 3).location, length: match.range(at: 3).length)
+                storage.addAttribute(.foregroundColor, value: QuillIOSEditorPalette.syntaxMuted, range: openGlobal)
+                storage.addAttribute(.foregroundColor, value: QuillIOSEditorPalette.syntaxMuted, range: closeGlobal)
+                storage.addAttributes([
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                    .foregroundColor: QuillIOSEditorPalette.secondaryText,
+                ], range: contentGlobal)
+            }
+        }
+
+        if hasBracket {
+            let linkMatches = linkRegex.matches(in: text, range: subrange)
+            if !linkMatches.isEmpty {
+                let urlFont = UIFont.systemFont(ofSize: max(12, baseFont.pointSize - 2), weight: .regular)
+                for match in linkMatches where !overlapsCode(match.range) {
+                    let openGlobal = NSRange(location: lineOffset + match.range(at: 1).location, length: match.range(at: 1).length)
+                    let labelGlobal = NSRange(location: lineOffset + match.range(at: 2).location, length: match.range(at: 2).length)
+                    let urlGlobal = NSRange(location: lineOffset + match.range(at: 3).location, length: match.range(at: 3).length)
+                    storage.addAttribute(.foregroundColor, value: QuillIOSEditorPalette.syntaxMuted, range: openGlobal)
+                    storage.addAttributes([
+                        .foregroundColor: QuillIOSEditorPalette.accent,
+                        .underlineStyle: NSUnderlineStyle.single.rawValue,
+                        .underlineColor: QuillIOSEditorPalette.wikilinkResolvedUnderline,
+                    ], range: labelGlobal)
+                    storage.addAttributes([
+                        .foregroundColor: QuillIOSEditorPalette.syntaxMuted,
+                        .font: urlFont,
+                    ], range: urlGlobal)
+                }
+            }
         }
     }
+
+    private static var monoFontCache: [Int: UIFont] = [:]
+    private static func cachedMonoFont(size: CGFloat) -> UIFont {
+        let key = Int((size * 10).rounded())
+        if let cached = monoFontCache[key] { return cached }
+        let font = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        monoFontCache[key] = font
+        return font
+    }
+
+    private struct TraitFontKey: Hashable {
+        let name: String
+        let sizeTenths: Int
+        let traitsRaw: UInt32
+    }
+
+    private static var traitFontCache: [TraitFontKey: UIFont] = [:]
 
     private static func applyDelimitedStyle(
         in storage: NSTextStorage,
@@ -587,11 +657,17 @@ private enum QuillIOSMarkdownStyler {
     }
 
     private static func fontWithTraits(_ traits: UIFontDescriptor.SymbolicTraits, from base: UIFont) -> UIFont {
+        let key = TraitFontKey(name: base.fontName, sizeTenths: Int((base.pointSize * 10).rounded()), traitsRaw: traits.rawValue)
+        if let cached = traitFontCache[key] { return cached }
         let combined = base.fontDescriptor.symbolicTraits.union(traits)
+        let resolved: UIFont
         if let descriptor = base.fontDescriptor.withSymbolicTraits(combined) {
-            return UIFont(descriptor: descriptor, size: base.pointSize)
+            resolved = UIFont(descriptor: descriptor, size: base.pointSize)
+        } else {
+            resolved = base
         }
-        return base
+        traitFontCache[key] = resolved
+        return resolved
     }
 }
 
@@ -728,6 +804,8 @@ private final class QuillIOSMarkdownTextView: UITextView, UIGestureRecognizerDel
     private func configure() {
         backgroundColor = .clear
         tintColor = QuillIOSEditorPalette.accent
+        font = QuillIOSMarkdownStyler.baseBodyFont
+        typingAttributes = QuillIOSMarkdownStyler.baseTypingAttributes
         alwaysBounceVertical = true
         keyboardDismissMode = .interactive
         autocapitalizationType = .sentences
@@ -737,19 +815,124 @@ private final class QuillIOSMarkdownTextView: UITextView, UIGestureRecognizerDel
         textContainerInset = UIEdgeInsets(top: 12, left: 16, bottom: 96, right: 16)
         textContainer.lineFragmentPadding = 4
 
-        placeholderLabel.text = "Start writing, or tap the mic to dictate…"
-        placeholderLabel.font = QuillIOSMarkdownStyler.baseBodyFont
-        placeholderLabel.textColor = QuillIOSEditorPalette.placeholder
+        placeholderLabel.attributedText = NSAttributedString(
+            string: "Start writing, or tap the mic to dictate…",
+            attributes: [
+                .font: QuillIOSMarkdownStyler.baseBodyFont,
+                .foregroundColor: QuillIOSEditorPalette.placeholder,
+                .paragraphStyle: QuillIOSMarkdownStyler.baseParagraphStyle,
+                .kern: 0.0,
+            ]
+        )
         placeholderLabel.numberOfLines = 0
+        placeholderLabel.isUserInteractionEnabled = false
         placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(placeholderLabel)
         NSLayoutConstraint.activate([
-            placeholderLabel.topAnchor.constraint(equalTo: topAnchor, constant: textContainerInset.top),
-            placeholderLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: textContainerInset.left + textContainer.lineFragmentPadding),
-            placeholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -(textContainerInset.right + textContainer.lineFragmentPadding)),
+            placeholderLabel.topAnchor.constraint(equalTo: contentLayoutGuide.topAnchor, constant: textContainerInset.top),
+            placeholderLabel.leadingAnchor.constraint(equalTo: frameLayoutGuide.leadingAnchor, constant: textContainerInset.left + textContainer.lineFragmentPadding),
+            placeholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: frameLayoutGuide.trailingAnchor, constant: -(textContainerInset.right + textContainer.lineFragmentPadding)),
         ])
 
         addGestureRecognizer(interactiveTapRecognizer)
+    }
+
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        var rect = super.caretRect(for: position)
+        guard !rect.isNull, !rect.isInfinite else { return rect }
+
+        let baseFont = QuillIOSMarkdownStyler.baseBodyFont
+        let topInset = textContainerInset.top
+        let storageLength = textStorage.length
+
+        // 1. Empty document: align caret directly to topInset and base body font height.
+        guard storageLength > 0 else {
+            rect.origin.y = topInset - 1
+            rect.size.height = ceil(baseFont.lineHeight) + 2
+            return rect
+        }
+
+        let charOffset = offset(from: beginningOfDocument, to: position)
+        guard charOffset >= 0, charOffset <= storageLength else { return rect }
+        let nsText = textStorage.string as NSString
+
+        // 2. Trailing empty line after a final newline (extraLineFragment):
+        // TextKit 1 inherits the previous paragraph's `paragraphSpacingBefore` (e.g. from a heading)
+        // onto `extraLineFragmentRect` and shifts `extraLineFragmentUsedRect.minY` down by it,
+        // even though newly typed body text will render at `extraLineFragmentRect.minY`.
+        if charOffset == storageLength && nsText.character(at: storageLength - 1) == 0x0A {
+            layoutManager.ensureLayout(forCharacterRange: NSRange(location: max(0, storageLength - 1), length: 1))
+            let extraRect = layoutManager.extraLineFragmentRect
+            if extraRect.height > 0 {
+                rect.origin.y = topInset + extraRect.minY - 1
+                rect.size.height = ceil(baseFont.lineHeight) + 2
+            }
+            return rect
+        }
+
+        // 3. Any position inside existing text:
+        // Scope layout strictly around the caret rather than forcing synchronous full-document layout.
+        let localStart = max(0, min(charOffset - 1, storageLength - 1))
+        let localLen = min(storageLength - localStart, 2)
+        layoutManager.ensureLayout(forCharacterRange: NSRange(location: localStart, length: max(1, localLen)))
+        let totalGlyphs = layoutManager.numberOfGlyphs
+        guard totalGlyphs > 0 else { return rect }
+
+        let candidateGlyph: Int
+        if charOffset == 0 {
+            candidateGlyph = 0
+        } else if charOffset >= storageLength {
+            candidateGlyph = min(layoutManager.glyphIndexForCharacter(at: storageLength - 1), totalGlyphs - 1)
+        } else {
+            let prevChar = nsText.character(at: charOffset - 1)
+            let nextGlyph = min(layoutManager.glyphIndexForCharacter(at: charOffset), totalGlyphs - 1)
+            if prevChar == 0x0A || prevChar == 0x0D {
+                candidateGlyph = nextGlyph
+            } else {
+                let prevGlyph = min(layoutManager.glyphIndexForCharacter(at: charOffset - 1), totalGlyphs - 1)
+                let nextUsed = layoutManager.lineFragmentUsedRect(forGlyphAt: nextGlyph, effectiveRange: nil)
+                let prevUsed = layoutManager.lineFragmentUsedRect(forGlyphAt: prevGlyph, effectiveRange: nil)
+                if abs(nextUsed.minY - prevUsed.minY) > 0.5 {
+                    let caretYInContainer = rect.minY - topInset
+                    let distToNext = abs(caretYInContainer - nextUsed.minY)
+                    let distToPrev = abs(caretYInContainer - prevUsed.minY)
+                    candidateGlyph = distToNext <= distToPrev ? nextGlyph : prevGlyph
+                } else {
+                    candidateGlyph = nextGlyph
+                }
+            }
+        }
+
+        var lineGlyphRange = NSRange(location: 0, length: 0)
+        let usedRect = layoutManager.lineFragmentUsedRect(forGlyphAt: candidateGlyph, effectiveRange: &lineGlyphRange)
+        let lineCharRange = layoutManager.characterRange(forGlyphRange: lineGlyphRange, actualGlyphRange: nil)
+        guard lineCharRange.length > 0, NSMaxRange(lineCharRange) <= storageLength else { return rect }
+
+        // Measure the tallest font actually rendered on this line (excluding a trailing newline
+        // when the line has visible characters, so body-styled `\n` never skews a heading line).
+        var measureRange = lineCharRange
+        if measureRange.length > 1 {
+            let lastChar = nsText.character(at: NSMaxRange(measureRange) - 1)
+            if lastChar == 0x0A || lastChar == 0x0D {
+                measureRange.length -= 1
+            }
+        }
+        var maxLineHeight: CGFloat = 0
+        textStorage.enumerateAttribute(.font, in: measureRange, options: []) { value, _, _ in
+            if let font = value as? UIFont {
+                maxLineHeight = max(maxLineHeight, font.lineHeight)
+            }
+        }
+        if maxLineHeight <= 0 {
+            maxLineHeight = baseFont.lineHeight
+        }
+
+        // `usedRect.minY` skips `paragraphSpacingBefore` (so headings align cleanly), while
+        // `maxLineHeight` excludes `lineSpacing` and `paragraphSpacing` (which TextKit 1 bakes
+        // into `lineFragmentRect` / `lineFragmentUsedRect` on every paragraph-ending line).
+        rect.origin.y = topInset + usedRect.minY - 1
+        rect.size.height = ceil(maxLineHeight) + 2
+        return rect
     }
 
     func updatePlaceholderVisibility() {
@@ -1033,6 +1216,13 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
         }
     }
 
+    static func dismantleUIView(_ uiView: UITextView, coordinator: Coordinator) {
+        if coordinator.controller?.editorBridge === coordinator {
+            coordinator.controller?.editorBridge = nil
+        }
+        coordinator.controller?.dismissWikilinkAutocomplete()
+    }
+
     // MARK: - Coordinator
 
     @MainActor
@@ -1109,12 +1299,12 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
             let savedOffset = textView.contentOffset
 
             isProgrammaticUpdate = true
+            defer { isProgrammaticUpdate = false }
             withoutUndoRegistration(on: textView) {
                 textView.text = newText
                 restyleTextStorage()
                 textView.updatePlaceholderVisibility()
             }
-            isProgrammaticUpdate = false
 
             if resetScroll {
                 textView.undoManager?.removeAllActions()
@@ -1135,7 +1325,7 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
         func restyleTextStorage() {
             guard let textView else { return }
             let storage = textView.textStorage
-            let currentController = controller
+            let lookup = controller.map { NoteLinkIndex.ResolutionLookup(notes: $0.notes) }
             let savedRange = textView.selectedRange
             let markedRange = textView.markedTextRange
 
@@ -1147,7 +1337,7 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
                     textStorage: storage,
                     volatileRange: liveSession?.volatileRange,
                     resolveWikilink: { target in
-                        currentController?.resolveWikilinkTarget(target) != nil
+                        lookup?.resolve(target: target) != nil
                     }
                 )
                 textView.typingAttributes = QuillIOSMarkdownStyler.baseTypingAttributes
@@ -1298,10 +1488,50 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
             let ns = text as NSString
             guard caretUTF16 >= 2, caretUTF16 <= ns.length else { return nil }
 
+            let currentLineRange = ns.lineRange(for: NSRange(location: caretUTF16, length: 0))
+            let prefixLen = caretUTF16 - currentLineRange.location
+            guard prefixLen >= 2 else { return nil }
+
+            // Fast-path: check current line for an open `[[` FIRST before scanning preceding lines for code fences.
+            var idx = caretUTF16 - 1
+            var openGlobal: Int?
+            var backtickCount = 0
+            while idx >= currentLineRange.location {
+                let ch = ns.character(at: idx)
+                if ch == 0x60 {
+                    backtickCount += 1
+                } else if openGlobal == nil {
+                    if ch == 0x5D || ch == 0x7C || ch == 0x0A || ch == 0x0D {
+                        return nil
+                    }
+                    if ch == 0x5B {
+                        if idx > currentLineRange.location && ns.character(at: idx - 1) == 0x5B {
+                            openGlobal = idx - 1
+                            idx -= 1
+                        } else {
+                            return nil
+                        }
+                    }
+                }
+                idx -= 1
+            }
+
+            guard let openGlobal, backtickCount % 2 == 0 else { return nil }
+
+            let lineEnd = NSMaxRange(currentLineRange)
+            var forward = caretUTF16
+            while forward < lineEnd {
+                let ch = ns.character(at: forward)
+                if ch == 0x0A || ch == 0x0D || ch == 0x5B { break }
+                if ch == 0x5D && forward + 1 < lineEnd && ns.character(at: forward + 1) == 0x5D {
+                    return nil
+                }
+                forward += 1
+            }
+
             var inFence = false
             var fenceChar: UInt16 = 0
             var scanLineStart = 0
-            let currentLineRange = ns.lineRange(for: NSRange(location: caretUTF16, length: 0))
             while scanLineStart < currentLineRange.location {
                 let lr = ns.lineRange(for: NSRange(location: scanLineStart, length: 0))
                 let line = ns.substring(with: lr).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1327,44 +1557,6 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
             }
             guard !inFence else { return nil }
 
-            let prefixLen = caretUTF16 - currentLineRange.location
-            guard prefixLen >= 2 else { return nil }
-            let prefix = ns.substring(with: NSRange(location: currentLineRange.location, length: prefixLen))
-            if prefix.filter({ $0 == "`" }).count % 2 == 1 { return nil }
-
-            let prefixNS = prefix as NSString
-            var idx = prefixNS.length - 1
-            var openOffsetInPrefix: Int?
-            while idx >= 0 {
-                let ch = prefixNS.character(at: idx)
-                if ch == 0x5D || ch == 0x7C || ch == 0x0A || ch == 0x0D {
-                    return nil
-                }
-                if ch == 0x5B {
-                    if idx > 0 && prefixNS.character(at: idx - 1) == 0x5B {
-                        openOffsetInPrefix = idx - 1
-                        break
-                    } else {
-                        return nil
-                    }
-                }
-                idx -= 1
-            }
-
-            guard let openInPrefix = openOffsetInPrefix else { return nil }
-
-            let lineEnd = NSMaxRange(currentLineRange)
-            var forward = caretUTF16
-            while forward < lineEnd {
-                let ch = ns.character(at: forward)
-                if ch == 0x0A || ch == 0x0D || ch == 0x5B { break }
-                if ch == 0x5D && forward + 1 < lineEnd && ns.character(at: forward + 1) == 0x5D {
-                    return nil
-                }
-                forward += 1
-            }
-
-            let openGlobal = currentLineRange.location + openInPrefix
             let queryStart = openGlobal + 2
             let queryLen = caretUTF16 - queryStart
             let query = queryLen > 0 ? ns.substring(with: NSRange(location: queryStart, length: queryLen)) : ""

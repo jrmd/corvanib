@@ -827,8 +827,15 @@ final class QuillController: ObservableObject {
             caretRect: caretRect,
             selectedIndex: queryChanged ? 0 : (previous?.selectedIndex ?? 0)
         )
-        wikilinkAutocomplete = nextState
-        let total = wikilinkTotalOptionCount
+        let suggestions = NoteLinkIndex.suggestions(
+            matching: query,
+            excluding: activeDocument?.id,
+            in: notes,
+            limit: 8
+        )
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasCreateCandidate = !trimmed.isEmpty && resolveWikilinkTarget(trimmed) == nil
+        let total = suggestions.count + (hasCreateCandidate ? 1 : 0)
         if total == 0 {
             nextState.selectedIndex = 0
         } else {
@@ -884,8 +891,19 @@ final class QuillController: ObservableObject {
         if clearUndoTidyBanner && undoTidyBanner?.noteID == doc.id {
             undoTidyBanner = nil
         }
-        updateSidebarSummaryInPlace(for: doc)
+        scheduleSidebarSummaryRefresh()
         markDirtyAndScheduleSave()
+    }
+
+    private var sidebarSummaryTask: Task<Void, Never>?
+
+    private func scheduleSidebarSummaryRefresh() {
+        sidebarSummaryTask?.cancel()
+        sidebarSummaryTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self, let doc = self.activeDocument else { return }
+            self.updateSidebarSummaryInPlace(for: doc)
+        }
     }
 
     func updateSelectionLength(_ length: Int) {
@@ -1092,6 +1110,8 @@ final class QuillController: ObservableObject {
     func flushPendingSave() {
         autoSaveTask?.cancel()
         autoSaveTask = nil
+        sidebarSummaryTask?.cancel()
+        sidebarSummaryTask = nil
         guard isDirty, let doc = activeDocument else { return }
         do {
             let saved = try store.save(doc, touchUpdatedAt: false)
@@ -1294,8 +1314,8 @@ final class QuillController: ObservableObject {
         errorMessage = nil
         showRawMarkdown = false
         wikilinkAutocomplete = nil
-        editorBridge?.beginLiveDictationSession()
         dictationPhase = .recording
+        editorBridge?.beginLiveDictationSession()
         appController.startQuillDictation(
             noteID: targetNoteID,
             onLiveUpdate: { [weak self] update in

@@ -120,25 +120,21 @@ private enum QuillEditorPalette {
 private enum QuillMarkdownStyler {
     static let bodyFontSize: CGFloat = 14.5
 
-    static var baseBodyFont: NSFont {
-        .systemFont(ofSize: bodyFontSize, weight: .regular)
-    }
+    static let baseBodyFont: NSFont = .systemFont(ofSize: bodyFontSize, weight: .regular)
 
-    static var baseParagraphStyle: NSParagraphStyle {
+    static let baseParagraphStyle: NSParagraphStyle = {
         let style = NSMutableParagraphStyle()
         style.lineHeightMultiple = 1.38
         style.paragraphSpacing = 5
         return style
-    }
+    }()
 
-    static var baseTypingAttributes: [NSAttributedString.Key: Any] {
-        [
-            .font: baseBodyFont,
-            .foregroundColor: QuillEditorPalette.bodyText,
-            .paragraphStyle: baseParagraphStyle,
-            .kern: 0.0,
-        ]
-    }
+    static let baseTypingAttributes: [NSAttributedString.Key: Any] = [
+        .font: baseBodyFont,
+        .foregroundColor: QuillEditorPalette.bodyText,
+        .paragraphStyle: baseParagraphStyle,
+        .kern: 0.0,
+    ]
 
     // Cached regexes
     private static let headingRegex = try! NSRegularExpression(pattern: "^(#{1,6})(\\s+)(.*)$")
@@ -448,85 +444,148 @@ private enum QuillMarkdownStyler {
     ) {
         guard subrange.length > 0 else { return }
 
+        // Fast-path: scan UTF-8 bytes once to skip regexes & font conversions when a line has no inline syntax markers.
+        var hasBacktick = false
+        var hasAsterisk = false
+        var hasUnderscore = false
+        var hasTilde = false
+        var hasBracket = false
+        for b in text.utf8 {
+            switch b {
+            case 0x60: hasBacktick = true   // `
+            case 0x2A: hasAsterisk = true   // *
+            case 0x5F: hasUnderscore = true // _
+            case 0x7E: hasTilde = true      // ~
+            case 0x5B: hasBracket = true    // [
+            default: break
+            }
+        }
+        guard hasBacktick || hasAsterisk || hasUnderscore || hasTilde || hasBracket else { return }
+
         // 1. Inline code spans (protect from bold/italic matching inside code)
         var protectedRanges: [NSRange] = []
-        for match in inlineCodeRegex.matches(in: text, range: subrange) {
-            let openTick = match.range(at: 1)
-            let codeContent = match.range(at: 2)
-            let closeTick = match.range(at: 3)
-            protectedRanges.append(match.range)
+        if hasBacktick {
+            let codeMatches = inlineCodeRegex.matches(in: text, range: subrange)
+            if !codeMatches.isEmpty {
+                let codeFont = cachedMonoFont(size: max(12, baseFont.pointSize - 1.5))
+                for match in codeMatches {
+                    let openTick = match.range(at: 1)
+                    let codeContent = match.range(at: 2)
+                    let closeTick = match.range(at: 3)
+                    protectedRanges.append(match.range)
 
-            let fullGlobal = NSRange(location: lineOffset + match.range.location, length: match.range.length)
-            let openGlobal = NSRange(location: lineOffset + openTick.location, length: openTick.length)
-            let closeGlobal = NSRange(location: lineOffset + closeTick.location, length: closeTick.length)
-            let codeGlobal = NSRange(location: lineOffset + codeContent.location, length: codeContent.length)
+                    let fullGlobal = NSRange(location: lineOffset + match.range.location, length: match.range.length)
+                    let openGlobal = NSRange(location: lineOffset + openTick.location, length: openTick.length)
+                    let closeGlobal = NSRange(location: lineOffset + closeTick.location, length: closeTick.length)
+                    let codeGlobal = NSRange(location: lineOffset + codeContent.location, length: codeContent.length)
 
-            let codeFont = NSFont.monospacedSystemFont(ofSize: max(12, baseFont.pointSize - 1.5), weight: .regular)
-            textStorage.addAttributes([
-                .font: codeFont,
-                .backgroundColor: QuillEditorPalette.inlineCodeBackground,
-            ], range: fullGlobal)
-            textStorage.addAttributes([.foregroundColor: QuillEditorPalette.bodyText], range: codeGlobal)
-            textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: openGlobal)
-            textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: closeGlobal)
+                    textStorage.addAttributes([
+                        .font: codeFont,
+                        .backgroundColor: QuillEditorPalette.inlineCodeBackground,
+                    ], range: fullGlobal)
+                    textStorage.addAttributes([.foregroundColor: QuillEditorPalette.bodyText], range: codeGlobal)
+                    textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: openGlobal)
+                    textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: closeGlobal)
+                }
+            }
         }
 
         func isProtected(_ range: NSRange) -> Bool {
-            protectedRanges.contains { NSIntersectionRange($0, range).length > 0 }
+            !protectedRanges.isEmpty && protectedRanges.contains { NSIntersectionRange($0, range).length > 0 }
         }
 
         // 2. Bold + Italic (***text***)
-        let boldItalicFont = fontWithTraits([.boldFontMask, .italicFontMask], from: baseFont)
-        for match in boldItalicRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
-            applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: boldItalicFont])
-            protectedRanges.append(match.range)
+        if hasAsterisk {
+            let matches = boldItalicRegex.matches(in: text, range: subrange)
+            if !matches.isEmpty {
+                let boldItalicFont = fontWithTraits([.boldFontMask, .italicFontMask], from: baseFont)
+                for match in matches where !isProtected(match.range) {
+                    applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: boldItalicFont])
+                    protectedRanges.append(match.range)
+                }
+            }
         }
 
         // 3. Bold (**text** / __text__)
-        let boldFont = fontWithTraits(.boldFontMask, from: baseFont)
-        for regex in [boldAsteriskRegex, boldUnderscoreRegex] {
-            for match in regex.matches(in: text, range: subrange) where !isProtected(match.range) {
-                applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: boldFont])
+        if hasAsterisk || hasUnderscore {
+            var cachedBold: NSFont?
+            if hasAsterisk {
+                for match in boldAsteriskRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
+                    let font = cachedBold ?? { let f = fontWithTraits(.boldFontMask, from: baseFont); cachedBold = f; return f }()
+                    applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: font])
+                }
+            }
+            if hasUnderscore {
+                for match in boldUnderscoreRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
+                    let font = cachedBold ?? { let f = fontWithTraits(.boldFontMask, from: baseFont); cachedBold = f; return f }()
+                    applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: font])
+                }
             }
         }
 
         // 4. Italic (*text* / _text_)
-        let italicFont = fontWithTraits(.italicFontMask, from: baseFont)
-        for regex in [italicAsteriskRegex, italicUnderscoreRegex] {
-            for match in regex.matches(in: text, range: subrange) where !isProtected(match.range) {
-                applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: italicFont])
+        if hasAsterisk || hasUnderscore {
+            var cachedItalic: NSFont?
+            if hasAsterisk {
+                for match in italicAsteriskRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
+                    let font = cachedItalic ?? { let f = fontWithTraits(.italicFontMask, from: baseFont); cachedItalic = f; return f }()
+                    applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: font])
+                }
+            }
+            if hasUnderscore {
+                for match in italicUnderscoreRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
+                    let font = cachedItalic ?? { let f = fontWithTraits(.italicFontMask, from: baseFont); cachedItalic = f; return f }()
+                    applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: font])
+                }
             }
         }
 
         // 5. Strikethrough (~~text~~)
-        for match in strikethroughRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
-            applyDelimitedSpan(
-                match: match,
-                in: textStorage,
-                lineOffset: lineOffset,
-                contentAttributes: [
-                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                    .foregroundColor: QuillEditorPalette.secondaryText,
-                ]
-            )
+        if hasTilde {
+            for match in strikethroughRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
+                applyDelimitedSpan(
+                    match: match,
+                    in: textStorage,
+                    lineOffset: lineOffset,
+                    contentAttributes: [
+                        .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                        .foregroundColor: QuillEditorPalette.secondaryText,
+                    ]
+                )
+            }
         }
 
         // 6. Links ([label](url))
-        for match in linkRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
-            let openBracket = NSRange(location: lineOffset + match.range(at: 1).location, length: match.range(at: 1).length)
-            let label = NSRange(location: lineOffset + match.range(at: 2).location, length: match.range(at: 2).length)
-            let urlTail = NSRange(location: lineOffset + match.range(at: 3).location, length: match.range(at: 3).length)
-            textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: openBracket)
-            textStorage.addAttributes([
-                .foregroundColor: QuillEditorPalette.wikilinkResolvedText,
-                .underlineStyle: NSUnderlineStyle.single.rawValue,
-                .underlineColor: QuillEditorPalette.wikilinkResolvedUnderline,
-            ], range: label)
-            textStorage.addAttributes([
-                .foregroundColor: QuillEditorPalette.syntaxMuted,
-                .font: NSFont.systemFont(ofSize: max(11.5, baseFont.pointSize - 2), weight: .regular),
-            ], range: urlTail)
+        if hasBracket {
+            let linkMatches = linkRegex.matches(in: text, range: subrange)
+            if !linkMatches.isEmpty {
+                let urlFont = NSFont.systemFont(ofSize: max(11.5, baseFont.pointSize - 2), weight: .regular)
+                for match in linkMatches where !isProtected(match.range) {
+                    let openBracket = NSRange(location: lineOffset + match.range(at: 1).location, length: match.range(at: 1).length)
+                    let label = NSRange(location: lineOffset + match.range(at: 2).location, length: match.range(at: 2).length)
+                    let urlTail = NSRange(location: lineOffset + match.range(at: 3).location, length: match.range(at: 3).length)
+                    textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: openBracket)
+                    textStorage.addAttributes([
+                        .foregroundColor: QuillEditorPalette.wikilinkResolvedText,
+                        .underlineStyle: NSUnderlineStyle.single.rawValue,
+                        .underlineColor: QuillEditorPalette.wikilinkResolvedUnderline,
+                    ], range: label)
+                    textStorage.addAttributes([
+                        .foregroundColor: QuillEditorPalette.syntaxMuted,
+                        .font: urlFont,
+                    ], range: urlTail)
+                }
+            }
         }
+    }
+
+    private static var monoFontCache: [Int: NSFont] = [:]
+    private static func cachedMonoFont(size: CGFloat) -> NSFont {
+        let key = Int((size * 10).rounded())
+        if let cached = monoFontCache[key] { return cached }
+        let font = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        monoFontCache[key] = font
+        return font
     }
 
     private static func styleWikilinks(
@@ -534,6 +593,7 @@ private enum QuillMarkdownStyler {
         fullText: NSString,
         resolveWikilink: (String) -> Bool
     ) {
+        guard textStorage.string.contains("[[") else { return }
         let links = NoteLinkParser.extractLinks(in: textStorage.string)
         guard !links.isEmpty else { return }
 
@@ -622,8 +682,20 @@ private enum QuillMarkdownStyler {
         textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: closeRange)
     }
 
+    private struct TraitFontKey: Hashable {
+        let name: String
+        let sizeTenths: Int
+        let traitsRaw: UInt
+    }
+
+    private static var traitFontCache: [TraitFontKey: NSFont] = [:]
+
     private static func fontWithTraits(_ traits: NSFontTraitMask, from base: NSFont) -> NSFont {
-        NSFontManager.shared.convert(base, toHaveTrait: traits)
+        let key = TraitFontKey(name: base.fontName, sizeTenths: Int((base.pointSize * 10).rounded()), traitsRaw: traits.rawValue)
+        if let cached = traitFontCache[key] { return cached }
+        let converted = NSFontManager.shared.convert(base, toHaveTrait: traits)
+        traitFontCache[key] = converted
+        return converted
     }
 
     private static func leadingSpaceCount(in line: String) -> Int {
@@ -643,6 +715,7 @@ final class QuillMarkdownTextView: NSTextView {
     var onFormattingShortcut: ((QuillFormattingAction) -> Void)?
     var onAppearanceChanged: (() -> Void)?
     var onWikilinkClick: ((String) -> Void)?
+    var onEnsureInteractiveFocus: (() -> Void)?
     var isWikilinkAutocompleteOpen: (() -> Bool)?
     var onWikilinkAutocompleteKey: ((QuillWikilinkAutocompleteKeyAction) -> Bool)?
     var placeholderText: String = String(
@@ -653,6 +726,7 @@ final class QuillMarkdownTextView: NSTextView {
     private var trackingAreaRef: NSTrackingArea?
 
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -822,6 +896,12 @@ final class QuillMarkdownTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        onEnsureInteractiveFocus?()
+        if let window, !(window.isKeyWindow && NSApp.isActive) {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
+
         if isEditable, event.clickCount == 1, let boxRange = checkboxRange(atWindowPoint: event.locationInWindow) {
             toggleCheckbox(at: boxRange)
             return
@@ -845,6 +925,17 @@ final class QuillMarkdownTextView: NSTextView {
             let distance = hypot(upPoint.x - candidate.downPoint.x, upPoint.y - candidate.downPoint.y)
             if distance <= 5.0 {
                 onWikilinkClick?(candidate.target)
+                return
+            }
+        }
+
+        if isEditable, let window {
+            if window.firstResponder !== self {
+                window.makeFirstResponder(self)
+            } else if window.isKeyWindow, NSApp.isActive, NSTextInputContext.current !== inputContext {
+                // Re-arm AppKit's input context if it ever detached while this text view remained first responder.
+                window.makeFirstResponder(nil)
+                window.makeFirstResponder(self)
             }
         }
     }
@@ -1250,6 +1341,9 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         textView.onWikilinkClick = { [weak coordinator = context.coordinator] target in
             coordinator?.handleWikilinkClick(target)
         }
+        textView.onEnsureInteractiveFocus = { [weak coordinator = context.coordinator] in
+            coordinator?.ensureInteractiveState()
+        }
         textView.isWikilinkAutocompleteOpen = { [weak coordinator = context.coordinator] in
             coordinator?.controller?.wikilinkAutocomplete != nil
         }
@@ -1259,6 +1353,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
 
         scrollView.documentView = textView
         scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.contentView.postsFrameChangedNotifications = true
 
         context.coordinator.attach(textView: textView, scrollView: scrollView)
         context.coordinator.updateWikilinkSignature(wikilinkResolutionSignature, restyleIfChanged: false)
@@ -1271,6 +1366,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         if controller.editorBridge !== context.coordinator {
             controller.editorBridge = context.coordinator
         }
+        context.coordinator.syncMinimumEditorHeight()
         context.coordinator.setEditingLocked(isDictating)
 
         // Only replace the buffer when switching notes or when an explicit reload/tidy/undo occurred.
@@ -1302,6 +1398,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         private var didAbandonLiveSession = false
         private var lastWikilinkSignature: Set<String> = []
         private var boundsObserver: NSObjectProtocol?
+        private var frameObserver: NSObjectProtocol?
 
         private struct LiveDictationSession {
             let anchorLocation: Int
@@ -1325,6 +1422,9 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             if let existing = boundsObserver {
                 NotificationCenter.default.removeObserver(existing)
             }
+            if let existing = frameObserver {
+                NotificationCenter.default.removeObserver(existing)
+            }
             boundsObserver = NotificationCenter.default.addObserver(
                 forName: NSView.boundsDidChangeNotification,
                 object: scrollView.contentView,
@@ -1335,12 +1435,26 @@ struct QuillMarkdownEditor: NSViewRepresentable {
                     self.updateWikilinkAutocompleteState()
                 }
             }
+            frameObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: scrollView.contentView,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.syncMinimumEditorHeight()
+                }
+            }
+            syncMinimumEditorHeight()
         }
 
         func detach() {
             if let existing = boundsObserver {
                 NotificationCenter.default.removeObserver(existing)
                 boundsObserver = nil
+            }
+            if let existing = frameObserver {
+                NotificationCenter.default.removeObserver(existing)
+                frameObserver = nil
             }
             if controller?.editorBridge === self {
                 controller?.editorBridge = nil
@@ -1350,6 +1464,65 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             scrollView = nil
             liveSession = nil
             didAbandonLiveSession = false
+        }
+
+        func syncMinimumEditorHeight() {
+            guard let textView, let scrollView else { return }
+            let viewportHeight = max(0, floor(scrollView.contentSize.height))
+            if abs(textView.minSize.height - viewportHeight) > 0.5 {
+                textView.minSize = NSSize(width: 0, height: viewportHeight)
+                if textView.frame.height < viewportHeight {
+                    var frame = textView.frame
+                    frame.size.height = viewportHeight
+                    textView.frame = frame
+                }
+            }
+        }
+
+        func ensureInteractiveState() {
+            guard let textView else { return }
+            let isDictating = controller?.isDictating ?? false
+            if !isDictating {
+                if !textView.isEditable {
+                    DiagnosticLog.log(.app, "quill editor self-healed stuck non-editable state on click")
+                    textView.isEditable = true
+                }
+                if liveSession != nil {
+                    liveSession = nil
+                    didAbandonLiveSession = false
+                }
+            }
+        }
+
+        private func withoutUndoRegistration(on textView: NSTextView, _ body: () -> Void) {
+            let undoManager = textView.undoManager
+            let didDisable: Bool
+            if let undoManager, undoManager.isUndoRegistrationEnabled {
+                undoManager.disableUndoRegistration()
+                didDisable = true
+            } else {
+                didDisable = false
+            }
+            defer {
+                if didDisable, let undoManager, !undoManager.isUndoRegistrationEnabled {
+                    undoManager.enableUndoRegistration()
+                }
+            }
+            body()
+        }
+
+        private func restoreInputContextAfterUnlock(in textView: QuillMarkdownTextView) {
+            guard textView.isEditable, let window = textView.window else { return }
+            if window.firstResponder === textView {
+                if window.isKeyWindow, NSApp.isActive, NSTextInputContext.current !== textView.inputContext {
+                    window.makeFirstResponder(nil)
+                    window.makeFirstResponder(textView)
+                }
+            } else if window.isKeyWindow, NSApp.isActive, window.firstResponder === window {
+                // Clicking header Dictate/Stop swaps the SwiftUI button view and can leave the
+                // window itself as first responder; hand typing focus straight back to the editor.
+                window.makeFirstResponder(textView)
+            }
         }
 
         func updateWikilinkSignature(_ signature: Set<String>, restyleIfChanged: Bool) {
@@ -1363,8 +1536,12 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         func setEditingLocked(_ locked: Bool) {
             guard let textView else { return }
             let desiredEditable = !locked
-            if textView.isEditable != desiredEditable {
+            let wasEditable = textView.isEditable
+            if wasEditable != desiredEditable {
                 textView.isEditable = desiredEditable
+                if !wasEditable && desiredEditable {
+                    restoreInputContextAfterUnlock(in: textView)
+                }
             }
         }
 
@@ -1386,10 +1563,10 @@ struct QuillMarkdownEditor: NSViewRepresentable {
                 textView.undoManager?.removeAllActions()
             }
 
-            textView.undoManager?.disableUndoRegistration()
-            textView.string = newText
-            restyleTextStorage()
-            textView.undoManager?.enableUndoRegistration()
+            withoutUndoRegistration(on: textView) {
+                textView.string = newText
+                restyleTextStorage()
+            }
 
             if switchingNote {
                 textView.setSelectedRange(NSRange(location: 0, length: 0))
@@ -1404,22 +1581,24 @@ struct QuillMarkdownEditor: NSViewRepresentable {
                 }
             }
             textView.isEditable = !(controller?.isDictating ?? false)
+            syncMinimumEditorHeight()
             controller?.updateSelectionLength(textView.selectedRange().length)
         }
 
         func restyleTextStorage() {
             guard let textView, let storage = textView.textStorage else { return }
-            let currentController = controller
-            textView.undoManager?.disableUndoRegistration()
-            QuillMarkdownStyler.style(
-                textStorage: storage,
-                volatileRange: liveSession?.volatileRange,
-                resolveWikilink: { target in
-                    currentController?.resolveWikilinkTarget(target) != nil
-                }
-            )
-            textView.typingAttributes = QuillMarkdownStyler.baseTypingAttributes
-            textView.undoManager?.enableUndoRegistration()
+            if textView.hasMarkedText() { return }
+            let lookup = controller.map { NoteLinkIndex.ResolutionLookup(notes: $0.notes) }
+            withoutUndoRegistration(on: textView) {
+                QuillMarkdownStyler.style(
+                    textStorage: storage,
+                    volatileRange: liveSession?.volatileRange,
+                    resolveWikilink: { target in
+                        lookup?.resolve(target: target) != nil
+                    }
+                )
+                textView.typingAttributes = QuillMarkdownStyler.baseTypingAttributes
+            }
             textView.needsDisplay = true
         }
 
@@ -1577,17 +1756,57 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             let ns = text as NSString
             guard caretUTF16 >= 2, caretUTF16 <= ns.length else { return nil }
 
-            // Ensure caret is not inside a fenced code block (``` or ~~~).
+            let currentLineRange = ns.lineRange(for: NSRange(location: caretUTF16, length: 0))
+            let prefixLen = caretUTF16 - currentLineRange.location
+            guard prefixLen >= 2 else { return nil }
+
+            // Fast-path: check current line for an open `[[` FIRST before scanning preceding lines for code fences.
+            var idx = caretUTF16 - 1
+            var openGlobal: Int?
+            var backtickCount = 0
+            while idx >= currentLineRange.location {
+                let ch = ns.character(at: idx)
+                if ch == 0x60 { // '`'
+                    backtickCount += 1
+                } else if openGlobal == nil {
+                    if ch == 0x5D || ch == 0x7C || ch == 0x0A || ch == 0x0D { // ']', '|', '\n', '\r'
+                        return nil
+                    }
+                    if ch == 0x5B { // '['
+                        if idx > currentLineRange.location && ns.character(at: idx - 1) == 0x5B {
+                            openGlobal = idx - 1
+                            idx -= 1
+                        } else {
+                            return nil
+                        }
+                    }
+                }
+                idx -= 1
+            }
+
+            guard let openGlobal, backtickCount % 2 == 0 else { return nil }
+
+            // If there's already a closing `]]` ahead on the same line before another `[`, don't hijack editing.
+            let lineEnd = NSMaxRange(currentLineRange)
+            var forward = caretUTF16
+            while forward < lineEnd {
+                let ch = ns.character(at: forward)
+                if ch == 0x0A || ch == 0x0D || ch == 0x5B { break }
+                if ch == 0x5D && forward + 1 < lineEnd && ns.character(at: forward + 1) == 0x5D {
+                    return nil
+                }
+                forward += 1
+            }
+
+            // Only now verify the caret isn't inside a fenced code block (``` or ~~~).
             var inFence = false
             var fenceChar: UInt16 = 0
             var scanLineStart = 0
-            let currentLineRange = ns.lineRange(for: NSRange(location: caretUTF16, length: 0))
             while scanLineStart < currentLineRange.location {
                 let lr = ns.lineRange(for: NSRange(location: scanLineStart, length: 0))
                 let line = ns.substring(with: lr).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !inFence {
                     if line.hasPrefix("```") {
-                        // Ignore single-line ```inline``` on the same line
                         let rest = line.dropFirst(3)
                         if !rest.contains("`") {
                             inFence = true
@@ -1608,49 +1827,6 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             }
             guard !inFence else { return nil }
 
-            let prefixLen = caretUTF16 - currentLineRange.location
-            guard prefixLen >= 2 else { return nil }
-            let prefix = ns.substring(with: NSRange(location: currentLineRange.location, length: prefixLen))
-
-            // Skip if caret is inside an unclosed inline code backtick span on this line.
-            let backtickCount = prefix.filter { $0 == "`" }.count
-            if backtickCount % 2 == 1 { return nil }
-
-            // Scan backward in `prefix` for `[[` without hitting `[` (single), `]`, or `|`.
-            let prefixNS = prefix as NSString
-            var idx = prefixNS.length - 1
-            var openOffsetInPrefix: Int?
-            while idx >= 0 {
-                let ch = prefixNS.character(at: idx)
-                if ch == 0x5D || ch == 0x7C || ch == 0x0A || ch == 0x0D { // ']', '|', '\n', '\r'
-                    return nil
-                }
-                if ch == 0x5B { // '['
-                    if idx > 0 && prefixNS.character(at: idx - 1) == 0x5B {
-                        openOffsetInPrefix = idx - 1
-                        break
-                    } else {
-                        return nil
-                    }
-                }
-                idx -= 1
-            }
-
-            guard let openInPrefix = openOffsetInPrefix else { return nil }
-
-            // If there's already a closing `]]` ahead on the same line before another `[`, don't hijack editing.
-            let lineEnd = NSMaxRange(currentLineRange)
-            var forward = caretUTF16
-            while forward < lineEnd {
-                let ch = ns.character(at: forward)
-                if ch == 0x0A || ch == 0x0D || ch == 0x5B { break }
-                if ch == 0x5D && forward + 1 < lineEnd && ns.character(at: forward + 1) == 0x5D {
-                    return nil
-                }
-                forward += 1
-            }
-
-            let openGlobal = currentLineRange.location + openInPrefix
             let queryStart = openGlobal + 2
             let queryLen = caretUTF16 - queryStart
             let query = queryLen > 0 ? ns.substring(with: NSRange(location: queryStart, length: queryLen)) : ""
@@ -1693,10 +1869,10 @@ struct QuillMarkdownEditor: NSViewRepresentable {
 
             if textView.shouldChangeText(in: targetRange, replacementString: replacement) {
                 isProgrammaticUpdate = true
+                defer { isProgrammaticUpdate = false }
                 textView.textStorage?.replaceCharacters(in: targetRange, with: replacement)
                 restyleTextStorage()
                 textView.didChangeText()
-                isProgrammaticUpdate = false
                 textView.undoManager?.setActionName(actionName)
 
                 let newLength = (replacement as NSString).length
@@ -1980,10 +2156,10 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             guard let textView else { return }
             if textView.shouldChangeText(in: range, replacementString: replacement) {
                 isProgrammaticUpdate = true
+                defer { isProgrammaticUpdate = false }
                 textView.textStorage?.replaceCharacters(in: range, with: replacement)
                 restyleTextStorage()
                 textView.didChangeText()
-                isProgrammaticUpdate = false
                 textView.undoManager?.setActionName(actionName)
                 let maxLen = (textView.string as NSString).length
                 let safeLoc = min(newSelection.location, maxLen)
@@ -2061,44 +2237,42 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             let prefixLen = joinedText.isEmpty ? 0 : (session.leadingPrefix as NSString).length
 
             isProgrammaticUpdate = true
-            textView.undoManager?.disableUndoRegistration()
-            defer {
-                textView.undoManager?.enableUndoRegistration()
-                isProgrammaticUpdate = false
+            defer { isProgrammaticUpdate = false }
+
+            withoutUndoRegistration(on: textView) {
+                let ns = textView.string as NSString
+                let replaceRange: NSRange
+                if !session.hasRemovedSavedSelection {
+                    replaceRange = NSRange(
+                        location: min(session.anchorLocation, ns.length),
+                        length: min(session.savedSelectionRange.length, max(0, ns.length - min(session.anchorLocation, ns.length)))
+                    )
+                    session.hasRemovedSavedSelection = true
+                } else {
+                    let start = min(session.anchorLocation, ns.length)
+                    let len = min(session.insertedUTF16Length, max(0, ns.length - start))
+                    replaceRange = NSRange(location: start, length: len)
+                }
+
+                textView.textStorage?.replaceCharacters(in: replaceRange, with: displayString)
+                let newInsertedLen = (displayString as NSString).length
+                session.insertedUTF16Length = newInsertedLen
+                if volatileUTF16Length > 0 {
+                    session.volatileRange = NSRange(
+                        location: replaceRange.location + prefixLen + volatileUTF16Offset,
+                        length: volatileUTF16Length
+                    )
+                } else {
+                    session.volatileRange = nil
+                }
+                liveSession = session
+
+                restyleTextStorage()
+
+                let caretLoc = min(replaceRange.location + newInsertedLen, (textView.string as NSString).length)
+                textView.setSelectedRange(NSRange(location: caretLoc, length: 0))
+                textView.scrollRangeToVisible(NSRange(location: caretLoc, length: 0))
             }
-
-            let ns = textView.string as NSString
-            let replaceRange: NSRange
-            if !session.hasRemovedSavedSelection {
-                replaceRange = NSRange(
-                    location: min(session.anchorLocation, ns.length),
-                    length: min(session.savedSelectionRange.length, max(0, ns.length - min(session.anchorLocation, ns.length)))
-                )
-                session.hasRemovedSavedSelection = true
-            } else {
-                let start = min(session.anchorLocation, ns.length)
-                let len = min(session.insertedUTF16Length, max(0, ns.length - start))
-                replaceRange = NSRange(location: start, length: len)
-            }
-
-            textView.textStorage?.replaceCharacters(in: replaceRange, with: displayString)
-            let newInsertedLen = (displayString as NSString).length
-            session.insertedUTF16Length = newInsertedLen
-            if volatileUTF16Length > 0 {
-                session.volatileRange = NSRange(
-                    location: replaceRange.location + prefixLen + volatileUTF16Offset,
-                    length: volatileUTF16Length
-                )
-            } else {
-                session.volatileRange = nil
-            }
-            liveSession = session
-
-            restyleTextStorage()
-
-            let caretLoc = min(replaceRange.location + newInsertedLen, (textView.string as NSString).length)
-            textView.setSelectedRange(NSRange(location: caretLoc, length: 0))
-            textView.scrollRangeToVisible(NSRange(location: caretLoc, length: 0))
         }
 
         func commitLiveDictation(_ finalText: String) -> NSRange? {
@@ -2108,7 +2282,10 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
 
             guard let session = liveSession else {
-                guard !trimmed.isEmpty else { return nil }
+                guard !trimmed.isEmpty else {
+                    restoreInputContextAfterUnlock(in: textView)
+                    return nil
+                }
                 let ns = textView.string as NSString
                 let sel = textView.selectedRange()
                 let prefix = Self.computeLeadingSpace(in: ns, beforeLocation: sel.location)
@@ -2123,6 +2300,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
                     actionName: String(localized: "Dictate", comment: "Undo action name for voice dictation inserted into a Quill note."),
                     newSelection: NSRange(location: sel.location + (insertion as NSString).length, length: 0)
                 )
+                restoreInputContextAfterUnlock(in: textView)
                 return insertedTextRange
             }
 
@@ -2133,6 +2311,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
 
             guard !trimmed.isEmpty else {
                 restyleTextStorage()
+                restoreInputContextAfterUnlock(in: textView)
                 return nil
             }
 
@@ -2152,6 +2331,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
                 actionName: String(localized: "Dictate", comment: "Undo action name for voice dictation inserted into a Quill note."),
                 newSelection: NSRange(location: safeLoc + (insertion as NSString).length, length: 0)
             )
+            restoreInputContextAfterUnlock(in: textView)
             return textRange
         }
 
@@ -2163,30 +2343,30 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             }
             textView.isEditable = true
             guard let session = liveSession else {
+                restoreInputContextAfterUnlock(in: textView)
                 return
             }
             restorePreDictationBuffer(in: textView, session: session)
             liveSession = nil
             restyleTextStorage()
             controller?.updateSelectionLength(textView.selectedRange().length)
+            restoreInputContextAfterUnlock(in: textView)
         }
 
         private func restorePreDictationBuffer(in textView: QuillMarkdownTextView, session: LiveDictationSession) {
             guard session.hasRemovedSavedSelection else { return }
             isProgrammaticUpdate = true
-            textView.undoManager?.disableUndoRegistration()
-            defer {
-                textView.undoManager?.enableUndoRegistration()
-                isProgrammaticUpdate = false
+            defer { isProgrammaticUpdate = false }
+            withoutUndoRegistration(on: textView) {
+                let ns = textView.string as NSString
+                let start = min(session.anchorLocation, ns.length)
+                let len = min(session.insertedUTF16Length, max(0, ns.length - start))
+                textView.textStorage?.replaceCharacters(in: NSRange(location: start, length: len), with: session.savedReplacedText)
+                let restoredMax = (textView.string as NSString).length
+                let selLoc = min(session.savedSelectionRange.location, restoredMax)
+                let selLen = min(session.savedSelectionRange.length, max(0, restoredMax - selLoc))
+                textView.setSelectedRange(NSRange(location: selLoc, length: selLen))
             }
-            let ns = textView.string as NSString
-            let start = min(session.anchorLocation, ns.length)
-            let len = min(session.insertedUTF16Length, max(0, ns.length - start))
-            textView.textStorage?.replaceCharacters(in: NSRange(location: start, length: len), with: session.savedReplacedText)
-            let restoredMax = (textView.string as NSString).length
-            let selLoc = min(session.savedSelectionRange.location, restoredMax)
-            let selLen = min(session.savedSelectionRange.length, max(0, restoredMax - selLoc))
-            textView.setSelectedRange(NSRange(location: selLoc, length: selLen))
         }
 
         private static func computeLeadingSpace(in text: NSString, beforeLocation location: Int) -> String {
