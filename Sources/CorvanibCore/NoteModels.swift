@@ -22,6 +22,63 @@ public enum NoteTimeGroup: Int, CaseIterable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// Tag normalization utilities for Quill notes.
+public enum NoteTag {
+    /// Normalizes a raw tag into a clean lowercase slug (trims whitespace, strips leading `#`,
+    /// collapses internal whitespace to `-`). Returns `nil` if empty after cleaning.
+    public static func normalize(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasPrefix("#") {
+            trimmed.removeFirst()
+        }
+        trimmed = trimmed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let collapsed = trimmed
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: "-")
+            .lowercased()
+        return collapsed.isEmpty ? nil : collapsed
+    }
+
+    /// Normalizes and case-insensitively deduplicates raw tags while preserving order.
+    public static func normalizeList(_ rawTags: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        result.reserveCapacity(rawTags.count)
+        for raw in rawTags {
+            guard let normalized = normalize(raw) else { continue }
+            if seen.insert(normalized).inserted {
+                result.append(normalized)
+            }
+        }
+        return result
+    }
+
+    /// Canonical lowercase key preserving internal spaces for aggregating/matching legacy or external tags.
+    internal static func canonicalKey(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasPrefix("#") {
+            trimmed.removeFirst()
+        }
+        trimmed = trimmed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return trimmed.lowercased()
+    }
+}
+
+/// Aggregated tag usage count across a collection of notes.
+public struct NoteTagCount: Identifiable, Equatable, Hashable, Sendable {
+    public let tag: String
+    public let count: Int
+
+    public var id: String { tag }
+
+    public init(tag: String, count: Int) {
+        self.tag = tag
+        self.count = count
+    }
+}
+
 /// A grouped section of notes for sidebar display.
 public struct NoteSection: Identifiable, Equatable, Sendable {
     public let group: NoteTimeGroup
@@ -153,19 +210,70 @@ public struct NoteSummary: Identifiable, Equatable, Sendable {
         return trimmed.isEmpty ? NoteDocument.defaultUntitledTitle : trimmed
     }
 
-    /// Filters notes by `query` across title, snippet, tags, and optional full-text body cache.
+    /// Computes per-tag note counts sorted by count descending, then alphabetically.
+    public static func allTagCounts(from summaries: [NoteSummary]) -> [NoteTagCount] {
+        var counts: [String: Int] = [:]
+        for summary in summaries {
+            var seenInNote = Set<String>()
+            for rawTag in summary.tags {
+                guard let key = NoteTag.canonicalKey(rawTag) else { continue }
+                if seenInNote.insert(key).inserted {
+                    counts[key, default: 0] += 1
+                }
+            }
+        }
+
+        return counts
+            .map { NoteTagCount(tag: $0.key, count: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.count != rhs.count { return lhs.count > rhs.count }
+                let cmp = lhs.tag.localizedCaseInsensitiveCompare(rhs.tag)
+                if cmp != .orderedSame { return cmp == .orderedAscending }
+                return lhs.tag < rhs.tag
+            }
+    }
+
+    /// Filters notes by optional `selectedTag` and `query` across title, snippet, tags (with or without leading `#`),
+    /// and optional full-text body cache.
     public static func filter(
-        _ notes: [NoteSummary],
+        _ summaries: [NoteSummary],
         query: String,
+        selectedTag: String? = nil,
         fullTextByID: [UUID: String] = [:]
     ) -> [NoteSummary] {
+        var candidates = summaries
+
+        if let rawSelectedTag = selectedTag, let targetKey = NoteTag.canonicalKey(rawSelectedTag) {
+            let normalizedTarget = NoteTag.normalize(rawSelectedTag)
+            candidates = candidates.filter { note in
+                note.tags.contains { tag in
+                    guard let tagKey = NoteTag.canonicalKey(tag) else { return false }
+                    if tagKey == targetKey { return true }
+                    if let normalizedTarget, NoteTag.normalize(tag) == normalizedTarget { return true }
+                    return false
+                }
+            }
+        }
+
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return notes }
+        guard !trimmed.isEmpty else { return candidates }
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        return notes.filter { note in
+        let hashStrippedQuery: String? = {
+            guard trimmed.hasPrefix("#") else { return nil }
+            let stripped = trimmed.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespacesAndNewlines)
+            return stripped.isEmpty ? nil : stripped
+        }()
+        let normalizedTagQuery = trimmed.hasPrefix("#") ? NoteTag.normalize(trimmed) : nil
+
+        return candidates.filter { note in
             if note.title.range(of: trimmed, options: options) != nil { return true }
             if note.snippet.range(of: trimmed, options: options) != nil { return true }
-            if note.tags.contains(where: { $0.range(of: trimmed, options: options) != nil }) { return true }
+            if note.tags.contains(where: { tag in
+                if tag.range(of: trimmed, options: options) != nil { return true }
+                if let hashStrippedQuery, tag.range(of: hashStrippedQuery, options: options) != nil { return true }
+                if let normalizedTagQuery, tag.range(of: normalizedTagQuery, options: options) != nil { return true }
+                return false
+            }) { return true }
             if let body = fullTextByID[note.id], body.range(of: trimmed, options: options) != nil { return true }
             return false
         }

@@ -189,6 +189,45 @@ public enum NoteMarkdownCodec {
         return encode(decoded)
     }
 
+    /// Updates `tags` (normalized & deduplicated) and `updated` in place while preserving unknown frontmatter fields
+    /// and the Markdown body verbatim.
+    public static func setTags(
+        in markdown: String,
+        tags: [String],
+        updatedAt: Date = Date()
+    ) -> String {
+        let normalizedTags = NoteTag.normalizeList(tags)
+        let normalized = normalizeNewlines(markdown)
+        let hadTrailingNewline = normalized.hasSuffix("\n")
+        var lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if hadTrailingNewline, lines.last == "" {
+            lines.removeLast()
+        }
+
+        if let closing = frontmatterClosingIndex(in: lines) {
+            let replacementLines: [String]
+            if normalizedTags.isEmpty {
+                replacementLines = []
+            } else {
+                replacementLines = ["tags:"] + normalizedTags.map { "  - \(yamlScalar($0))" }
+            }
+            replaceTopLevelFrontmatterBlock(
+                key: "tags",
+                replacementLines: replacementLines,
+                in: &lines,
+                closingIndex: closing
+            )
+            let updatedClosing = frontmatterClosingIndex(in: lines) ?? closing
+            upsertTopLevelFrontmatterField(key: "updated", value: formatISO8601(updatedAt), in: &lines, closingIndex: updatedClosing)
+            return lines.joined(separator: "\n") + (hadTrailingNewline ? "\n" : "")
+        }
+
+        var decoded = decode(markdown)
+        decoded.tags = normalizedTags
+        decoded.updatedAt = updatedAt
+        return encode(decoded)
+    }
+
     // MARK: - Filenames & Preview Helpers
 
     /// Produces a safe, readable `.md` filename from a note title.
@@ -428,6 +467,31 @@ public enum NoteMarkdownCodec {
                 return
             }
             i += 1
+        }
+    }
+
+    private static func replaceTopLevelFrontmatterBlock(
+        key targetKey: String,
+        replacementLines: [String],
+        in lines: inout [String],
+        closingIndex: Int
+    ) {
+        var i = 1
+        while i < closingIndex {
+            let line = lines[i]
+            if !line.hasPrefix(" ") && !line.hasPrefix("\t"),
+               let (key, _) = parseYAMLKeyValue(line), key == targetKey {
+                var end = i + 1
+                while end < closingIndex && (lines[end].hasPrefix(" ") || lines[end].hasPrefix("\t")) {
+                    end += 1
+                }
+                lines.replaceSubrange(i..<end, with: replacementLines)
+                return
+            }
+            i += 1
+        }
+        if !replacementLines.isEmpty {
+            lines.insert(contentsOf: replacementLines, at: closingIndex)
         }
     }
 

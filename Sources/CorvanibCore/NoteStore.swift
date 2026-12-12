@@ -93,10 +93,10 @@ public final class NoteStore: @unchecked Sendable {
         return (summaries, fullTextByID)
     }
 
-    /// Searches notes on disk matching `query` across title, snippet, tags, and full body text.
-    public func searchNotes(query: String) throws -> [NoteSummary] {
+    /// Searches notes on disk matching optional `selectedTag` and `query` across title, snippet, tags, and full body text.
+    public func searchNotes(query: String, selectedTag: String? = nil) throws -> [NoteSummary] {
         let loaded = try listNotesWithFullText()
-        return NoteSummary.filter(loaded.summaries, query: query, fullTextByID: loaded.fullTextByID)
+        return NoteSummary.filter(loaded.summaries, query: query, selectedTag: selectedTag, fullTextByID: loaded.fullTextByID)
     }
 
     public func load(at url: URL) throws -> NoteDocument {
@@ -209,6 +209,17 @@ public final class NoteStore: @unchecked Sendable {
         try Data(updatedMarkdown.utf8).write(to: url, options: .atomic)
         DiagnosticLog.log(.app, "quill note pinned=\(isPinned)")
         return NoteMarkdownCodec.decode(updatedMarkdown, fileURL: url)
+    }
+
+    /// Updates a note's tags atomically (normalizing & deduplicating) while preserving unknown frontmatter and body content.
+    @discardableResult
+    public func setTags(at url: URL, tags: [String], now: Date = Date()) throws -> NoteDocument {
+        let original = try String(contentsOf: url, encoding: .utf8)
+        let updatedMarkdown = NoteMarkdownCodec.setTags(in: original, tags: tags, updatedAt: now)
+        try Data(updatedMarkdown.utf8).write(to: url, options: .atomic)
+        let decoded = NoteMarkdownCodec.decode(updatedMarkdown, fileURL: url)
+        DiagnosticLog.log(.app, "quill note tags count=\(decoded.tags.count)")
+        return decoded
     }
 
     /// Duplicates an existing note with a fresh UUID and collision-safe filename.

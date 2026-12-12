@@ -225,4 +225,52 @@ final class NoteMarkdownCodecTests: XCTestCase {
         // Remember(10) local-first(11) privacy(12) let(13) count(14) 42(15)
         XCTAssertEqual(NoteMarkdownCodec.wordCount(in: body), 15)
     }
+
+    func testSurgicalSetTagsNormalizesDeduplicatesAndPreservesUnknownFrontmatterAndBody() {
+        let raw = """
+        ---
+        id: "7B3E4A12-9C01-4D8E-A2F1-3E8C90B14F22"
+        title: "Tagged Spec"
+        created: 2026-12-10T10:00:00Z
+        updated: 2026-12-10T10:00:00Z
+        tags: [legacy, "old tag"]
+        custom_meta:
+          owner: "Jerome"
+        ---
+
+        # Body Heading
+
+        Links to [[Other Note]] stay untouched.
+        """ + "\n"
+
+        let now = ISO8601DateFormatter().date(from: "2026-12-12T14:30:00Z")!
+        let updated = NoteMarkdownCodec.setTags(
+            in: raw,
+            tags: ["#Work", "meeting notes", "work", "  #Swift-UI ", "", "###"],
+            updatedAt: now
+        )
+
+        XCTAssertTrue(updated.contains("tags:\n  - work\n  - meeting-notes\n  - swift-ui"))
+        XCTAssertFalse(updated.contains("legacy"))
+        XCTAssertTrue(updated.contains("updated: 2026-12-12T14:30:00Z"))
+        XCTAssertTrue(updated.contains("custom_meta:\n  owner: \"Jerome\""))
+        XCTAssertTrue(updated.contains("# Body Heading\n\nLinks to [[Other Note]] stay untouched.\n"))
+
+        let decoded = NoteMarkdownCodec.decode(updated)
+        XCTAssertEqual(decoded.tags, ["work", "meeting-notes", "swift-ui"])
+
+        // Clearing all tags removes the tags block cleanly while preserving everything else.
+        let cleared = NoteMarkdownCodec.setTags(in: updated, tags: ["", "###"], updatedAt: now)
+        XCTAssertFalse(cleared.contains("tags:"))
+        XCTAssertTrue(cleared.contains("custom_meta:\n  owner: \"Jerome\""))
+        XCTAssertTrue(cleared.contains("# Body Heading\n\nLinks to [[Other Note]] stay untouched.\n"))
+
+        // Foreign file without frontmatter gets frontmatter with normalized tags.
+        let foreign = "# External Note\n\nPlain body.\n"
+        let taggedForeign = NoteMarkdownCodec.setTags(in: foreign, tags: ["#Ideas", "Product Launch"], updatedAt: now)
+        let decodedForeign = NoteMarkdownCodec.decode(taggedForeign)
+        XCTAssertEqual(decodedForeign.title, "External Note")
+        XCTAssertEqual(decodedForeign.tags, ["ideas", "product-launch"])
+        XCTAssertEqual(decodedForeign.body, "Plain body.")
+    }
 }

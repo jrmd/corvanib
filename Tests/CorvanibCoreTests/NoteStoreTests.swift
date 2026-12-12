@@ -211,4 +211,37 @@ final class NoteStoreTests: XCTestCase {
         try handle.close()
         await fulfillment(of: [secondChange], timeout: 3.0)
     }
+
+    func testSetTagsNormalizesPersistsAndSupportsSelectedTagSearch() throws {
+        let store = NoteStore(defaultDirectory: root, userDefaults: defaults)
+        let saved = try store.save(NoteDocument(
+            title: "Architecture",
+            body: "References [[Roadmap]] and details.",
+            extraFrontmatterLines: ["author: \"Jerome\""]
+        ))
+        let url = try XCTUnwrap(saved.fileURL)
+        let other = try store.createNote(title: "Roadmap", body: "Milestones", tags: ["planning"])
+
+        let updatedAt = ISO8601DateFormatter().date(from: "2026-12-12T16:00:00Z")!
+        let tagged = try store.setTags(
+            at: url,
+            tags: ["#Engineering", "System Design", "engineering", "   "],
+            now: updatedAt
+        )
+        XCTAssertEqual(tagged.tags, ["engineering", "system-design"])
+        XCTAssertEqual(tagged.extraFrontmatterLines, ["author: \"Jerome\""])
+        XCTAssertEqual(tagged.body, "References [[Roadmap]] and details.")
+
+        let reloaded = try store.load(at: url)
+        XCTAssertEqual(reloaded.tags, ["engineering", "system-design"])
+
+        XCTAssertEqual(try store.searchNotes(query: "", selectedTag: "engineering").map(\.id), [saved.id])
+        XCTAssertEqual(try store.searchNotes(query: "#system-design").map(\.id), [saved.id])
+        XCTAssertEqual(try store.searchNotes(query: "milestones", selectedTag: "planning").map(\.id), [other.id])
+        XCTAssertEqual(try store.searchNotes(query: "milestones", selectedTag: "engineering"), [])
+
+        let cleared = try store.setTags(at: url, tags: [], now: updatedAt)
+        XCTAssertEqual(cleared.tags, [])
+        XCTAssertEqual(cleared.extraFrontmatterLines, ["author: \"Jerome\""])
+    }
 }
