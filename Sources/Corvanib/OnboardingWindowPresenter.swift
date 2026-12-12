@@ -1,27 +1,145 @@
 import AppKit
 import SwiftUI
 
-/// Keeps Corvanib in the Dock and ⌘-Tab switcher while any standard window (Onboarding, Settings, Murder Mode, or Screenshot Editor) is open,
-/// and returns to menu-bar-only (`.accessory`) mode as soon as the last one closes.
+/// Keeps Corvanib in the Dock and ⌘-Tab switcher while any standard window (Onboarding, Settings,
+/// Conspiracy, Talon Screenshot Editor, or Quill) is open, dynamically switches the Dock icon to
+/// match the active section, and returns to menu-bar-only (`.accessory`) mode once the last closes.
 @MainActor
 enum DockPresence {
-    enum Reason: Hashable { case onboarding, settings, murderMode, screenshotEditor }
+    enum Reason: Hashable {
+        case onboarding
+        case settings
+        case murderMode
+        case screenshotEditor
+        case quill
+    }
+
     private static var active = Set<Reason>()
+    private static var recentOrder: [Reason] = []
+    private static var observersInstalled = false
+    private static var observers: [NSObjectProtocol] = []
 
     static func retain(_ reason: Reason) {
+        ensureWindowObservers()
         let wasEmpty = active.isEmpty
         active.insert(reason)
+        recentOrder.removeAll { $0 == reason }
+        recentOrder.append(reason)
         if wasEmpty || NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
-            BrandAssets.applyDockIcon()
         }
+        BrandAssets.applyDockIcon(for: dockIconKind(for: reason))
     }
 
     static func release(_ reason: Reason) {
         active.remove(reason)
-        if active.isEmpty && NSApp.activationPolicy() != .accessory {
-            NSApp.setActivationPolicy(.accessory)
+        recentOrder.removeAll { $0 == reason }
+        if active.isEmpty {
+            if NSApp.activationPolicy() != .accessory {
+                NSApp.setActivationPolicy(.accessory)
+            }
+            BrandAssets.applyDockIcon(for: .corvanib)
+        } else {
+            refreshDockIcon()
         }
+    }
+
+    /// Re-evaluates the currently focused/open window and applies the corresponding Dock icon.
+    static func refreshDockIcon() {
+        BrandAssets.applyDockIcon(for: resolvedDockIconKind())
+    }
+
+    // MARK: - Window Focus Tracking & Icon Resolution
+
+    private static func ensureWindowObservers() {
+        guard !observersInstalled else { return }
+        observersInstalled = true
+        let center = NotificationCenter.default
+        observers.append(
+            center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { notification in
+                MainActor.assumeIsolated {
+                    guard let window = notification.object as? NSWindow else { return }
+                    handleWindowBecameKey(window)
+                }
+            }
+        )
+        observers.append(
+            center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { notification in
+                MainActor.assumeIsolated {
+                    guard let window = notification.object as? NSWindow else { return }
+                    handleWindowWillClose(window)
+                }
+            }
+        )
+    }
+
+    private static func handleWindowBecameKey(_ window: NSWindow) {
+        guard !active.isEmpty else { return }
+        guard let kind = dockIconKind(for: window) else { return }
+        BrandAssets.applyDockIcon(for: kind)
+    }
+
+    private static func handleWindowWillClose(_ window: NSWindow) {
+        guard !active.isEmpty else { return }
+        BrandAssets.applyDockIcon(for: resolvedDockIconKind(excluding: window))
+    }
+
+    private static func resolvedDockIconKind(excluding closedWindow: NSWindow? = nil) -> BrandAssets.DockIconKind {
+        if let key = NSApp.keyWindow,
+           key !== closedWindow,
+           key.isVisible,
+           let kind = dockIconKind(for: key) {
+            return kind
+        }
+
+        for window in NSApp.orderedWindows where window !== closedWindow && window.isVisible {
+            if let kind = dockIconKind(for: window) {
+                return kind
+            }
+        }
+
+        if let latest = recentOrder.last(where: { active.contains($0) }) {
+            return dockIconKind(for: latest)
+        }
+        return .corvanib
+    }
+
+    private static func dockIconKind(for reason: Reason) -> BrandAssets.DockIconKind {
+        switch reason {
+        case .murderMode: .conspiracy
+        case .screenshotEditor: .talon
+        case .quill: .quill
+        case .onboarding, .settings: .corvanib
+        }
+    }
+
+    private static func dockIconKind(for window: NSWindow) -> BrandAssets.DockIconKind? {
+        if let id = window.identifier?.rawValue {
+            switch id {
+            case "conspiracy": return .conspiracy
+            case "talon": return .talon
+            case "quill": return .quill
+            case "onboarding", "settings": return .corvanib
+            default: break
+            }
+        }
+
+        // Fallbacks when a window is identified by toolbar or autosave name.
+        if window.frameAutosaveName == "MurderModeWindow" {
+            return .conspiracy
+        }
+        if window.toolbar?.identifier == NSToolbar.Identifier("TalonToolbar") {
+            return .talon
+        }
+
+        // Ignore floating panels / status bar popovers so they don't overwrite the active feature icon.
+        guard !(window is NSPanel),
+              window.styleMask.contains(.titled),
+              window.level == .normal else {
+            return nil
+        }
+
+        return .corvanib
     }
 }
 
@@ -42,6 +160,7 @@ final class OnboardingWindowPresenter: NSObject, NSWindowDelegate {
                 defer: false
             )
             window.title = String(localized: "Welcome to Corvanib", comment: "Title of the setup window, also used as its accessibility title.")
+            window.identifier = NSUserInterfaceItemIdentifier("onboarding")
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.isOpaque = false

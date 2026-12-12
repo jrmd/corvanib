@@ -40,6 +40,16 @@ struct PixelTalonIcon: View {
 
     // MARK: - AppKit NSImage Rendering
 
+    /// Convenience overload matching `PixelQuillIcon.nsImage(pointSize:monochrome:scale:)`.
+    @MainActor
+    static func nsImage(
+        pointSize: CGFloat,
+        monochrome: Bool = false,
+        scale: CGFloat = 2
+    ) -> NSImage {
+        nsImage(size: pointSize, monochrome: monochrome, darkMode: nil, scale: scale)
+    }
+
     /// Renders the pixel-art Talon icon into a crisp Retina-backed `NSImage` for AppKit window
     /// chrome, menus, or HUD surfaces. When `monochrome` is true, returns a template image.
     @MainActor

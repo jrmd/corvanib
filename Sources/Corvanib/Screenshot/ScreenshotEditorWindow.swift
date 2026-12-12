@@ -120,6 +120,7 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
             defer: false
         )
         win.title = String(localized: "Talon", comment: "Window title for the Talon screenshot annotation editor.")
+        win.identifier = NSUserInterfaceItemIdentifier("talon")
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
         win.titlebarSeparatorStyle = .none
@@ -396,14 +397,10 @@ private struct ScreenshotEditorRootView: View {
 
     var body: some View {
         ZStack {
-            // Subtle adaptive veil + Corvanib's signature 4x4 Bayer ordered-dither nocturnal mist
-            // layered continuously across the Liquid Glass window surface.
+            // Subtle adaptive veil over the Liquid Glass window surface.
             TalonUI.stageBackdropTint
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
-
-            DitheredBackdrop()
-                .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 TalonTopBar(
@@ -412,6 +409,11 @@ private struct ScreenshotEditorRootView: View {
                 )
 
                 ZStack(alignment: .bottom) {
+                    // Corvanib's signature 4x4 Bayer ordered-dither mist stays strictly inside
+                    // the canvas stage so the top header remains crisp and high-contrast.
+                    DitheredBackdrop()
+                        .allowsHitTesting(false)
+
                     ScreenshotCanvasView(state: state)
                         .id(ObjectIdentifier(state))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -421,6 +423,7 @@ private struct ScreenshotEditorRootView: View {
                         .padding(.horizontal, 16)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
             }
         }
         .ignoresSafeArea(.container, edges: .top)

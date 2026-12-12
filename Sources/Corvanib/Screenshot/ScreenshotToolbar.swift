@@ -12,6 +12,28 @@ enum TalonUI {
         dark: Color.black.opacity(0.18)
     )
 
+    /// Clean, non-dithered adaptive surface for the top header bar so title, brand mark, and
+    /// toolbar actions maintain strong contrast over any desktop wallpaper in Light and Dark mode.
+    static let headerBackdrop = Color(
+        light: Color(red: 0.976, green: 0.970, blue: 0.960).opacity(0.78),
+        dark: Color(red: 0.082, green: 0.082, blue: 0.098).opacity(0.74)
+    )
+
+    static let headerButtonFill = Color(
+        light: Color.white.opacity(0.74),
+        dark: Color.white.opacity(0.10)
+    )
+
+    static let headerButtonHover = Color(
+        light: Color.white.opacity(0.94),
+        dark: Color.white.opacity(0.17)
+    )
+
+    static let headerButtonStroke = Color(
+        light: Color.black.opacity(0.14),
+        dark: Color.white.opacity(0.18)
+    )
+
     static let text = OB.text
     static let secondaryText = OB.secondary
     static let tertiaryText = OB.tertiary
@@ -71,9 +93,10 @@ struct TalonTopBar: View {
             .padding(.leading, 94)
             .padding(.trailing, 16)
             .frame(height: 52)
+            .background(TalonUI.headerBackdrop)
 
             Rectangle()
-                .fill(TalonUI.hairline.opacity(0.75))
+                .fill(TalonUI.hairlineStrong.opacity(0.90))
                 .frame(height: 1)
         }
     }
@@ -134,8 +157,8 @@ struct TalonTopBar: View {
         .padding(.horizontal, 3)
         .frame(height: 30)
         .glassEffect(.regular, in: .capsule)
-        .background(TalonUI.cardFill, in: .capsule)
-        .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.85))
+        .background(TalonUI.headerButtonFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(TalonUI.headerButtonStroke, lineWidth: 0.85))
         .clipShape(Capsule())
         .contentShape(Capsule())
     }
@@ -289,12 +312,12 @@ private struct TalonGlassActionButton: View {
             .background(
                 isHighlighted
                     ? (isHovered ? TalonUI.amberFillHover : TalonUI.amberFill)
-                    : (isHovered ? TalonUI.surfaceHover : TalonUI.cardFill),
+                    : (isHovered ? TalonUI.headerButtonHover : TalonUI.headerButtonFill),
                 in: .capsule
             )
             .overlay(
                 Capsule()
-                    .strokeBorder(isHighlighted ? TalonUI.amberStroke : TalonUI.hairline, lineWidth: 0.85)
+                    .strokeBorder(isHighlighted ? TalonUI.amberStroke : TalonUI.headerButtonStroke, lineWidth: 0.85)
             )
             .clipShape(Capsule())
             .contentShape(Capsule())
@@ -377,8 +400,8 @@ private struct TalonSaveSplitControl: View {
         .padding(.horizontal, 3)
         .frame(height: 30)
         .glassEffect(.regular, in: .capsule)
-        .background(TalonUI.cardFill, in: .capsule)
-        .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.85))
+        .background(TalonUI.headerButtonFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(TalonUI.headerButtonStroke, lineWidth: 0.85))
         .clipShape(Capsule())
         .contentShape(Capsule())
         .fixedSize(horizontal: true, vertical: false)
