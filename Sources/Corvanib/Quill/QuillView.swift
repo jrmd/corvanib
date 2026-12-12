@@ -10,7 +10,17 @@ enum QuillUI {
         dark: Color(red: 0.349, green: 0.855, blue: 0.639)
     )
     static let emeraldFill = emerald.opacity(0.14)
+    static let emeraldHoverFill = emerald.opacity(0.22)
     static let emeraldStroke = emerald.opacity(0.32)
+
+    static let tooltipFill = Color(
+        light: Color(red: 0.992, green: 0.986, blue: 0.978).opacity(0.86),
+        dark: Color(red: 0.133, green: 0.133, blue: 0.153).opacity(0.88)
+    )
+    static let tooltipStroke = Color(
+        light: Color.black.opacity(0.11),
+        dark: Color.white.opacity(0.16)
+    )
 
     static func localizedGroupTitle(for group: NoteTimeGroup) -> String {
         switch group {
@@ -635,14 +645,33 @@ private struct QuillNoteDetailView: View {
             && !document.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var tidyTooltip: String {
+    private var tidyPopoverTitle: String {
+        if controller.isTidyingMarkdown {
+            return String(localized: "Tidying into Markdown…", comment: "Hover popover title while Markdown tidy is running in Quill.")
+        }
+        if controller.hasTextSelection {
+            return String(localized: "Tidy Selection into Markdown", comment: "Hover popover title for tidying selected text into Markdown in Quill.")
+        }
+        return String(localized: "Tidy into Markdown", comment: "Hover popover title for tidying a note into Markdown in Quill.")
+    }
+
+    private var tidyPopoverDetail: String {
+        if controller.isTidyingMarkdown {
+            return String(localized: "Formatting with Apple Intelligence", comment: "Hover popover detail while Markdown tidy is running in Quill.")
+        }
         if !controller.tidierAvailability.isAvailable {
             return controller.tidierAvailability.userFacingReason
         }
-        if controller.hasTextSelection {
-            return String(localized: "Tidy selected text into clean Markdown with Apple Intelligence (⌘⇧T)", comment: "Tooltip for the Tidy Selection button in Quill.")
+        if controller.isDictating {
+            return String(localized: "Finish dictation to tidy note", comment: "Hover popover detail when Tidy is disabled during dictation in Quill.")
         }
-        return String(localized: "Tidy this note into structured Markdown with Apple Intelligence (⌘⇧T)", comment: "Tooltip for the Tidy into Markdown button in Quill.")
+        if document.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return String(localized: "Add some text to tidy into Markdown", comment: "Hover popover detail when Tidy is disabled on an empty note in Quill.")
+        }
+        if controller.hasTextSelection {
+            return String(localized: "Clean up selection with Apple Intelligence", comment: "Hover popover detail for tidying selected text in Quill.")
+        }
+        return String(localized: "Structure note with Apple Intelligence", comment: "Hover popover detail for tidying a note in Quill.")
     }
 
     var body: some View {
@@ -651,12 +680,14 @@ private struct QuillNoteDetailView: View {
                 .padding(.horizontal, 28)
                 .padding(.top, 6)
                 .padding(.bottom, 14)
+                .zIndex(100)
 
             if let undoBanner = controller.undoTidyBanner, undoBanner.noteID == document.id {
                 undoTidyStrip(isSelection: undoBanner.isSelectionTidy)
                     .padding(.horizontal, 28)
                     .padding(.bottom, 12)
                     .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(10)
             }
 
             Rectangle()
@@ -746,12 +777,14 @@ private struct QuillNoteDetailView: View {
                     if controller.isRecordingDictation {
                         QuillHeaderCircleButton(
                             systemImage: "xmark",
-                            isActive: false,
-                            tooltip: "Cancel dictation (Esc)",
-                            accessibilityLabel: "Cancel dictation"
+                            tooltipTitle: String(localized: "Cancel dictation", comment: "Hover popover title for canceling live dictation in Quill."),
+                            tooltipShortcut: "Esc",
+                            tooltipAlignment: .leading,
+                            accessibilityLabel: String(localized: "Cancel dictation", comment: "Accessibility label for canceling live dictation in Quill.")
                         ) {
                             controller.cancelDictation()
                         }
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
                     }
 
                     tidyButton
@@ -762,13 +795,20 @@ private struct QuillNoteDetailView: View {
                         systemImage: document.isPinned ? "pin.fill" : "pin",
                         isActive: document.isPinned,
                         activeColor: QuillUI.emerald,
-                        tooltip: document.isPinned ? "Unpin note" : "Pin note",
-                        accessibilityLabel: document.isPinned ? "Unpin note" : "Pin note"
+                        tooltipTitle: document.isPinned
+                            ? String(localized: "Unpin note", comment: "Hover popover title for unpinning the active note in Quill.")
+                            : String(localized: "Pin note", comment: "Hover popover title for pinning the active note in Quill."),
+                        tooltipAlignment: .trailing,
+                        accessibilityLabel: document.isPinned
+                            ? String(localized: "Unpin note", comment: "Accessibility label for unpinning the active note in Quill.")
+                            : String(localized: "Pin note", comment: "Accessibility label for pinning the active note in Quill.")
                     ) {
                         controller.togglePinActive()
                     }
 
-                    QuillOverflowMenu(tooltip: "More note actions") {
+                    QuillOverflowMenu(
+                        tooltipTitle: String(localized: "More actions", comment: "Hover popover title for the note overflow menu in Quill.")
+                    ) {
                         Button {
                             _ = controller.copyMarkdown()
                         } label: {
@@ -817,7 +857,9 @@ private struct QuillNoteDetailView: View {
                         }
                     }
                 }
+                .animation(.spring(response: 0.28, dampingFraction: 0.84), value: controller.dictationPhase)
             }
+            .zIndex(100)
         }
     }
 
@@ -825,22 +867,23 @@ private struct QuillNoteDetailView: View {
     private var dictateControl: some View {
         switch controller.dictationPhase {
         case .idle:
-            let shortcutSuffix = controller.dictationShortcutLabel.isEmpty ? "" : " (\(controller.dictationShortcutLabel))"
-            Button {
+            QuillHeaderCircleButton(
+                systemImage: "mic.fill",
+                iconTint: QuillUI.emerald,
+                tintedFill: QuillUI.emeraldFill,
+                tintedHoverFill: QuillUI.emeraldHoverFill,
+                tintedStroke: QuillUI.emeraldStroke,
+                isDisabled: controller.isTidyingMarkdown,
+                tooltipTitle: String(localized: "Dictate", comment: "Hover popover title for the Dictate icon button in Quill."),
+                tooltipDetail: controller.isTidyingMarkdown
+                    ? String(localized: "Wait for Markdown tidy to finish", comment: "Hover popover detail when Dictate is disabled during tidying.")
+                    : String(localized: "Transcribe voice into note", comment: "Hover popover detail for the Dictate icon button in Quill."),
+                tooltipShortcut: controller.dictationShortcutLabel.isEmpty ? nil : controller.dictationShortcutLabel,
+                tooltipAlignment: .leading,
+                accessibilityLabel: String(localized: "Dictate", comment: "Accessibility label for the Dictate button in Quill.")
+            ) {
                 controller.startDictation()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text("Dictate")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
             }
-            .buttonStyle(QuillPrimaryCapsuleStyle(height: 30, horizontalPadding: 14))
-            .disabled(controller.isTidyingMarkdown)
-            .help(String(localized: "Dictate live into this note\(shortcutSuffix)", comment: "Tooltip for the Dictate button in Quill."))
 
         case .recording:
             Button {
@@ -873,38 +916,46 @@ private struct QuillNoteDetailView: View {
                 .contentShape(.capsule)
             }
             .buttonStyle(.plain)
-            .help("Stop dictating and insert final transcript (Esc to cancel)")
+            .contentShape(.capsule)
+            .quillHoverTooltip(
+                String(localized: "Stop dictation", comment: "Hover popover title for stopping live dictation in Quill."),
+                detail: String(localized: "Insert final transcript", comment: "Hover popover detail for stopping live dictation in Quill."),
+                alignment: .leading
+            )
+            .accessibilityLabel(String(localized: "Stop dictation", comment: "Accessibility label for stopping live dictation in Quill."))
 
         case .transcribing:
-            HStack(spacing: 7) {
-                ProgressView()
-                    .controlSize(.mini)
-                Text("Transcribing…")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(OB.text)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 13)
-            .frame(height: 30)
-            .glassEffect(.regular, in: .capsule)
-            .background(OB.cardFill, in: .capsule)
-            .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 0.85))
+            ProgressView()
+                .controlSize(.mini)
+                .frame(width: 30, height: 30)
+                .glassEffect(.regular, in: Circle())
+                .background(OB.cardFill, in: Circle())
+                .overlay(Circle().strokeBorder(OB.cardStroke, lineWidth: 0.85))
+                .clipShape(Circle())
+                .contentShape(Circle())
+                .quillHoverTooltip(
+                    String(localized: "Finishing dictation…", comment: "Hover popover title while dictation is finalizing in Quill."),
+                    detail: String(localized: "Inserting transcript into note", comment: "Hover popover detail while dictation is finalizing in Quill."),
+                    alignment: .leading
+                )
+                .accessibilityLabel(String(localized: "Finishing dictation", comment: "Accessibility label while dictation is finalizing in Quill."))
         }
     }
 
     private var tidyButton: some View {
-        QuillGlassActionButton(
-            title: controller.isTidyingMarkdown
-                ? "Tidying…"
-                : (controller.hasTextSelection ? "Tidy Selection" : "Tidy into Markdown"),
+        QuillHeaderCircleButton(
             systemImage: "sparkles",
+            iconTint: canTidy ? QuillUI.emerald : OB.secondary,
             isLoading: controller.isTidyingMarkdown,
             isDisabled: !canTidy,
-            accentTint: canTidy ? QuillUI.emerald : nil
+            tooltipTitle: tidyPopoverTitle,
+            tooltipDetail: tidyPopoverDetail,
+            tooltipShortcut: canTidy && !controller.isTidyingMarkdown ? "⌘⇧T" : nil,
+            tooltipAlignment: .leading,
+            accessibilityLabel: tidyPopoverTitle
         ) {
             controller.tidyMarkdown()
         }
-        .help(tidyTooltip)
     }
 
     private func undoTidyStrip(isSelection: Bool) -> some View {
@@ -1211,86 +1262,250 @@ private struct QuillPrimaryCapsuleStyle: ButtonStyle {
     }
 }
 
-private struct QuillGlassActionButton: View {
-    let title: LocalizedStringKey
-    let systemImage: String
-    var isLoading: Bool = false
-    let isDisabled: Bool
-    var accentTint: Color? = nil
-    let action: () -> Void
+// MARK: - Hover Popover Tooltip
+
+private struct QuillHoverTooltipModifier: ViewModifier {
+    let title: String
+    let detail: String?
+    let shortcut: String?
+    let alignment: HorizontalAlignment
 
     @State private var isHovered = false
+    @State private var isVisible = false
+    @State private var hoverTask: Task<Void, Never>?
+
+    private var overlayAlignment: Alignment {
+        switch alignment {
+        case .leading: .bottomLeading
+        case .trailing: .bottomTrailing
+        default: .bottom
+        }
+    }
+
+    private var scaleAnchor: UnitPoint {
+        switch alignment {
+        case .leading: .topLeading
+        case .trailing: .topTrailing
+        default: .top
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering in
+                isHovered = hovering
+                hoverTask?.cancel()
+                hoverTask = nil
+
+                if hovering {
+                    hoverTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(160))
+                        guard !Task.isCancelled, isHovered else { return }
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                            isVisible = true
+                        }
+                    }
+                } else {
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        isVisible = false
+                    }
+                }
+            }
+            .onDisappear {
+                hoverTask?.cancel()
+                hoverTask = nil
+                isHovered = false
+                isVisible = false
+            }
+            .overlay(alignment: overlayAlignment) {
+                if isVisible {
+                    QuillHoverPopoverBubble(
+                        title: title,
+                        detail: detail,
+                        shortcut: shortcut
+                    )
+                    .alignmentGuide(.bottom) { _ in -8 }
+                    .allowsHitTesting(false)
+                    .transition(
+                        .opacity
+                            .combined(with: .scale(scale: 0.94, anchor: scaleAnchor))
+                            .combined(with: .offset(y: -3))
+                    )
+                }
+            }
+            .zIndex(isVisible || isHovered ? 100 : 0)
+    }
+}
+
+private struct QuillHoverPopoverBubble: View {
+    let title: String
+    let detail: String?
+    let shortcut: String?
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var hasDetail: Bool {
+        guard let detail else { return false }
+        return !detail.isEmpty
+    }
+
+    private var wrapsDetail: Bool {
+        (detail?.count ?? 0) > 44
+    }
 
     var body: some View {
-        Button(action: action) {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(alignment: .leading, spacing: 2.5) {
             HStack(spacing: 6) {
-                if isLoading {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(accentTint ?? OB.text)
-                }
-                Text(title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                Text(verbatim: title)
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(OB.text)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
+
+                if let shortcut, !shortcut.isEmpty {
+                    Text(verbatim: shortcut)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(OB.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(MurderUI.subtleSurface, in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                .strokeBorder(MurderUI.hairline, lineWidth: 0.65)
+                        )
+                }
             }
-            .padding(.horizontal, 13)
-            .frame(height: 30)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .background(isHovered && !isDisabled ? MurderUI.surfaceHover : OB.cardFill, in: .capsule)
-            .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 0.85))
-            .clipShape(Capsule())
-            .contentShape(Capsule())
+
+            if let detail, !detail.isEmpty {
+                if wrapsDetail {
+                    Text(verbatim: detail)
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(OB.secondary)
+                        .lineSpacing(1.5)
+                        .multilineTextAlignment(.leading)
+                        .frame(width: 224, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(verbatim: detail)
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(OB.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(isDisabled)
-        .opacity(isDisabled ? 0.45 : 1)
-        .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .padding(.horizontal, 10)
+        .padding(.vertical, hasDetail ? 7.5 : 6)
+        .fixedSize(horizontal: true, vertical: true)
+        .background(.regularMaterial, in: shape)
+        .background(QuillUI.tooltipFill, in: shape)
+        .overlay(shape.strokeBorder(QuillUI.tooltipStroke, lineWidth: 0.85))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.38 : 0.14), radius: 12, y: 5)
+    }
+}
+
+private extension View {
+    func quillHoverTooltip(
+        _ title: String,
+        detail: String? = nil,
+        shortcut: String? = nil,
+        alignment: HorizontalAlignment = .center
+    ) -> some View {
+        modifier(
+            QuillHoverTooltipModifier(
+                title: title,
+                detail: detail,
+                shortcut: shortcut,
+                alignment: alignment
+            )
+        )
     }
 }
 
 private struct QuillHeaderCircleButton: View {
     let systemImage: String
-    let isActive: Bool
+    var iconTint: Color? = nil
+    var isActive: Bool = false
     var activeColor: Color = .corvanibAccent
-    let tooltip: LocalizedStringKey
-    let accessibilityLabel: LocalizedStringKey
+    var tintedFill: Color? = nil
+    var tintedHoverFill: Color? = nil
+    var tintedStroke: Color? = nil
+    var isLoading: Bool = false
+    var isDisabled: Bool = false
+    let tooltipTitle: String
+    var tooltipDetail: String? = nil
+    var tooltipShortcut: String? = nil
+    var tooltipAlignment: HorizontalAlignment = .center
+    let accessibilityLabel: String
     let action: () -> Void
 
     @State private var isHovered = false
 
+    private var iconColor: Color {
+        if isActive {
+            return .white
+        }
+        return iconTint ?? OB.text
+    }
+
+    private var backgroundStyle: AnyShapeStyle {
+        if isActive {
+            return AnyShapeStyle(activeColor)
+        }
+        if let tintedFill {
+            let fill = (isHovered && !isDisabled && !isLoading) ? (tintedHoverFill ?? tintedFill) : tintedFill
+            return AnyShapeStyle(fill)
+        }
+        return AnyShapeStyle(isHovered && !isDisabled && !isLoading ? MurderUI.surfaceHover : OB.cardFill)
+    }
+
+    private var strokeColor: Color {
+        if isActive {
+            return OB.cardStroke
+        }
+        return tintedStroke ?? OB.cardStroke
+    }
+
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(isActive ? .white : OB.text)
-                .frame(width: 30, height: 30)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .background(
-                    isActive
-                        ? AnyShapeStyle(activeColor)
-                        : AnyShapeStyle(isHovered ? MurderUI.surfaceHover : OB.cardFill),
-                    in: Circle()
-                )
-                .overlay(Circle().strokeBorder(OB.cardStroke, lineWidth: 0.85))
-                .clipShape(Circle())
-                .contentShape(Circle())
+            Group {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(iconColor)
+                }
+            }
+            .frame(width: 30, height: 30)
+            .glassEffect(.regular.interactive(), in: Circle())
+            .background(backgroundStyle, in: Circle())
+            .overlay(Circle().strokeBorder(strokeColor, lineWidth: 0.85))
+            .clipShape(Circle())
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .disabled(isDisabled || isLoading)
+        .opacity(isDisabled && !isLoading ? 0.45 : 1)
+        .contentShape(Circle())
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovered)
-        .help(tooltip)
-        .accessibilityLabel(accessibilityLabel)
+        .quillHoverTooltip(
+            tooltipTitle,
+            detail: tooltipDetail,
+            shortcut: tooltipShortcut,
+            alignment: tooltipAlignment
+        )
+        .accessibilityLabel(Text(verbatim: accessibilityLabel))
     }
 }
 
 private struct QuillOverflowMenu<MenuContent: View>: View {
-    let tooltip: LocalizedStringKey
+    let tooltipTitle: String
     @ViewBuilder let menuContent: () -> MenuContent
 
     @State private var isHovered = false
@@ -1312,8 +1527,10 @@ private struct QuillOverflowMenu<MenuContent: View>: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .frame(width: 30, height: 30)
+        .contentShape(Circle())
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovered)
-        .help(tooltip)
+        .quillHoverTooltip(tooltipTitle, alignment: .trailing)
+        .accessibilityLabel(Text(verbatim: tooltipTitle))
     }
 }
