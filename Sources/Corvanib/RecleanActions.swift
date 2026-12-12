@@ -327,7 +327,7 @@ struct HistoryRowRecleanButton: View {
     }
 }
 
-// MARK: - Floating Pill: Post-Dictation Quick Actions & Context Menu
+// MARK: - Floating Companion: Post-Dictation Quick Actions & Context Menu
 
 struct FloatingPillPastedActions: View {
     @ObservedObject var controller: AppController
@@ -344,8 +344,8 @@ struct FloatingPillPastedActions: View {
                 if canUseRaw {
                     PillQuickIconButton(
                         symbol: "waveform",
-                        help: String(localized: "Use raw transcript", comment: "Tooltip on the floating pill quick action to replace with the raw transcript."),
-                        accessibilityLabel: String(localized: "Use Raw Transcript", comment: "Accessibility label for the floating pill Use Raw quick action.")
+                        help: String(localized: "Use raw transcript", comment: "Tooltip on the floating companion quick action to replace with the raw transcript."),
+                        accessibilityLabel: String(localized: "Use Raw Transcript", comment: "Accessibility label for the floating companion Use Raw quick action.")
                     ) {
                         guard !suppressClick() else { return }
                         controller.useRawLastDictation(fromMenu: false)
@@ -355,8 +355,8 @@ struct FloatingPillPastedActions: View {
                 if let model = primaryRecleanModel {
                     PillQuickIconButton(
                         symbol: "arrow.triangle.2.circlepath",
-                        help: String(localized: "Re-clean with \(model.shortName)", comment: "Tooltip on the floating pill quick action to re-clean the last dictation with an alternative model."),
-                        accessibilityLabel: String(localized: "Re-clean with \(model.shortName)", comment: "Accessibility label for the floating pill Re-clean quick action.")
+                        help: String(localized: "Re-clean with \(model.shortName)", comment: "Tooltip on the floating companion quick action to re-clean the last dictation with an alternative model."),
+                        accessibilityLabel: String(localized: "Re-clean with \(model.shortName)", comment: "Accessibility label for the floating companion Re-clean quick action.")
                     ) {
                         guard !suppressClick() else { return }
                         controller.recleanLastDictation(using: model, fromMenu: false)
@@ -394,7 +394,7 @@ private struct PillQuickIconButton: View {
     }
 }
 
-/// Builds right-click `NSMenuItem`s for the Floating Pill to revert to raw or re-clean the last dictation.
+/// Builds right-click `NSMenuItem`s for the Floating Companion to revert to raw or re-clean the last dictation.
 @MainActor
 enum FloatingPillRecleanMenu {
     static func appendItems(
@@ -407,8 +407,8 @@ enum FloatingPillRecleanMenu {
         if controller.lastDictationHasDistinctRaw {
             let rawItem = NSMenuItem(
                 title: controller.outputMode == .paste
-                    ? String(localized: "Paste Raw Transcript", comment: "Floating pill context menu item to paste the uncleaned raw transcript.")
-                    : String(localized: "Use Raw Transcript", comment: "Floating pill context menu item to copy the uncleaned raw transcript."),
+                    ? String(localized: "Paste Raw Transcript", comment: "Floating companion context menu item to paste the uncleaned raw transcript.")
+                    : String(localized: "Use Raw Transcript", comment: "Floating companion context menu item to copy the uncleaned raw transcript."),
                 action: useRawAction,
                 keyEquivalent: ""
             )
@@ -422,7 +422,7 @@ enum FloatingPillRecleanMenu {
         let enabled = !controller.isRecleaning && !controller.isDictating && !controller.isPreparing
         if alternatives.count == 1, let model = alternatives.first {
             let item = NSMenuItem(
-                title: String(localized: "Re-clean with \(model.shortName)", comment: "Floating pill context menu item to re-clean the last dictation with another installed model."),
+                title: String(localized: "Re-clean with \(model.shortName)", comment: "Floating companion context menu item to re-clean the last dictation with another installed model."),
                 action: recleanAction,
                 keyEquivalent: ""
             )
@@ -433,7 +433,7 @@ enum FloatingPillRecleanMenu {
             menu.addItem(item)
         } else if alternatives.count > 1 {
             let submenuItem = NSMenuItem(
-                title: String(localized: "Re-clean Last Dictation", comment: "Floating pill context menu submenu to pick a clean-up model for re-cleaning."),
+                title: String(localized: "Re-clean Last Dictation", comment: "Floating companion context menu submenu to pick a clean-up model for re-cleaning."),
                 action: nil,
                 keyEquivalent: ""
             )

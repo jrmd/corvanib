@@ -239,15 +239,15 @@ final class FloaterModel: ObservableObject {
         case .hidden:
             return CGSize(width: badgeSize, height: badgeSize)
         case .listening:
-            return hasLivePreview ? CGSize(width: 326, height: 60) : CGSize(width: 286, height: 38)
+            return hasLivePreview ? CGSize(width: 332, height: 62) : CGSize(width: 286, height: 38)
         case .working(let label):
             let textWidth = ceil((label as NSString).size(withAttributes: [.font: Self.workingFont]).width)
-            let extra: CGFloat = isHovered ? 82 : 56
-            return CGSize(width: min(max(164, textWidth + extra), 330), height: 36)
+            let extra: CGFloat = isHovered ? 86 : 62
+            return CGSize(width: min(max(168, textWidth + extra), 330), height: 36)
         case .pasted:
-            return CGSize(width: 340, height: 52)
+            return CGSize(width: 344, height: 52)
         case .error:
-            return CGSize(width: 330, height: 64)
+            return CGSize(width: 338, height: 66)
         }
     }
 
@@ -256,11 +256,13 @@ final class FloaterModel: ObservableObject {
         case .hidden:
             return badgeSize / 2
         case .working:
-            return 11
+            return pillSize.height / 2
         case .listening:
-            return hasLivePreview ? 13 : 12
-        case .pasted, .error:
-            return 13
+            return hasLivePreview ? 22 : pillSize.height / 2
+        case .pasted:
+            return 22
+        case .error:
+            return 24
         }
     }
 
@@ -885,38 +887,41 @@ final class FloatingPillController: NSObject {
         switch controller.status {
         case .listening:
             let stopItem = makeMenuItem(
-                title: String(localized: "Stop & Paste", comment: "Context menu item on the floating pill to finish recording and paste."),
+                title: String(localized: "Stop & Paste", comment: "Context menu item on the floating companion to finish recording and paste."),
                 symbol: "stop.circle.fill",
                 action: #selector(menuToggleDictation)
             )
             menu.addItem(stopItem)
             let cancelItem = makeMenuItem(
-                title: String(localized: "Cancel Dictation", comment: "Context menu item on the floating pill to discard the current recording."),
+                title: String(localized: "Cancel Dictation", comment: "Context menu item on the floating companion to discard the current recording."),
                 symbol: "xmark.circle",
                 action: #selector(menuCancelDictation)
             )
             menu.addItem(cancelItem)
         case .transcribing, .tidying, .rewriting:
             let stopItem = makeMenuItem(
-                title: String(localized: "Stop Dictation", comment: "Context menu item on the floating pill to abort an in-progress dictation."),
+                title: String(localized: "Stop Dictation", comment: "Context menu item on the floating companion to abort an in-progress dictation."),
                 symbol: "xmark.circle",
                 action: #selector(menuCancelDictation)
             )
             menu.addItem(stopItem)
         case .idle, .error:
             let startItem = makeMenuItem(
-                title: String(localized: "Start Dictation", comment: "Context menu item on the floating pill to begin recording."),
+                title: String(localized: "Start Dictation", comment: "Context menu item on the floating companion to begin recording."),
                 symbol: "mic.fill",
                 action: #selector(menuToggleDictation)
             )
             menu.addItem(startItem)
             let meetingItem = makeMenuItem(
                 title: controller.murderMode.isRecording
-                    ? String(localized: "Show Active Meeting…", comment: "Context menu item to bring up an ongoing Murder Mode recording.")
-                    : String(localized: "Start Murder Mode Meeting", comment: "Context menu item on the floating crow to start a new Murder Mode meeting."),
+                    ? String(localized: "Show Active Meeting…", comment: "Context menu item to bring up an ongoing Conspiracy recording.")
+                    : String(localized: "Start Conspiracy Meeting", comment: "Context menu item on the floating companion to start a new Conspiracy meeting."),
                 symbol: "waveform.and.person.filled",
                 action: #selector(menuStartMurderModeMeeting)
             )
+            if let conspiracyIcon = Self.pixelMenuIcon(named: "MurderModeIcon", pointSize: 16) {
+                meetingItem.image = conspiracyIcon
+            }
             menu.addItem(meetingItem)
         case .preparing:
             let busyItem = NSMenuItem(
@@ -1012,7 +1017,7 @@ final class FloatingPillController: NSObject {
         menu.addItem(sizeSubmenuItem)
 
         let resetItem = makeMenuItem(
-            title: String(localized: "Reset Position", comment: "Context menu item to snap the floating pill back to bottom-center."),
+            title: String(localized: "Reset Position", comment: "Context menu item to snap the floating companion back to bottom-center."),
             symbol: "arrow.counterclockwise",
             action: #selector(menuResetPosition)
         )
@@ -1036,6 +1041,18 @@ final class FloatingPillController: NSObject {
         item.target = self
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         return item
+    }
+
+    private static func pixelMenuIcon(named assetName: String, pointSize: CGFloat) -> NSImage? {
+        guard let source = NSImage(named: NSImage.Name(assetName)) else { return nil }
+        let targetSize = NSSize(width: pointSize, height: pointSize)
+        let rendered = NSImage(size: targetSize, flipped: false) { rect in
+            NSGraphicsContext.current?.imageInterpolation = .none
+            source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            return true
+        }
+        rendered.isTemplate = false
+        return rendered
     }
 
     @objc private func menuToggleDictation() {
@@ -1308,8 +1325,8 @@ struct FloatingPillView: View {
                     foreground: .white.opacity(0.84),
                     background: .white.opacity(0.11),
                     hoverBackground: .white.opacity(0.22),
-                    help: String(localized: "Cancel dictation (Esc)", comment: "Tooltip on the cancel button while the floating pill is listening."),
-                    accessibilityLabel: String(localized: "Cancel Dictation", comment: "Accessibility label for discarding a recording from the floating pill.")
+                    help: String(localized: "Cancel dictation (Esc)", comment: "Tooltip on the cancel button while the floating companion is listening."),
+                    accessibilityLabel: String(localized: "Cancel Dictation", comment: "Accessibility label for discarding a recording from the floating companion.")
                 ) {
                     guard !model.suppressNextClick else { return }
                     controller.cancelDictationFromOverlay()
@@ -1328,20 +1345,20 @@ struct FloatingPillView: View {
                     foreground: .white,
                     background: islandRed,
                     hoverBackground: islandRed.opacity(0.85),
-                    help: String(localized: "Stop and paste dictation", comment: "Tooltip on the stop button while the floating pill is listening."),
-                    accessibilityLabel: String(localized: "Stop and Paste", comment: "Accessibility label for stopping dictation from the floating pill.")
+                    help: String(localized: "Stop and paste dictation", comment: "Tooltip on the stop button while the floating companion is listening."),
+                    accessibilityLabel: String(localized: "Stop and Paste", comment: "Accessibility label for stopping dictation from the floating companion.")
                 ) {
                     guard !model.suppressNextClick else { return }
                     controller.toggleDictationFromOverlay()
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, model.hasLivePreview ? 10 : 8)
             .frame(height: 36)
 
             if model.hasLivePreview {
                 LivePreviewLine(text: model.livePreview, fontSize: 11.5)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 5)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1369,7 +1386,8 @@ struct FloatingPillView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 14)
+        .padding(.trailing, model.isHovered ? 8 : 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -1396,7 +1414,8 @@ struct FloatingPillView: View {
             Spacer(minLength: 4)
             FloatingPillPastedActions(controller: controller) { model.suppressNextClick }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 18)
+        .padding(.trailing, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -1436,16 +1455,16 @@ struct FloatingPillView: View {
                         Text(action.label)
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 9)
+                            .padding(.horizontal, 11)
                             .frame(height: 23)
-                            .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .background(.white.opacity(0.14), in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 17)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
