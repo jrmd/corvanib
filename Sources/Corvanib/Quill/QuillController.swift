@@ -740,8 +740,10 @@ final class QuillController: ObservableObject {
                     cleaned.append(id)
                 }
             }
-            while cleaned.last == currentID {
-                cleaned.removeLast()
+            if let currentID {
+                while cleaned.last == currentID {
+                    cleaned.removeLast()
+                }
             }
             return cleaned
         }

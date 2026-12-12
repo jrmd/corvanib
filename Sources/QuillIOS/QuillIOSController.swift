@@ -893,7 +893,9 @@ final class QuillIOSController: ObservableObject {
             for id in stack where validIDs.contains(id) {
                 if cleaned.last != id { cleaned.append(id) }
             }
-            while cleaned.last == currentID { cleaned.removeLast() }
+            if let currentID {
+                while cleaned.last == currentID { cleaned.removeLast() }
+            }
             return cleaned
         }
 

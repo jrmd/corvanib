@@ -207,7 +207,6 @@ targets:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.corvanib.ios.dev
-          PRODUCT_NAME: "Corvanib (dev)"
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
 schemes:
