@@ -287,22 +287,73 @@ final class QuillController: ObservableObject {
     }
 
     func reloadNotes(preferSelecting preferredID: UUID? = nil, selectFirstIfNeeded: Bool = false) {
-        let store = self.store
         Task {
-            let loaded: Result<(summaries: [NoteSummary], fullTextByID: [UUID: String]), Error> = await Task.detached(priority: .userInitiated) {
-                Result { try store.listNotesWithFullText() }
-            }.value
+            await reloadFromDisk(preferSelecting: preferredID, selectFirstIfNeeded: selectFirstIfNeeded)
+        }
+    }
 
-            switch loaded {
-            case .success(let payload):
-                self.applyLoadedNotes(
-                    summaries: payload.summaries,
-                    fullTextByID: payload.fullTextByID,
-                    preferSelecting: preferredID,
-                    selectFirstIfNeeded: selectFirstIfNeeded
-                )
-            case .failure(let error):
-                self.errorMessage = error.localizedDescription
+    /// Asynchronously reloads notes from disk without jumping the editor cursor when content is unchanged.
+    func reloadFromDisk(preferSelecting preferredID: UUID? = nil, selectFirstIfNeeded: Bool = false) async {
+        let store = self.store
+        let loaded: Result<(summaries: [NoteSummary], fullTextByID: [UUID: String]), Error> = await Task.detached(priority: .userInitiated) {
+            Result { try store.listNotesWithFullText() }
+        }.value
+
+        switch loaded {
+        case .success(let payload):
+            self.applyLoadedNotes(
+                summaries: payload.summaries,
+                fullTextByID: payload.fullTextByID,
+                preferSelecting: preferredID,
+                selectFirstIfNeeded: selectFirstIfNeeded
+            )
+            self.appController?.gitSync.pruneDeletedConflicts(persist: true)
+        case .failure(let error):
+            self.errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Opens a note by UUID, falling back to `fallbackURL` if the UUID is not found.
+    func openNote(id: UUID, fallbackURL: URL? = nil) {
+        ensureLoaded()
+        if notes.contains(where: { $0.id == id }) {
+            selectNote(id, recordHistory: true)
+            return
+        }
+        if let fallbackURL {
+            let standardized = fallbackURL.standardizedFileURL
+            if let match = notes.first(where: { $0.fileURL.standardizedFileURL == standardized }) {
+                selectNote(match.id, recordHistory: true)
+                return
+            }
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.reloadFromDisk(preferSelecting: id, selectFirstIfNeeded: false)
+            if self.notes.contains(where: { $0.id == id }) {
+                self.selectNote(id, recordHistory: true)
+            } else if let fallbackURL {
+                let standardized = fallbackURL.standardizedFileURL
+                if let match = self.notes.first(where: { $0.fileURL.standardizedFileURL == standardized }) {
+                    self.selectNote(match.id, recordHistory: true)
+                }
+            }
+        }
+    }
+
+    /// Opens a note at a specific Markdown file URL (used e.g. for Git Sync conflict copies).
+    func openNote(at fileURL: URL) {
+        ensureLoaded()
+        let standardized = fileURL.standardizedFileURL
+        if let match = notes.first(where: { $0.fileURL.standardizedFileURL == standardized }) {
+            selectNote(match.id, recordHistory: true)
+            return
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.reloadFromDisk(selectFirstIfNeeded: false)
+            if let match = self.notes.first(where: { $0.fileURL.standardizedFileURL == standardized }) {
+                self.selectNote(match.id, recordHistory: true)
             }
         }
     }
@@ -459,6 +510,7 @@ final class QuillController: ObservableObject {
             activeSelectionLength = 0
             editorReloadToken = UUID()
             refreshActiveBacklinks()
+            appController?.gitSync.noteLocalChange(section: .notes)
 
             if startDictating {
                 DispatchQueue.main.async { [weak self] in
@@ -505,6 +557,7 @@ final class QuillController: ObservableObject {
             lastSavedAt = renamed.updatedAt
             updateSidebarSummaryInPlace(for: renamed)
             refreshActiveBacklinks()
+            appController?.gitSync.noteLocalChange(section: .notes)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -579,6 +632,7 @@ final class QuillController: ObservableObject {
                 updateSidebarSummaryInPlace(for: merged)
             }
             reconcileSelectedTagIfNeeded()
+            appController?.gitSync.noteLocalChange(section: .notes)
         } catch {
             errorMessage = error.localizedDescription
             markDirtyAndScheduleSave()
@@ -820,6 +874,7 @@ final class QuillController: ObservableObject {
                 lastSavedAt = updated.updatedAt
             }
             updateSidebarSummaryInPlace(for: updated)
+            appController?.gitSync.noteLocalChange(section: .notes)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -854,6 +909,7 @@ final class QuillController: ObservableObject {
             wikilinkAutocomplete = nil
             editorReloadToken = UUID()
             refreshActiveBacklinks()
+            appController?.gitSync.noteLocalChange(section: .notes)
             showStatusNotice(String(localized: "Duplicated note", comment: "Brief confirmation after duplicating a Quill note."))
         } catch {
             errorMessage = error.localizedDescription
@@ -897,6 +953,8 @@ final class QuillController: ObservableObject {
             reconcileSelectedTagIfNeeded()
             pruneNavigationHistory()
             refreshActiveBacklinks()
+            appController?.gitSync.pruneDeletedConflicts(persist: true)
+            appController?.gitSync.noteLocalChange(section: .notes)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -957,24 +1015,16 @@ final class QuillController: ObservableObject {
         panel.prompt = String(localized: "Choose", comment: "Confirm button in the folder picker for Quill's Markdown notes folder.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        flushPendingSave()
-        store.setDirectory(url)
-        folderRevision += 1
-        selectedNoteID = nil
-        activeDocument = nil
-        selectedTag = nil
-        navigationBackStack = []
-        navigationForwardStack = []
-        activeBacklinks = []
-        wikilinkAutocomplete = nil
-        lastSavedMarkdownByURL.removeAll()
-        restartWatcher()
-        reloadNotes(selectFirstIfNeeded: true)
+        setNotesDirectory(url)
     }
 
     func resetNotesFolder() {
+        setNotesDirectory(nil)
+    }
+
+    func setNotesDirectory(_ url: URL?) {
         flushPendingSave()
-        store.setDirectory(nil)
+        store.setDirectory(url)
         folderRevision += 1
         selectedNoteID = nil
         activeDocument = nil
@@ -1013,6 +1063,7 @@ final class QuillController: ObservableObject {
             isDirty = false
             lastSavedAt = saved.updatedAt
             updateSidebarSummaryInPlace(for: saved)
+            appController?.gitSync.noteLocalChange(section: .notes)
         } catch {
             errorMessage = error.localizedDescription
         }

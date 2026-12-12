@@ -64,6 +64,7 @@ struct QuillView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             QuillSidebar(
                 controller: controller,
+                gitSync: appController.gitSync,
                 searchFocused: $sidebarSearchFocused,
                 onDeleteRequest: { summary in
                     pendingDelete = summary
@@ -116,6 +117,7 @@ struct QuillView: View {
                     QuillNoteDetailView(
                         controller: controller,
                         appController: appController,
+                        gitSync: appController.gitSync,
                         document: document,
                         onDeleteRequest: {
                             if let url = document.fileURL {
@@ -245,6 +247,7 @@ struct QuillView: View {
 
 private struct QuillSidebar: View {
     @ObservedObject var controller: QuillController
+    @ObservedObject var gitSync: GitSyncController
     var searchFocused: FocusState<Bool>.Binding
     let onDeleteRequest: (NoteSummary) -> Void
 
@@ -549,6 +552,10 @@ private struct QuillSidebar: View {
                 .buttonStyle(.plain)
                 .help(controller.abbreviatedFolderPath)
 
+                if gitSync.config.isEnabled {
+                    GitSyncSidebarButton(gitSync: gitSync)
+                }
+
                 Menu {
                     Button {
                         controller.revealNotesFolder()
@@ -566,6 +573,26 @@ private struct QuillSidebar: View {
                             controller.resetNotesFolder()
                         } label: {
                             Label("Reset to Default Folder", systemImage: "arrow.counterclockwise")
+                        }
+                    }
+                    Divider()
+                    if gitSync.config.isEnabled {
+                        Button {
+                            gitSync.syncNow()
+                        } label: {
+                            Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(gitSync.isSyncing)
+                        Button {
+                            gitSync.openSyncSettings()
+                        } label: {
+                            Label("Git Sync Settings…", systemImage: "gearshape")
+                        }
+                    } else {
+                        Button {
+                            gitSync.openSyncSettings()
+                        } label: {
+                            Label("Set up Git Sync…", systemImage: "arrow.triangle.2.circlepath")
                         }
                     }
                 } label: {
@@ -985,6 +1012,7 @@ private struct QuillSidebarNoteRow: View {
 private struct QuillNoteDetailView: View {
     @ObservedObject var controller: QuillController
     @ObservedObject var appController: AppController
+    @ObservedObject var gitSync: GitSyncController
     let document: NoteDocument
     let onDeleteRequest: () -> Void
 
@@ -1065,6 +1093,15 @@ private struct QuillNoteDetailView: View {
                 .fill(MurderUI.hairline)
                 .frame(height: 1)
 
+            if let conflict = gitSync.notesConflicts.first {
+                syncConflictStrip(conflict, extraCount: max(0, gitSync.notesConflicts.count - 1))
+                    .padding(.horizontal, 28)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(9)
+            }
+
             if controller.showRawMarkdown {
                 rawMarkdownView
             } else {
@@ -1112,6 +1149,7 @@ private struct QuillNoteDetailView: View {
             }
         }
         .animation(.easeOut(duration: 0.16), value: controller.undoTidyBanner)
+        .animation(.easeOut(duration: 0.16), value: gitSync.notesConflicts.first?.id)
         .animation(.easeOut(duration: 0.16), value: controller.showRawMarkdown)
         .animation(.easeOut(duration: 0.16), value: controller.activeBacklinks.isEmpty)
         .onAppear {
@@ -1443,6 +1481,57 @@ private struct QuillNoteDetailView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.85)
+        )
+    }
+
+    private func syncConflictStrip(_ conflict: GitSyncConflictRecord, extraCount: Int) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.triangle.branch")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(OB.amberText)
+
+            HStack(spacing: 6) {
+                Text("Sync conflict copy created for “\(conflict.originalTitle)”")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(OB.text)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                if extraCount > 0 {
+                    Text("+\(extraCount) more")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(OB.amberText)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.corvanibAmber.opacity(0.16), in: Capsule())
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            Button("Open Conflict Copy") {
+                gitSync.openConflictInQuill(conflict)
+            }
+            .buttonStyle(GlassCapsuleStyle(small: true))
+
+            Button {
+                gitSync.dismissConflict(conflict)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(OB.tertiary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss sync conflict banner")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.corvanibAmber.opacity(0.13), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(Color.corvanibAmber.opacity(0.32), lineWidth: 0.85)
         )
     }
 
@@ -2160,7 +2249,7 @@ private struct QuillHoverPopoverBubble: View {
     }
 }
 
-private extension View {
+extension View {
     func quillHoverTooltip(
         _ title: String,
         detail: String? = nil,

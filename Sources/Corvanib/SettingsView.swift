@@ -17,17 +17,31 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $tab) {
             GeneralSettings(controller: controller)
-                .tabItem { Label("General", systemImage: "gearshape") }.tag(0)
+                .tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general.rawValue)
             ModelsSettings(controller: controller)
-                .tabItem { Label("Models", systemImage: "cpu") }.tag(1)
+                .tabItem { Label("Models", systemImage: "cpu") }.tag(SettingsTab.models.rawValue)
             DictionarySettings(controller: controller, store: controller.dictionary)
-                .tabItem { Label("Dictionary", systemImage: "character.book.closed") }.tag(2)
+                .tabItem { Label("Dictionary", systemImage: "character.book.closed") }.tag(SettingsTab.dictionary.rawValue)
+            SyncSettings(gitSync: controller.gitSync)
+                .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }.tag(SettingsTab.sync.rawValue)
             AboutSettings(updates: updates)
-                .tabItem { Label("About", systemImage: "info.circle") }.tag(3)
+                .tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsTab.about.rawValue)
         }
         .tint(.corvanibAccent)
         .frame(width: 640)
         .background(SettingsDockPresenceBridge())
+        .onAppear {
+            applyRequestedTabIfNeeded()
+        }
+        .onChange(of: controller.requestedSettingsTab) { _, _ in
+            applyRequestedTabIfNeeded()
+        }
+    }
+
+    private func applyRequestedTabIfNeeded() {
+        guard let requested = controller.requestedSettingsTab else { return }
+        tab = requested.rawValue
+        controller.requestedSettingsTab = nil
     }
 }
 
@@ -70,7 +84,7 @@ private struct SettingsDockPresenceBridge: NSViewRepresentable {
 
 // MARK: - Shared pieces
 
-private struct SettingLabel: View {
+struct SettingLabel: View {
     let title: LocalizedStringKey
     var subtitle: Text?
 

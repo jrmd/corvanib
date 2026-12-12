@@ -114,6 +114,7 @@ struct MurderModeView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             MurderModeSidebar(
                 controller: controller,
+                gitSync: appController.gitSync,
                 searchFocused: $sidebarSearchFocused,
                 onRenameRequest: { summary in
                     renameDraft = summary.title
@@ -283,6 +284,7 @@ struct MurderModeView: View {
 
 private struct MurderModeSidebar: View {
     @ObservedObject var controller: MurderModeController
+    @ObservedObject var gitSync: GitSyncController
     var searchFocused: FocusState<Bool>.Binding
     let onRenameRequest: (MeetingSummary) -> Void
     let onDeleteRequest: (MeetingSummary) -> Void
@@ -534,6 +536,10 @@ private struct MurderModeSidebar: View {
                 .buttonStyle(.plain)
                 .help("Reveal meetings folder in Finder")
 
+                if gitSync.config.isEnabled && gitSync.config.syncMeetings {
+                    GitSyncSidebarButton(gitSync: gitSync)
+                }
+
                 Menu {
                     Button {
                         controller.revealMeetingsFolder()
@@ -550,6 +556,20 @@ private struct MurderModeSidebar: View {
                             controller.resetMeetingsFolder()
                         } label: {
                             Label("Reset to Default Folder", systemImage: "arrow.counterclockwise")
+                        }
+                    }
+                    if gitSync.config.isEnabled && gitSync.config.syncMeetings {
+                        Divider()
+                        Button {
+                            gitSync.syncNow()
+                        } label: {
+                            Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(gitSync.isSyncing)
+                        Button {
+                            gitSync.openSyncSettings()
+                        } label: {
+                            Label("Git Sync Settings…", systemImage: "gearshape")
                         }
                     }
                     Divider()

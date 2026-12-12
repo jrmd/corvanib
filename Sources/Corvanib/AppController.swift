@@ -36,6 +36,15 @@ enum OverlayStyle: String, CaseIterable, Identifiable {
     }
 }
 
+/// Tabs in the Settings window, used for deep-linking (e.g. opening Sync settings from Quill or Conspiracy).
+enum SettingsTab: Int {
+    case general = 0
+    case models = 1
+    case dictionary = 2
+    case sync = 3
+    case about = 4
+}
+
 /// The dictation lifecycle the UI switches on; the pipeline's own state carries the error payload.
 enum DictationStatus: Equatable {
     case idle, preparing, listening, transcribing, tidying, rewriting, error
@@ -56,7 +65,13 @@ final class AppController: ObservableObject {
                 OverlayPresenter.shared.update(controller: self)
             }
             // Every dictation restarts the countdown once it settles, and any work stops it.
-            if status == .idle || status == .error { scheduleIdleUnload() } else { idleUnloadTask?.cancel(); idleUnloadTask = nil }
+            if status == .idle || status == .error {
+                scheduleIdleUnload()
+                gitSync.notifyActivityStateChanged()
+            } else {
+                idleUnloadTask?.cancel()
+                idleUnloadTask = nil
+            }
         }
     }
     @Published var errorMessage: String?
@@ -278,6 +293,8 @@ final class AppController: ObservableObject {
         }
     }
     var openSettingsHandler: (() -> Void)?
+    /// Optional tab selection requested when opening Settings programmatically (e.g. `openSyncSettings()`).
+    @Published var requestedSettingsTab: SettingsTab?
     weak var menuBarWindow: NSWindow?
     private var lastTargetApplication: NSRunningApplication?
     private var workspaceActivationObserver: NSObjectProtocol?
@@ -405,6 +422,7 @@ final class AppController: ObservableObject {
     private var isSyncingTalonDefaults = false
     private var talonTypographyDefaultsCancellable: AnyCancellable?
     private var murderModeCancellables: Set<AnyCancellable> = []
+    private var gitSyncCancellables: Set<AnyCancellable> = []
     /// Hook invoked when the user triggers a screenshot capture from the global shortcut or menu bar.
     var onScreenshotCaptureRequested: ((ScreenshotCaptureMode) -> Void)?
     /// Hook letting an active Screenshot Editor consume global dictation hotkey presses/releases.
@@ -416,6 +434,7 @@ final class AppController: ObservableObject {
     let pipeline: DictationPipeline
     let murderMode: MurderModeController
     let quill: QuillController
+    let gitSync: GitSyncController
     private(set) lazy var screenshotSession: ScreenshotSessionController = makeScreenshotSession()
     private var appearanceObservation: NSKeyValueObservation?
     private var hotkeyMonitor: HotkeyMonitor?
@@ -637,8 +656,10 @@ final class AppController: ObservableObject {
         )
         murderMode = MurderModeController(dictationPipeline: pipeline, dictionary: store)
         quill = QuillController(dictionary: store)
+        gitSync = GitSyncController()
         murderMode.attach(appController: self)
         quill.attach(appController: self)
+        configureGitSync()
         murderMode.$recordingState
             .dropFirst()
             .sink { [weak self] state in
@@ -1499,6 +1520,107 @@ final class AppController: ObservableObject {
         } else {
             NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         }
+    }
+
+    func openSyncSettings() {
+        requestedSettingsTab = .sync
+        openSettingsWindow()
+    }
+
+    private func configureGitSync() {
+        gitSync.isBusyProvider = { [weak self] in
+            guard let self else { return false }
+            return self.murderMode.isRecording
+                || self.quill.isDictating
+                || self.quill.isTidyingMarkdown
+                || self.isDictating
+        }
+        gitSync.isActivelyRecordingProvider = { [weak self] in
+            guard let self else { return false }
+            return self.murderMode.isRecording
+                || self.quill.isDictating
+                || self.status == .listening
+        }
+        gitSync.flushPendingLocalSaves = { [weak self] in
+            self?.quill.flushPendingSave()
+        }
+        gitSync.reloadSections = { [weak self] sections in
+            guard let self else { return }
+            if sections.contains(.notes) {
+                await self.quill.reloadFromDisk()
+            }
+            if sections.contains(.meetings) {
+                await self.murderMode.reloadFromDisk()
+            }
+        }
+        gitSync.applyNotesDirectory = { [weak self] url in
+            self?.quill.setNotesDirectory(url)
+        }
+        gitSync.applyMeetingsDirectory = { [weak self] url in
+            self?.murderMode.setMeetingsDirectory(url)
+        }
+        gitSync.currentNotesDirectoryProvider = { [weak self] in
+            guard let store = self?.quill.store else {
+                let fallback = NoteStore()
+                return (fallback.directory, fallback.isUsingCustomDirectory)
+            }
+            return (store.directory, store.isUsingCustomDirectory)
+        }
+        gitSync.currentMeetingsDirectoryProvider = { [weak self] in
+            guard let store = self?.murderMode.store else {
+                let fallback = MeetingStore()
+                return (fallback.directory, fallback.isUsingCustomDirectory)
+            }
+            return (store.directory, store.isUsingCustomDirectory)
+        }
+        gitSync.openNoteInQuillHandler = { [weak self] noteID, fileURL in
+            guard let self else { return }
+            self.openQuill()
+            if let noteID {
+                self.quill.openNote(id: noteID, fallbackURL: fileURL)
+            } else {
+                self.quill.openNote(at: fileURL)
+            }
+        }
+        gitSync.openSyncSettingsHandler = { [weak self] in
+            self?.openSyncSettings()
+        }
+
+        murderMode.$recordingState
+            .dropFirst()
+            .sink { [weak self] state in
+                switch state {
+                case .idle, .error:
+                    Task { @MainActor [weak self] in
+                        self?.gitSync.notifyActivityStateChanged()
+                    }
+                case .preparing, .recording, .paused, .finalizing:
+                    break
+                }
+            }
+            .store(in: &gitSyncCancellables)
+
+        quill.$dictationPhase
+            .dropFirst()
+            .sink { [weak self] phase in
+                guard phase == .idle else { return }
+                Task { @MainActor [weak self] in
+                    self?.gitSync.notifyActivityStateChanged()
+                }
+            }
+            .store(in: &gitSyncCancellables)
+
+        quill.$isTidyingMarkdown
+            .dropFirst()
+            .sink { [weak self] tidying in
+                guard !tidying else { return }
+                Task { @MainActor [weak self] in
+                    self?.gitSync.notifyActivityStateChanged()
+                }
+            }
+            .store(in: &gitSyncCancellables)
+
+        gitSync.startIfEnabled()
     }
 
     func openMurderMode() {

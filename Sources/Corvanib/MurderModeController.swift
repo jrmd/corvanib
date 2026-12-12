@@ -253,6 +253,10 @@ final class MurderModeController: ObservableObject {
 
     // MARK: - Meetings Index & Selection
 
+    func reloadFromDisk() async {
+        await refreshMeetings()
+    }
+
     func refreshMeetings() async {
         #if DEBUG
         if debugMode != nil { return }
@@ -466,6 +470,7 @@ final class MurderModeController: ObservableObject {
                 } else {
                     rawMarkdown = MeetingMarkdownCodec.encode(saved)
                 }
+                appController?.gitSync.noteLocalChange(section: .meetings)
             } catch is CancellationError {
                 // Discarded while stopping.
             } catch {
@@ -558,6 +563,7 @@ final class MurderModeController: ObservableObject {
             if let newURL = updated.fileURL, let raw = try? store.loadRawMarkdown(at: newURL) {
                 rawMarkdown = raw
             }
+            appController?.gitSync.noteLocalChange(section: .meetings)
             Task { await refreshMeetings() }
         } catch {
             errorMessage = error.localizedDescription
@@ -601,6 +607,7 @@ final class MurderModeController: ObservableObject {
                     rawMarkdown = raw
                 }
             }
+            appController?.gitSync.noteLocalChange(section: .meetings)
             Task { await refreshMeetings() }
         } catch {
             errorMessage = error.localizedDescription
@@ -661,6 +668,7 @@ final class MurderModeController: ObservableObject {
             if let raw = try? store.loadRawMarkdown(at: url) {
                 rawMarkdown = raw
             }
+            appController?.gitSync.noteLocalChange(section: .meetings)
             Task { await refreshMeetings() }
         } catch {
             errorMessage = error.localizedDescription
@@ -687,6 +695,8 @@ final class MurderModeController: ObservableObject {
                 activeDocument = nil
                 rawMarkdown = ""
             }
+            appController?.gitSync.pruneDeletedConflicts(persist: true)
+            appController?.gitSync.noteLocalChange(section: .meetings)
             Task { await refreshMeetings() }
         } catch {
             errorMessage = error.localizedDescription
@@ -705,17 +715,20 @@ final class MurderModeController: ObservableObject {
         panel.allowsMultipleSelection = false
         panel.directoryURL = store.directory
         guard panel.runModal() == .OK, let chosen = panel.url else { return }
-        store.setDirectory(chosen)
-        meetingsFolderURL = store.directory
-        isUsingCustomFolder = store.isUsingCustomDirectory
-        startWatchingFolder()
-        Task { await refreshMeetings() }
+        setMeetingsDirectory(chosen)
     }
 
     func resetMeetingsFolder() {
-        store.setDirectory(nil)
+        setMeetingsDirectory(nil)
+    }
+
+    func setMeetingsDirectory(_ url: URL?) {
+        store.setDirectory(url)
         meetingsFolderURL = store.directory
         isUsingCustomFolder = store.isUsingCustomDirectory
+        selectedMeetingID = nil
+        activeDocument = nil
+        rawMarkdown = ""
         startWatchingFolder()
         Task { await refreshMeetings() }
     }
