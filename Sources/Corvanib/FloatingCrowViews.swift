@@ -59,46 +59,86 @@ struct LivingPixelCrow: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pasteHop = false
+    @State private var idlePose: PixelCrowSprite.Pose = .idle
+    @State private var idleBreathUp = false
 
-    private var timelineInterval: TimeInterval {
-        if reduceMotion { return 1.0 }
-        if isDragging { return 1.0 / 30.0 }
+    private static let fixedEpoch = Date(timeIntervalSinceReferenceDate: 0)
+
+    private var needsActiveTimeline: Bool {
+        guard !reduceMotion else { return false }
+        if isDragging { return true }
         switch phase {
-        case .listening, .working: return 1.0 / 24.0
-        case .hidden where !isHovered: return 0.16
-        default: return 0.16
+        case .listening, .working: return true
+        case .hidden, .pasted, .error: return false
         }
     }
 
+    private var timelineInterval: TimeInterval {
+        if isDragging { return 1.0 / 30.0 }
+        switch phase {
+        case .listening, .working: return 1.0 / 24.0
+        default: return 0.25
+        }
+    }
+
+    private var isRestingIdle: Bool {
+        !reduceMotion && !isDragging && !isHovered && !isCelebratingPaste && phase == .hidden
+    }
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: timelineInterval)) { context in
-            let now = context.date.timeIntervalSinceReferenceDate
-            let pose = resolvedPose(at: now)
-            let bobY = resolvedBobY(at: now)
-            let tilt = resolvedTilt(at: now)
-
-            ZStack {
-                if showGroundShadow && !isDragging {
-                    Ellipse()
-                        .fill(Color.black.opacity(0.30))
-                        .frame(width: size * 0.48, height: max(3, size * 0.08))
-                        .blur(radius: 1.2)
-                        .offset(y: size * 0.42)
+        Group {
+            if needsActiveTimeline {
+                TimelineView(.periodic(from: Self.fixedEpoch, by: timelineInterval)) { context in
+                    let now = context.date.timeIntervalSinceReferenceDate
+                    crowContent(
+                        pose: resolvedPose(at: now),
+                        bobY: resolvedBobY(at: now),
+                        tilt: resolvedTilt(at: now)
+                    )
                 }
-
-                PixelCrowSprite(pose: pose, size: isDragging ? size * 1.18 : size, species: species, facingLeft: facingLeft)
-                    .rotationEffect(.degrees(tilt))
-                    .offset(y: bobY + (pasteHop ? -4.5 : 0))
-
-                if needsSetup && phase == .hidden && !isHovered && !isDragging {
-                    PixelExclamationMark(color: .corvanibAmber)
-                        .offset(x: facingLeft ? -size * 0.34 : size * 0.34, y: -size * 0.30 + bobY * 0.5)
-                } else if case .error = phase {
-                    PixelExclamationMark(color: islandRed)
-                        .offset(x: facingLeft ? -size * 0.32 : size * 0.32, y: -size * 0.32)
-                }
+            } else {
+                let staticPose = resolvedStaticPose()
+                let staticBob: CGFloat = {
+                    if reduceMotion { return 0 }
+                    if isHovered && phase == .hidden { return -1.5 }
+                    if case .pasted = phase { return -1.0 }
+                    if isRestingIdle { return idleBreathUp ? -0.75 : 0.75 }
+                    return 0
+                }()
+                crowContent(pose: staticPose, bobY: staticBob, tilt: 0)
+                    .animation(
+                        isRestingIdle ? .easeInOut(duration: 1.75).repeatForever(autoreverses: true) : .easeOut(duration: 0.15),
+                        value: idleBreathUp
+                    )
+                    .onAppear {
+                        if isRestingIdle { idleBreathUp = true }
+                    }
+                    .onChange(of: isRestingIdle) { _, resting in
+                        idleBreathUp = resting
+                        if !resting { idlePose = .idle }
+                    }
+                    .task(id: isRestingIdle) {
+                        guard isRestingIdle else { return }
+                        var tick = 0
+                        while !Task.isCancelled {
+                            try? await Task.sleep(for: .milliseconds(4600))
+                            guard !Task.isCancelled else { break }
+                            idlePose = .blink
+                            try? await Task.sleep(for: .milliseconds(180))
+                            guard !Task.isCancelled else { break }
+                            idlePose = .idle
+                            tick += 1
+                            if tick % 3 == 0 {
+                                try? await Task.sleep(for: .milliseconds(2200))
+                                guard !Task.isCancelled else { break }
+                                idlePose = .think
+                                try? await Task.sleep(for: .milliseconds(850))
+                                guard !Task.isCancelled else { break }
+                                idlePose = .idle
+                            }
+                        }
+                    }
             }
-            .frame(width: size, height: size)
         }
         .onChange(of: phase) { _, newPhase in
             guard !reduceMotion, case .pasted = newPhase else { return }
@@ -107,6 +147,56 @@ struct LivingPixelCrow: View {
         .onChange(of: isCelebratingPaste) { _, celebrating in
             guard !reduceMotion, celebrating else { return }
             triggerPasteHop()
+        }
+    }
+
+    @ViewBuilder
+    private func crowContent(pose: PixelCrowSprite.Pose, bobY: CGFloat, tilt: Double) -> some View {
+        ZStack {
+            if showGroundShadow && !isDragging {
+                Ellipse()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color.black.opacity(0.32), Color.black.opacity(0.14), .clear],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: size * 0.26
+                        )
+                    )
+                    .frame(width: size * 0.54, height: max(4, size * 0.12))
+                    .offset(y: size * 0.42)
+            }
+
+            PixelCrowSprite(pose: pose, size: isDragging ? size * 1.18 : size, species: species, facingLeft: facingLeft)
+                .rotationEffect(.degrees(tilt))
+                .offset(y: bobY + (pasteHop ? -4.5 : 0))
+
+            if needsSetup && phase == .hidden && !isHovered && !isDragging {
+                PixelExclamationMark(color: .corvanibAmber)
+                    .offset(x: facingLeft ? -size * 0.34 : size * 0.34, y: -size * 0.30 + bobY * 0.5)
+            } else if case .error = phase {
+                PixelExclamationMark(color: islandRed)
+                    .offset(x: facingLeft ? -size * 0.32 : size * 0.32, y: -size * 0.32)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    private func resolvedStaticPose() -> PixelCrowSprite.Pose {
+        if isDragging { return .flying(1) }
+        if isCelebratingPaste && phase == .hidden { return .happy }
+        switch phase {
+        case .hidden:
+            if isHovered { return .alert }
+            return reduceMotion ? .idle : idlePose
+        case .listening:
+            return audioLevel > 0.06 ? .caw : .alert
+        case .working:
+            return .think
+        case .pasted:
+            return .happy
+        case .error:
+            return .caw
         }
     }
 
@@ -220,52 +310,94 @@ struct FloaterBayerSurface: View {
         [15,  7, 13,  5],
     ].map { $0.map { ($0 + 0.5) / 16.0 } }
 
-    var body: some View {
-        Canvas(opaque: false, rendersAsynchronously: false) { context, size in
-            let step: CGFloat = 3
-            let cols = Int(ceil(size.width / step))
-            let rows = Int(ceil(size.height / step))
-            guard cols > 0, rows > 0 else { return }
+    private struct CacheKey: Hashable {
+        let width: Int
+        let height: Int
+        let crowOnRight: Bool
+    }
 
-            let originX = crowOnRight ? 0.90 : 0.10
-            let boost: Double
-            let tint: Color
-            switch phase {
-            case .listening:
-                boost = 0.24 + min(0.28, Double(audioLevel) * 1.1)
-                tint = Color.corvanibBone.opacity(0.085)
-            case .working:
-                boost = 0.28
-                tint = Color.corvanibBone.opacity(0.075)
-            case .pasted:
-                boost = 0.34
-                tint = Color.corvanibGreen.opacity(0.14)
-            case .error:
-                boost = 0.32
-                tint = islandRed.opacity(0.15)
-            case .hidden:
-                boost = 0.24
-                tint = Color.corvanibBone.opacity(0.065)
-            }
+    @MainActor
+    private static var cachedMasks: [CacheKey: NSImage] = [:]
 
-            var path = Path()
-            let invW = 1.0 / Double(max(1, size.width))
-            let invH = 1.0 / Double(max(1, size.height))
-            for r in 0..<rows {
-                let y = CGFloat(r) * step
-                let ny = Double(y) * invH
-                let bRow = Self.bayer4[r & 3]
-                for c in 0..<cols {
-                    let x = CGFloat(c) * step
-                    let nx = Double(x) * invW
-                    let d = hypot((nx - originX) * 1.35, (ny - 0.5) * 0.95)
-                    let density = max(0, 1.0 - d * 1.15) * boost
-                    if density > bRow[c & 3] {
-                        path.addRect(CGRect(x: x, y: y, width: step * 0.68, height: step * 0.68))
-                    }
+    @MainActor
+    private static func maskImage(size: CGSize, crowOnRight: Bool) -> NSImage? {
+        let w = max(1, Int(size.width.rounded()))
+        let h = max(1, Int(size.height.rounded()))
+        let key = CacheKey(width: w, height: h, crowOnRight: crowOnRight)
+        if let cached = cachedMasks[key] { return cached }
+
+        let scale = 2
+        let pw = w * scale
+        let ph = h * scale
+        guard let ctx = CGContext(
+            data: nil,
+            width: pw,
+            height: ph,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+
+        ctx.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+
+        let step: CGFloat = 3
+        let cols = Int(ceil(CGFloat(w) / step))
+        let rows = Int(ceil(CGFloat(h) / step))
+        let originX = crowOnRight ? 0.90 : 0.10
+        let invW = 1.0 / Double(w)
+        let invH = 1.0 / Double(h)
+        let dotSize = step * 0.68
+        let boost = 0.32
+
+        for r in 0..<rows {
+            let y = CGFloat(r) * step
+            let dy = (Double(y) * invH - 0.5) * 0.95
+            let dySq = dy * dy
+            let bRow = bayer4[r & 3]
+            for c in 0..<cols {
+                let x = CGFloat(c) * step
+                let dx = (Double(x) * invW - originX) * 1.35
+                let d = sqrt(dx * dx + dySq)
+                let density = max(0, 1.0 - d * 1.15) * boost
+                if density > bRow[c & 3] {
+                    ctx.fill(CGRect(x: x, y: CGFloat(h) - y - dotSize, width: dotSize, height: dotSize))
                 }
             }
-            context.fill(path, with: .color(tint))
+        }
+
+        guard let cg = ctx.makeImage() else { return nil }
+        let image = NSImage(cgImage: cg, size: NSSize(width: w, height: h))
+        image.isTemplate = true
+        if cachedMasks.count >= 16 { cachedMasks.removeAll(keepingCapacity: true) }
+        cachedMasks[key] = image
+        return image
+    }
+
+    private var tint: Color {
+        switch phase {
+        case .listening:
+            let alpha = 0.075 + min(0.06, Double(audioLevel) * 0.20)
+            return Color.corvanibBone.opacity(alpha)
+        case .working:
+            return Color.corvanibBone.opacity(0.075)
+        case .pasted:
+            return Color.corvanibGreen.opacity(0.14)
+        case .error:
+            return islandRed.opacity(0.15)
+        case .hidden:
+            return Color.corvanibBone.opacity(0.065)
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            if let mask = Self.maskImage(size: geo.size, crowOnRight: crowOnRight) {
+                Image(nsImage: mask)
+                    .renderingMode(.template)
+                    .foregroundStyle(tint)
+            }
         }
         .allowsHitTesting(false)
     }
@@ -494,12 +626,11 @@ struct CrowPizazzOverlay: View {
         alpha: Double,
         in ctx: inout GraphicsContext
     ) {
-        ctx.drawLayer { layer in
-            layer.opacity = alpha
-            layer.translateBy(x: position.x, y: position.y)
-            layer.rotate(by: .radians(angle))
-            layer.draw(sprite, in: CGRect(x: -size * 0.5, y: -size * 0.5, width: size, height: size))
-        }
+        var copy = ctx
+        copy.opacity = alpha
+        copy.translateBy(x: position.x, y: position.y)
+        copy.rotate(by: .radians(angle))
+        copy.draw(sprite, in: CGRect(x: -size * 0.5, y: -size * 0.5, width: size, height: size))
     }
 }
 
@@ -578,5 +709,71 @@ private struct BurstEvent: Identifiable {
                 Feather(variant: 0, vx: -16, vy: -10, size: 20, angle: 0.3, spin: -2.0, phase: 1.1),
             ]
         }
+    }
+}
+
+// MARK: - Narrow Audio-Meter Wrappers (Isolate 12–47 Hz audioLevel updates from parent views)
+
+struct MeteredLivingPixelCrow: View {
+    let phase: IslandPhase
+    let isHovered: Bool
+    let isDragging: Bool
+    let isCelebratingPaste: Bool
+    @ObservedObject var meter: AudioLevelMeter
+    var facingLeft: Bool = false
+    var size: CGFloat = 46
+    var species: CorvidSpecies = .carrionCrow
+    var showGroundShadow: Bool = false
+    var needsSetup: Bool = false
+
+    var body: some View {
+        LivingPixelCrow(
+            phase: phase,
+            isHovered: isHovered,
+            isDragging: isDragging,
+            isCelebratingPaste: isCelebratingPaste,
+            audioLevel: phase == .listening ? meter.level : 0,
+            facingLeft: facingLeft,
+            size: size,
+            species: species,
+            showGroundShadow: showGroundShadow,
+            needsSetup: needsSetup
+        )
+    }
+}
+
+struct MeteredFloaterBayerSurface: View {
+    let phase: IslandPhase
+    @ObservedObject var meter: AudioLevelMeter
+    let crowOnRight: Bool
+
+    var body: some View {
+        FloaterBayerSurface(
+            phase: phase,
+            audioLevel: phase == .listening ? meter.level : 0,
+            crowOnRight: crowOnRight
+        )
+    }
+}
+
+struct MeteredCrowPizazzOverlay: View {
+    let phase: IslandPhase
+    let isHovered: Bool
+    let isDragging: Bool
+    let isCelebratingPaste: Bool
+    @ObservedObject var meter: AudioLevelMeter
+    let crowOriginOffset: CGPoint
+    var species: CorvidSpecies = .carrionCrow
+
+    var body: some View {
+        CrowPizazzOverlay(
+            phase: phase,
+            isHovered: isHovered,
+            isDragging: isDragging,
+            isCelebratingPaste: isCelebratingPaste,
+            audioLevel: phase == .listening ? meter.level : 0,
+            crowOriginOffset: crowOriginOffset,
+            species: species
+        )
     }
 }

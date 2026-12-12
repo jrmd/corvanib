@@ -39,7 +39,8 @@ enum OB {
     static let progressGradient = LinearGradient(colors: [.corvanibAccent, .corvanibAccentDeep], startPoint: .leading, endPoint: .trailing)
 }
 
-/// Subtle 4x4 Bayer ordered-dither nocturnal mist backdrop for onboarding.
+/// Subtle 4x4 Bayer ordered-dither nocturnal mist backdrop for onboarding and Talon.
+/// Rasterizes once per quantized size and appearance into a cached bitmap so unrelated SwiftUI updates and resizes cost 0% CPU.
 struct DitheredBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
     private static let bayer4: [[Double]] = [
@@ -49,31 +50,80 @@ struct DitheredBackdrop: View {
         [15,  7, 13,  5],
     ].map { $0.map { ($0 + 0.5) / 16.0 } }
 
-    var body: some View {
-        Canvas { context, size in
-            let step: CGFloat = 4
-            let cols = Int(ceil(size.width / step))
-            let rows = Int(ceil(size.height / step))
-            let dotColor = colorScheme == .dark
-                ? Color(red: 0.92, green: 0.90, blue: 0.88).opacity(0.075)
-                : Color(red: 0.10, green: 0.10, blue: 0.13).opacity(0.065)
+    private struct CacheKey: Hashable {
+        let width: Int
+        let height: Int
+    }
 
-            var path = Path()
-            for r in 0..<rows {
-                let y = CGFloat(r) * step
-                let ny = y / max(1, size.height)
-                for c in 0..<cols {
-                    let x = CGFloat(c) * step
-                    let nx = x / max(1, size.width)
-                    let d1 = hypot(nx - 0.12, ny - 0.08)
-                    let d2 = hypot(nx - 0.92, ny - 0.92)
-                    let mist = 0.045 + exp(-d1 * d1 * 4.6) * 0.66 + exp(-d2 * d2 * 4.2) * 0.47
-                    if mist > Self.bayer4[r & 3][c & 3] {
-                        path.addRect(CGRect(x: x, y: y, width: step * 0.55, height: step * 0.55))
-                    }
+    @MainActor
+    private static var maskCache: [CacheKey: NSImage] = [:]
+
+    @MainActor
+    private static func maskImage(for size: CGSize) -> NSImage? {
+        // Quantize to 64pt buckets so live window resize reuses cached masks cleanly without churning bitmaps.
+        let qw = max(64, ((Int(ceil(size.width)) + 63) / 64) * 64)
+        let qh = max(64, ((Int(ceil(size.height)) + 63) / 64) * 64)
+        let key = CacheKey(width: qw, height: qh)
+        if let cached = maskCache[key] { return cached }
+
+        guard let ctx = CGContext(
+            data: nil,
+            width: qw,
+            height: qh,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        let step: CGFloat = 4
+        let cols = qw / 4
+        let rows = qh / 4
+        let invW = 1.0 / Double(qw)
+        let invH = 1.0 / Double(qh)
+        let dotSize = step * 0.55
+
+        for r in 0..<rows {
+            let y = CGFloat(r) * step
+            let ny = Double(y) * invH
+            let dy1 = ny - 0.08
+            let dy2 = ny - 0.92
+            let dy1Sq = dy1 * dy1
+            let dy2Sq = dy2 * dy2
+            let bRow = bayer4[r & 3]
+            let cgY = CGFloat(qh) - y - dotSize
+            for c in 0..<cols {
+                let x = CGFloat(c) * step
+                let nx = Double(x) * invW
+                let dx1 = nx - 0.12
+                let dx2 = nx - 0.92
+                let mist = 0.045 + exp(-(dx1 * dx1 + dy1Sq) * 4.6) * 0.66 + exp(-(dx2 * dx2 + dy2Sq) * 4.2) * 0.47
+                if mist > bRow[c & 3] {
+                    ctx.fill(CGRect(x: x, y: cgY, width: dotSize, height: dotSize))
                 }
             }
-            context.fill(path, with: .color(dotColor))
+        }
+
+        guard let cg = ctx.makeImage() else { return nil }
+        let image = NSImage(cgImage: cg, size: NSSize(width: qw, height: qh))
+        image.isTemplate = true
+        if maskCache.count >= 6 { maskCache.removeAll(keepingCapacity: true) }
+        maskCache[key] = image
+        return image
+    }
+
+    var body: some View {
+        let dotColor = colorScheme == .dark
+            ? Color(red: 0.92, green: 0.90, blue: 0.88).opacity(0.075)
+            : Color(red: 0.10, green: 0.10, blue: 0.13).opacity(0.065)
+        GeometryReader { geo in
+            if geo.size.width > 0, geo.size.height > 0, let mask = Self.maskImage(for: geo.size) {
+                Image(nsImage: mask)
+                    .renderingMode(.template)
+                    .resizable()
+                    .foregroundStyle(dotColor)
+            }
         }
         .allowsHitTesting(false)
     }

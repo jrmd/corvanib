@@ -19,6 +19,7 @@ final class MurderModeWindowPresenter: NSObject, NSWindowDelegate {
 
     func show(controller: AppController, from sourceApp: NSRunningApplication? = nil) {
         self.appController = controller
+        controller.murderMode.ensureLoaded()
         DockPresence.retain(.murderMode)
 
         if window == nil {
@@ -51,9 +52,13 @@ final class MurderModeWindowPresenter: NSObject, NSWindowDelegate {
     }
 
     func close() {
-        guard let window, window.isVisible || window.isMiniaturized else { return }
-        window.orderOut(nil)
-        DockPresence.release(.murderMode)
+        guard let window else { return }
+        let wasVisible = window.isVisible || window.isMiniaturized
+        if wasVisible {
+            window.orderOut(nil)
+            DockPresence.release(.murderMode)
+        }
+        teardownWindow(window)
     }
 
     // MARK: - NSWindowDelegate
@@ -62,6 +67,20 @@ final class MurderModeWindowPresenter: NSObject, NSWindowDelegate {
         // Never stop an active meeting recording when the user closes the window;
         // recording continues safely in the background with live status in the menu bar.
         DockPresence.release(.murderMode)
+        if let closing = notification.object as? NSWindow ?? window {
+            teardownWindow(closing)
+        }
+    }
+
+    private func teardownWindow(_ target: NSWindow) {
+        target.delegate = nil
+        if let glass = target.contentView as? NSGlassEffectView {
+            glass.contentView = nil
+        }
+        target.contentView = nil
+        if window === target {
+            window = nil
+        }
     }
 
     // MARK: - Window Construction
@@ -77,7 +96,12 @@ final class MurderModeWindowPresenter: NSObject, NSWindowDelegate {
         window.identifier = NSUserInterfaceItemIdentifier("conspiracy")
         window.title = String(localized: "Conspiracy", comment: "Title of the standalone Conspiracy meeting transcription window.")
         window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
+        // Keep `titlebarAppearsTransparent = false`: on macOS 26/27, enabling transparent titlebars
+        // triggers a WindowServer bug that teleports the window off the cursor when dragging across
+        // mixed-scale displays (e.g. 2x Retina <-> 1x external). `.fullSizeContentView` +
+        // `.titleVisibility = .hidden` + `.titlebarSeparatorStyle = .none` keeps the full-bleed glass chrome.
+        window.titlebarAppearsTransparent = false
+        window.titlebarSeparatorStyle = .none
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true

@@ -22,6 +22,8 @@ enum DockPresence {
     private static var fallbackHostReasons = Set<Reason>()
     private static var observersInstalled = false
     private static var observers: [NSObjectProtocol] = []
+    private static weak var pendingAccessoryRestoreWindow: NSWindow?
+    private static var pendingAccessoryRestoreDeadline: TimeInterval = 0
 
     static func retain(_ reason: Reason) {
         ensureWindowObservers()
@@ -37,7 +39,8 @@ enum DockPresence {
         syncHostPresence()
     }
 
-    static func release(_ reason: Reason) {
+    static func release(_ reason: Reason, closingWindow: NSWindow? = nil) {
+        let wasActive = NSApp.isActive
         active.remove(reason)
         fallbackHostReasons.remove(reason)
         recentOrder.removeAll { $0 == reason }
@@ -45,7 +48,7 @@ enum DockPresence {
         if let section = helperSection(for: reason) {
             DockHelperManager.shared.deactivate(section)
         }
-        syncHostPresence()
+        syncHostPresence(wasActiveBeforeRelease: wasActive, closingWindow: closingWindow)
     }
 
     /// Falls back to host-app `.regular` Dock presence if a helper `.app` failed to launch.
@@ -95,19 +98,66 @@ enum DockPresence {
         active.filter { !isHelperBacked($0) }
     }
 
-    private static func syncHostPresence() {
+    private static func syncHostPresence(wasActiveBeforeRelease: Bool = false, closingWindow: NSWindow? = nil) {
         let hostReasons = activeHostReasons
         if hostReasons.isEmpty {
-            if NSApp.activationPolicy() != .accessory {
+            let transitionedFromRegular = NSApp.activationPolicy() != .accessory
+            // Identify the frontmost remaining workspace window (Quill, Conspiracy, Talon) BEFORE
+            // switching `.regular -> .accessory`: macOS deactivates the app on that transition and
+            // would otherwise jump the previous `.regular` app in front of our open workspaces.
+            let remainingWorkspace: NSWindow? = (transitionedFromRegular && wasActiveBeforeRelease)
+                ? nextVisibleWorkspaceWindow(excluding: closingWindow)
+                : nil
+            if transitionedFromRegular {
                 NSApp.setActivationPolicy(.accessory)
             }
             BrandAssets.applyDockIcon(for: .corvanib)
+            if let remainingWorkspace {
+                // macOS deactivates the app asynchronously after `.regular -> .accessory` (anywhere
+                // from 10 ms to ~200 ms later depending on WindowServer load). Arm an observer guard
+                // so whichever tick WindowServer hands activation to the previous `.regular` app,
+                // we immediately keep our remaining workspace window focused.
+                pendingAccessoryRestoreWindow = remainingWorkspace
+                pendingAccessoryRestoreDeadline = ProcessInfo.processInfo.systemUptime + 0.40
+                WindowActivation.focus(remainingWorkspace)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak remainingWorkspace] in
+                    guard let remainingWorkspace,
+                          remainingWorkspace.isVisible,
+                          !remainingWorkspace.isMiniaturized else { return }
+                    if !(NSApp.isActive && remainingWorkspace.isKeyWindow) {
+                        WindowActivation.focus(remainingWorkspace)
+                    }
+                    MenuBarController.shared.syncClickInterceptor()
+                }
+            } else {
+                pendingAccessoryRestoreWindow = nil
+                pendingAccessoryRestoreDeadline = 0
+            }
+            MenuBarController.shared.syncClickInterceptor()
         } else {
+            pendingAccessoryRestoreWindow = nil
+            pendingAccessoryRestoreDeadline = 0
             if NSApp.activationPolicy() != .regular {
                 NSApp.setActivationPolicy(.regular)
             }
             BrandAssets.applyDockIcon(for: resolvedDockIconKind(among: hostReasons))
+            MenuBarController.shared.syncClickInterceptor()
         }
+    }
+
+    private static func nextVisibleWorkspaceWindow(excluding closedWindow: NSWindow?) -> NSWindow? {
+        for window in NSApp.orderedWindows {
+            guard window !== closedWindow,
+                  !(window is NSPanel),
+                  window.isVisible,
+                  !window.isMiniaturized,
+                  window.level == .normal,
+                  window.styleMask.contains(.titled) else {
+                continue
+            }
+            return window
+        }
+        return nil
     }
 
     // MARK: - Window Focus Tracking & Icon Resolution
@@ -132,6 +182,51 @@ enum DockPresence {
                 }
             }
         )
+        observers.append(
+            center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    restoreWorkspaceAfterAccessoryTransitionIfNeeded()
+                }
+            }
+        )
+        observers.append(
+            NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { note in
+                let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+                MainActor.assumeIsolated {
+                    guard pid != ProcessInfo.processInfo.processIdentifier else { return }
+                    restoreWorkspaceAfterAccessoryTransitionIfNeeded()
+                }
+            }
+        )
+    }
+
+    private static func restoreWorkspaceAfterAccessoryTransitionIfNeeded() {
+        guard let target = pendingAccessoryRestoreWindow else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now <= pendingAccessoryRestoreDeadline else {
+            pendingAccessoryRestoreWindow = nil
+            pendingAccessoryRestoreDeadline = 0
+            return
+        }
+        // Respect deliberate clicks into another app.
+        guard NSEvent.pressedMouseButtons == 0 else {
+            pendingAccessoryRestoreWindow = nil
+            pendingAccessoryRestoreDeadline = 0
+            return
+        }
+        guard target.isVisible, !target.isMiniaturized else {
+            pendingAccessoryRestoreWindow = nil
+            pendingAccessoryRestoreDeadline = 0
+            return
+        }
+        pendingAccessoryRestoreWindow = nil
+        pendingAccessoryRestoreDeadline = 0
+        WindowActivation.focus(target)
+        MenuBarController.shared.syncClickInterceptor()
     }
 
     private static func handleWindowBecameKey(_ window: NSWindow) {
@@ -255,7 +350,10 @@ enum WindowActivation {
                 return
             }
         }
-        NSApp.activate()
+        // Cooperative `NSApp.activate()` is ignored when Corvanib is `.accessory` and another app
+        // is frontmost (e.g. launching Quill/Conspiracy from the non-activating menu bar, Floating
+        // Pill, or a global hotkey), which can leave a window visible on top in a non-key state.
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
 
@@ -278,7 +376,8 @@ final class OnboardingWindowPresenter: NSObject, NSWindowDelegate {
             window.title = String(localized: "Welcome to Corvanib", comment: "Title of the setup window, also used as its accessibility title.")
             window.identifier = NSUserInterfaceItemIdentifier("onboarding")
             window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
+            window.titlebarAppearsTransparent = false
+            window.titlebarSeparatorStyle = .none
             window.isOpaque = false
             window.backgroundColor = .clear
             window.hasShadow = true
@@ -316,15 +415,35 @@ final class OnboardingWindowPresenter: NSObject, NSWindowDelegate {
 
     func close() {
         controller?.stopMicrophoneMeter()
-        guard window?.isVisible == true else { return }
-        window?.orderOut(nil)
-        DockPresence.release(.onboarding)
+        guard let window else { return }
+        let wasVisible = window.isVisible
+        if wasVisible {
+            window.orderOut(nil)
+            DockPresence.release(.onboarding, closingWindow: window)
+        }
+        teardownWindow(window)
     }
 
     func windowWillClose(_ notification: Notification) {
         controller?.stopMicrophoneMeter()
-        guard controller?.showOnboarding == true else { return }
-        controller?.showOnboarding = false
-        DockPresence.release(.onboarding)
+        let closing = notification.object as? NSWindow ?? window
+        if controller?.showOnboarding == true {
+            controller?.showOnboarding = false
+            DockPresence.release(.onboarding, closingWindow: closing)
+        }
+        if let closing {
+            teardownWindow(closing)
+        }
+    }
+
+    private func teardownWindow(_ target: NSWindow) {
+        target.delegate = nil
+        if let glass = target.contentView as? NSGlassEffectView {
+            glass.contentView = nil
+        }
+        target.contentView = nil
+        if window === target {
+            window = nil
+        }
     }
 }

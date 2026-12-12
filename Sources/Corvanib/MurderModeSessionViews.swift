@@ -12,7 +12,7 @@ struct DualChannelDitherWave: View {
         case emerald
     }
 
-    let level: Float
+    let levelProvider: @MainActor () -> Float
     var tint: Tint = .primary
     var isInactive: Bool = false
     var debugChannel: Int = 0
@@ -32,10 +32,10 @@ struct DualChannelDitherWave: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
             let now = context.date.timeIntervalSinceReferenceDate
-            let effectiveLevel: Float = isInactive ? 0 : (Self.debugLevel(at: now, channel: debugChannel) ?? level)
+            let effectiveLevel: Float = isInactive ? 0 : (Self.debugLevel(at: now, channel: debugChannel) ?? levelProvider())
             let frame = dynamics.step(rawLevel: effectiveLevel, time: now, reduceMotion: reduceMotion)
 
-            Canvas(opaque: false, rendersAsynchronously: false) { canvas, size in
+            Canvas(opaque: false, rendersAsynchronously: true) { canvas, size in
                 drawMatrix(in: &canvas, size: size, frame: frame)
             }
         }
@@ -847,7 +847,7 @@ struct MurderModeLiveStudioView: View {
                 .layoutPriority(1)
 
                 DualChannelDitherWave(
-                    level: controller.micLevel,
+                    levelProvider: { controller.micLevel },
                     tint: .primary,
                     isInactive: controller.isMicMuted || isPaused || isFinalizing,
                     debugChannel: 0
@@ -886,7 +886,7 @@ struct MurderModeLiveStudioView: View {
                 .frame(minWidth: 74, maxWidth: 112, alignment: .leading)
 
                 DualChannelDitherWave(
-                    level: controller.remoteLevel,
+                    levelProvider: { controller.remoteLevel },
                     tint: .emerald,
                     isInactive: isPaused || isFinalizing || controller.systemAudioSilentWarning,
                     debugChannel: 1
@@ -1332,9 +1332,13 @@ struct MurderModeTranscriptReaderView: View {
     // MARK: Formatted Editorial Transcript Canvas
 
     private var formattedTranscriptCanvas: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
-                if filteredTurns.isEmpty && (document.trailingMarkdown?.isEmpty ?? true) {
+        let turns = filteredTurns
+        let speakerNames = Dictionary(
+            uniqueKeysWithValues: document.participants.map { ($0.id, $0.name) }
+        )
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 6) {
+                if turns.isEmpty && (document.trailingMarkdown?.isEmpty ?? true) {
                     VStack(spacing: 8) {
                         Image(systemName: "text.magnifyingglass")
                             .font(.system(size: 24, weight: .light))
@@ -1346,10 +1350,10 @@ struct MurderModeTranscriptReaderView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 64)
                 } else {
-                    ForEach(filteredTurns) { turn in
+                    ForEach(turns) { turn in
                         EditorialTurnRow(
                             turn: turn,
-                            speakerName: document.displayName(for: turn.speaker),
+                            speakerName: speakerNames[turn.speaker] ?? turn.speaker.defaultDisplayName,
                             highlightQuery: controller.transcriptSearchQuery,
                             onRenameSpeaker: { controller.renameSpeaker(turn.speaker, to: $0) },
                             onCopyQuote: { controller.copyTurnQuote(turn) },

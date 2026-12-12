@@ -22,8 +22,8 @@ struct SettingsView: View {
                 .tabItem { Label("Models", systemImage: "cpu") }.tag(SettingsTab.models.rawValue)
             DictionarySettings(controller: controller, store: controller.dictionary)
                 .tabItem { Label("Dictionary", systemImage: "character.book.closed") }.tag(SettingsTab.dictionary.rawValue)
-            SyncSettings(gitSync: controller.gitSync)
-                .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }.tag(SettingsTab.sync.rawValue)
+            LabsSettings(controller: controller, murderMode: controller.murderMode)
+                .tabItem { Label("Labs", systemImage: "flask") }.tag(SettingsTab.labs.rawValue)
             AboutSettings(updates: updates)
                 .tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsTab.about.rawValue)
         }
@@ -68,8 +68,10 @@ private struct SettingsDockPresenceBridge: NSViewRepresentable {
             observers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { _ in
                 Task { @MainActor in DockPresence.retain(.settings) }
             })
-            observers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
-                Task { @MainActor in DockPresence.release(.settings) }
+            observers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak window] _ in
+                MainActor.assumeIsolated {
+                    DockPresence.release(.settings, closingWindow: window)
+                }
             })
         }
 
@@ -161,13 +163,6 @@ private struct GeneralSettings: View {
         }
     }
 
-    private var talonFontSizeOptions: [CGFloat] {
-        let presets: [CGFloat] = [12, 14, 15, 16, 20, 24, 32]
-        let current = controller.talonDefaultFontSize.rounded()
-        if presets.contains(current) { return presets }
-        return (presets + [current]).sorted()
-    }
-
     var body: some View {
         Form {
             Section {
@@ -250,54 +245,60 @@ private struct GeneralSettings: View {
                     )
                 }
                 ModifierSideRow(shortcut: $controller.rewriteHotkey)
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        ShortcutField(controller: controller, capturing: captureBinding(.murderMode), shortcut: $controller.murderModeHotkey)
-                        ResetShortcutButton(title: "Clear Conspiracy shortcut", symbol: "xmark") {
-                            if capturing == .murderMode { capturing = nil }
-                            controller.murderModeHotkey = Shortcut()
+                if controller.conspiracyEnabled {
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            ShortcutField(controller: controller, capturing: captureBinding(.murderMode), shortcut: $controller.murderModeHotkey)
+                            ResetShortcutButton(title: "Clear Conspiracy shortcut", symbol: "xmark") {
+                                if capturing == .murderMode { capturing = nil }
+                                controller.murderModeHotkey = Shortcut()
+                            }
+                            .disabled(controller.murderModeHotkey.isEmpty)
                         }
-                        .disabled(controller.murderModeHotkey.isEmpty)
+                    } label: {
+                        SettingLabel(
+                            title: "Conspiracy",
+                            subtitle: "Optional. Opens or focuses the standalone Conspiracy meeting window."
+                        )
                     }
-                } label: {
-                    SettingLabel(
-                        title: "Conspiracy",
-                        subtitle: "Optional. Opens or focuses the standalone Conspiracy meeting window."
-                    )
+                    ModifierSideRow(shortcut: $controller.murderModeHotkey)
                 }
-                ModifierSideRow(shortcut: $controller.murderModeHotkey)
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        ShortcutField(controller: controller, capturing: captureBinding(.screenshot), shortcut: $controller.screenshotHotkey)
-                        ResetShortcutButton(title: "Clear Talon shortcut", symbol: "xmark") {
-                            if capturing == .screenshot { capturing = nil }
-                            controller.screenshotHotkey = Shortcut()
+                if controller.talonEnabled {
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            ShortcutField(controller: controller, capturing: captureBinding(.screenshot), shortcut: $controller.screenshotHotkey)
+                            ResetShortcutButton(title: "Clear Talon shortcut", symbol: "xmark") {
+                                if capturing == .screenshot { capturing = nil }
+                                controller.screenshotHotkey = Shortcut()
+                            }
+                            .disabled(controller.screenshotHotkey.isEmpty)
                         }
-                        .disabled(controller.screenshotHotkey.isEmpty)
+                    } label: {
+                        SettingLabel(
+                            title: "Talon",
+                            subtitle: "Capture & annotate screenshots"
+                        )
                     }
-                } label: {
-                    SettingLabel(
-                        title: "Talon",
-                        subtitle: "Capture & annotate screenshots"
-                    )
+                    ModifierSideRow(shortcut: $controller.screenshotHotkey)
                 }
-                ModifierSideRow(shortcut: $controller.screenshotHotkey)
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        ShortcutField(controller: controller, capturing: captureBinding(.quill), shortcut: $controller.quillHotkey)
-                        ResetShortcutButton(title: "Clear Quill shortcut", symbol: "xmark") {
-                            if capturing == .quill { capturing = nil }
-                            controller.quillHotkey = Shortcut()
+                if controller.quillEnabled {
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            ShortcutField(controller: controller, capturing: captureBinding(.quill), shortcut: $controller.quillHotkey)
+                            ResetShortcutButton(title: "Clear Quill shortcut", symbol: "xmark") {
+                                if capturing == .quill { capturing = nil }
+                                controller.quillHotkey = Shortcut()
+                            }
+                            .disabled(controller.quillHotkey.isEmpty)
                         }
-                        .disabled(controller.quillHotkey.isEmpty)
+                    } label: {
+                        SettingLabel(
+                            title: "Quill",
+                            subtitle: "Optional. Opens or focuses the standalone Quill Markdown notes window."
+                        )
                     }
-                } label: {
-                    SettingLabel(
-                        title: "Quill",
-                        subtitle: "Optional. Opens or focuses the standalone Quill Markdown notes window."
-                    )
+                    ModifierSideRow(shortcut: $controller.quillHotkey)
                 }
-                ModifierSideRow(shortcut: $controller.quillHotkey)
             } header: { Text("Shortcut") } footer: {
                 Text("Changes save automatically. Corvanib listens for the shortcut even when it’s in the background.")
             }
@@ -404,67 +405,6 @@ private struct GeneralSettings: View {
                 Toggle("Launch at login", isOn: Binding(get: { launchAtLogin }, set: { value in controller.setLaunchAtLogin(value); launchAtLogin = controller.launchAtLogin }))
             }
 
-            Section("Talon") {
-                LabeledContent("Default font") {
-                    Picker("Default font", selection: $controller.talonDefaultFont) {
-                        ForEach(AnnotationFont.allCases) { font in
-                            Text(font.displayName)
-                                .font(Font(font.makeCTFont(size: 13)))
-                                .tag(font)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .fixedSize()
-                }
-                LabeledContent("Default font size") {
-                    Picker(
-                        "Default font size",
-                        selection: Binding(
-                            get: { controller.talonDefaultFontSize.rounded() },
-                            set: { controller.talonDefaultFontSize = $0 }
-                        )
-                    ) {
-                        ForEach(talonFontSizeOptions, id: \.self) { size in
-                            Text("\(Int(size)) pt").tag(size)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .fixedSize()
-                }
-                LabeledContent {
-                    HStack(spacing: 6) {
-                        Button("Choose…") { controller.chooseScreenshotSaveDirectory() }
-                            .controlSize(.small)
-                        if controller.isCustomScreenshotSaveDirectory {
-                            Button("Reset") { controller.resetScreenshotSaveDirectory() }
-                                .controlSize(.small)
-                        }
-                    }
-                } label: {
-                    SettingLabel(
-                        title: "Save folder",
-                        verbatimSubtitle: controller.screenshotSaveDirectory.path.abbreviatingHome
-                    )
-                }
-                LabeledContent {
-                    if controller.screenRecordingGranted {
-                        StatusText()
-                    } else {
-                        Button("Open System Settings") { controller.requestScreenRecordingPermission() }
-                            .controlSize(.small)
-                    }
-                } label: {
-                    SettingLabel(
-                        title: "Screen Recording",
-                        subtitle: controller.screenRecordingGranted
-                            ? "Allowed to capture regions, windows, and displays."
-                            : "Required for Talon. Allow Corvanib in Privacy & Security › Screen & System Audio Recording."
-                    )
-                }
-            }
-
             Section {
                 LabeledContent {
                     Picker("Remember", selection: $controller.historyLimit) {
@@ -490,7 +430,9 @@ private struct GeneralSettings: View {
                 PermissionRow(symbol: "keyboard", colors: [Color(red: 0.62, green: 0.48, blue: 1), Color(red: 0.45, green: 0.3, blue: 0.9)], title: "Input Monitoring", subtitle: "Notice when you hold the \(shortcutName) key.", granted: controller.inputMonitoringGranted) {
                     controller.requestInputMonitoring(); openPane("Privacy_ListenEvent")
                 }
-                SystemAudioPermissionRow(murderMode: controller.murderMode)
+                if controller.conspiracyEnabled {
+                    SystemAudioPermissionRow(murderMode: controller.murderMode)
+                }
             }
         }
         .formStyle(.grouped)
@@ -509,6 +451,15 @@ private struct GeneralSettings: View {
         }
         .onChange(of: controller.pasteLast) { _, _ in pasteHint = nil }
         .onChange(of: controller.pasteRawLast) { _, _ in pasteRawHint = nil }
+        .onChange(of: controller.conspiracyEnabled) { _, enabled in
+            if !enabled && capturing == .murderMode { capturing = nil }
+        }
+        .onChange(of: controller.talonEnabled) { _, enabled in
+            if !enabled && capturing == .screenshot { capturing = nil }
+        }
+        .onChange(of: controller.quillEnabled) { _, enabled in
+            if !enabled && capturing == .quill { capturing = nil }
+        }
     }
 
     private var shortcutName: String { ShortcutLabel.name(of: controller.hotkey) }
@@ -633,6 +584,177 @@ private struct SystemAudioPermissionRow: View {
     }
 }
 
+// MARK: - Labs
+
+private struct LabsSettings: View {
+    @ObservedObject var controller: AppController
+    @ObservedObject var murderMode: MurderModeController
+    @State private var expandGitSyncRepository = false
+
+    private var talonFontSizeOptions: [CGFloat] {
+        let presets: [CGFloat] = [12, 14, 15, 16, 20, 24, 32]
+        let current = controller.talonDefaultFontSize.rounded()
+        if presets.contains(current) { return presets }
+        return (presets + [current]).sorted()
+    }
+
+    var body: some View {
+        ScrollViewReader { scrollProxy in
+            Form {
+                Section {
+                    LabModuleToggleRow(
+                        title: "Conspiracy",
+                        subtitle: murderMode.isRecording
+                            ? "Stop your active meeting recording before disabling Conspiracy."
+                            : "On-device meeting transcription with speaker separation.",
+                        isOn: $controller.conspiracyEnabled,
+                        disabled: murderMode.isRecording
+                    ) {
+                        Image("MurderModeIcon")
+                            .resizable()
+                            .interpolation(.none)
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 30, height: 30)
+                            .accessibilityHidden(true)
+                    }
+
+                    LabModuleToggleRow(
+                        title: "Talon",
+                        subtitle: "Capture and annotate screenshots with voice callouts.",
+                        isOn: $controller.talonEnabled
+                    ) {
+                        PixelTalonIcon(size: 30)
+                    }
+
+                    LabModuleToggleRow(
+                        title: "Quill",
+                        subtitle: "Voice-ready Markdown notes workspace.",
+                        isOn: $controller.quillEnabled
+                    ) {
+                        PixelQuillIcon(size: 30)
+                    }
+                } header: {
+                    Text("Labs")
+                } footer: {
+                    Text("Experimental modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.")
+                }
+
+                if controller.talonEnabled {
+                    Section("Talon") {
+                        LabeledContent("Default font") {
+                            Picker("Default font", selection: $controller.talonDefaultFont) {
+                                ForEach(AnnotationFont.allCases) { font in
+                                    Text(font.displayName)
+                                        .font(Font(font.makeCTFont(size: 13)))
+                                        .tag(font)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .fixedSize()
+                        }
+                        LabeledContent("Default font size") {
+                            Picker(
+                                "Default font size",
+                                selection: Binding(
+                                    get: { controller.talonDefaultFontSize.rounded() },
+                                    set: { controller.talonDefaultFontSize = $0 }
+                                )
+                            ) {
+                                ForEach(talonFontSizeOptions, id: \.self) { size in
+                                    Text("\(Int(size)) pt").tag(size)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .fixedSize()
+                        }
+                        LabeledContent {
+                            HStack(spacing: 6) {
+                                Button("Choose…") { controller.chooseScreenshotSaveDirectory() }
+                                    .controlSize(.small)
+                                if controller.isCustomScreenshotSaveDirectory {
+                                    Button("Reset") { controller.resetScreenshotSaveDirectory() }
+                                        .controlSize(.small)
+                                }
+                            }
+                        } label: {
+                            SettingLabel(
+                                title: "Save folder",
+                                verbatimSubtitle: controller.screenshotSaveDirectory.path.abbreviatingHome
+                            )
+                        }
+                        LabeledContent {
+                            if controller.screenRecordingGranted {
+                                StatusText()
+                            } else {
+                                Button("Open System Settings") { controller.requestScreenRecordingPermission() }
+                                    .controlSize(.small)
+                            }
+                        } label: {
+                            SettingLabel(
+                                title: "Screen Recording",
+                                subtitle: controller.screenRecordingGranted
+                                    ? "Allowed to capture regions, windows, and displays."
+                                    : "Required for Talon. Allow Corvanib in Privacy & Security › Screen & System Audio Recording."
+                            )
+                        }
+                    }
+                }
+
+                SyncSettingsSections(
+                    gitSync: controller.gitSync,
+                    conspiracyEnabled: controller.conspiracyEnabled,
+                    quillEnabled: controller.quillEnabled,
+                    expandRepository: expandGitSyncRepository
+                )
+            }
+            .formStyle(.grouped)
+            .frame(height: 640)
+            .onAppear {
+                controller.refreshPermissions()
+                controller.setPermissionPolling(active: true)
+                consumeGitSyncFocusIfNeeded(using: scrollProxy)
+            }
+            .onChange(of: controller.requestedGitSyncFocus) { _, _ in
+                consumeGitSyncFocusIfNeeded(using: scrollProxy)
+            }
+            .onDisappear {
+                controller.setPermissionPolling(active: false)
+            }
+        }
+    }
+
+    private func consumeGitSyncFocusIfNeeded(using scrollProxy: ScrollViewProxy) {
+        guard controller.requestedGitSyncFocus else { return }
+        expandGitSyncRepository = true
+        controller.requestedGitSyncFocus = false
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                scrollProxy.scrollTo("labs-git-sync", anchor: .top)
+            }
+        }
+    }
+}
+
+private struct LabModuleToggleRow<Icon: View>: View {
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
+    @Binding var isOn: Bool
+    var disabled: Bool = false
+    @ViewBuilder let icon: () -> Icon
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            HStack(alignment: .center, spacing: 12) {
+                icon()
+                SettingLabel(title: title, subtitle: subtitle)
+            }
+        }
+        .disabled(disabled)
+    }
+}
+
 // MARK: - Models
 
 private struct ModelsSettings: View {
@@ -673,6 +795,12 @@ private struct ModelsSettings: View {
         return selected17BQuant.model
     }
 
+    private var showDiarizationSection: Bool {
+        controller.conspiracyEnabled
+            || controller.murderMode.isPreparingDiarizer
+            || DiarizationModel.allCases.contains(where: { controller.isDiarizationModelInstalled($0) })
+    }
+
     var body: some View {
         let _ = controller.storageRevision
         Form {
@@ -680,11 +808,13 @@ private struct ModelsSettings: View {
                 ForEach(SpeechModel.allCases) { model in
                     let active = model == controller.speechModel
                     let preparing = controller.isPreparing && controller.prepareTarget == .speech(model)
+                    let installed = controller.isSpeechModelInstalled(model)
+                    let bytes = controller.speechModelInstalledBytes(model)
                     ModelLine(
                         symbol: "waveform", tint: speechTint(for: model),
                         title: model.displayName,
-                        detail: [model.detail, sizeText(installed: model.isInstalled, bytes: model.installedBytes, approximate: model.approximateBytes), active && model.isInstalled ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
-                        state: state(installed: model.isInstalled, active: active),
+                        detail: [model.detail, sizeText(installed: installed, bytes: bytes, approximate: model.approximateBytes), active && installed ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
+                        state: state(installed: installed, active: active),
                         busy: preparing, locked: controller.isPreparing,
                         progress: preparing ? controller.prepareFraction : nil,
                         note: preparing ? controller.localizedPrepareDescription : nil,
@@ -809,7 +939,9 @@ private struct ModelsSettings: View {
                 }
                 LanguageRoutingSettingsRows(controller: controller)
             }
-            DiarizationModelsSection(murderMode: controller.murderMode, storageRevision: controller.storageRevision)
+            if showDiarizationSection {
+                DiarizationModelsSection(controller: controller, murderMode: controller.murderMode)
+            }
             Section("Storage") {
                 LabeledContent {
                     Picker("Unload from memory when idle", selection: $controller.idleUnload) {
@@ -831,8 +963,10 @@ private struct ModelsSettings: View {
                 LabeledContent {
                     Button("Show in Finder") { reveal(ModelStorage.tidyFolder) }.controlSize(.small)
                 } label: { SettingLabel(title: "Clean-up model", verbatimSubtitle: ModelStorage.tidyFolder.path.abbreviatingHome) }
-                MeetingsFolderStorageRow(murderMode: controller.murderMode)
-                LabeledContent("Space used") { Text(ByteCountFormatter.string(fromByteCount: ModelStorage.totalBytesUsed, countStyle: .file)).foregroundStyle(.secondary).monospacedDigit() }
+                if controller.conspiracyEnabled {
+                    MeetingsFolderStorageRow(murderMode: controller.murderMode)
+                }
+                LabeledContent("Space used") { Text(ByteCountFormatter.string(fromByteCount: controller.modelStorageSnapshot.totalBytesUsed, countStyle: .file)).foregroundStyle(.secondary).monospacedDigit() }
             }
             if let error = controller.modelErrorMessage, !controller.isPreparing {
                 Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(OB.amberText).font(.callout) }
@@ -840,6 +974,12 @@ private struct ModelsSettings: View {
         }
         .formStyle(.grouped)
         .frame(height: 620)
+        .onAppear {
+            controller.refreshModelStorageSnapshot()
+        }
+        .onChange(of: controller.murderMode.diarizerStorageRevision) { _, _ in
+            controller.refreshModelStorageSnapshot()
+        }
         .onChange(of: controller.cleanupModel) { _, model in
             if let size = model.taggerSize { selectedTaggerSize = size }
             if let quant = model.quantization { selected17BQuant = quant }
@@ -857,11 +997,13 @@ private struct ModelsSettings: View {
     private func cleanupRow(for model: CleanupModel) -> some View {
         let active = model == controller.cleanupModel
         let preparing = controller.isPreparing && controller.prepareTarget == .cleanup(model)
+        let installed = controller.isCleanupModelInstalled(model)
+        let bytes = controller.cleanupModelInstalledBytes(model)
         return ModelLine(
             symbol: "sparkles", tint: cleanupTint(for: model),
             title: model.displayName,
-            detail: [model.detail, sizeText(installed: model.isInstalled, bytes: model.installedBytes, approximate: model.approximateBytes), active && model.isInstalled ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
-            state: state(installed: model.isInstalled, active: active),
+            detail: [model.detail, sizeText(installed: installed, bytes: bytes, approximate: model.approximateBytes), active && installed ? inUse : nil].compactMap { $0 }.joined(separator: " · "),
+            state: state(installed: installed, active: active),
             busy: preparing, locked: controller.isPreparing,
             progress: preparing ? controller.prepareFraction : nil,
             note: preparing ? controller.localizedPrepareDescription : nil,
@@ -875,11 +1017,13 @@ private struct ModelsSettings: View {
         if controller.customCleanup != nil {
             let active = model == controller.cleanupModel
             let preparing = controller.isPreparing && controller.prepareTarget == .cleanup(model)
+            let installed = controller.isCleanupModelInstalled(model)
+            let bytes = controller.cleanupModelInstalledBytes(model)
             ModelLine(
                 symbol: "slider.horizontal.3", tint: .orange,
                 title: model.displayName,
-                detail: [model.detail, sizeText(installed: model.isInstalled, bytes: model.installedBytes, approximate: model.approximateBytes), active && model.isInstalled ? inUse : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
-                state: state(installed: model.isInstalled, active: active),
+                detail: [model.detail, sizeText(installed: installed, bytes: bytes, approximate: model.approximateBytes), active && installed ? inUse : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+                state: state(installed: installed, active: active),
                 busy: preparing, locked: controller.isPreparing,
                 progress: preparing ? controller.prepareFraction : nil,
                 note: preparing ? controller.localizedPrepareDescription : nil,
@@ -943,8 +1087,8 @@ private extension String {
 }
 
 private struct DiarizationModelsSection: View {
+    @ObservedObject var controller: AppController
     @ObservedObject var murderMode: MurderModeController
-    let storageRevision: Int
     @State private var pendingRemoval: DiarizationModel?
 
     private var inUse: String {
@@ -952,14 +1096,13 @@ private struct DiarizationModelsSection: View {
     }
 
     var body: some View {
-        let _ = storageRevision
-        let _ = murderMode.diarizerStorageRevision
         Section("Speaker Diarization (Conspiracy)") {
             ForEach(DiarizationModel.allCases) { model in
                 let active = model == murderMode.diarizationModel
                 let preparing = murderMode.isPreparingDiarizer && murderMode.preparingDiarizerModel == model
-                let installed = model.isInstalled
-                let sizeValue = installed && model.installedBytes > 0 ? model.installedBytes : model.approximateBytes
+                let installed = controller.isDiarizationModelInstalled(model)
+                let installedBytes = controller.diarizationModelInstalledBytes(model)
+                let sizeValue = installed && installedBytes > 0 ? installedBytes : model.approximateBytes
                 let sizeText = (installed ? "" : "~") + ByteCountFormatter.string(fromByteCount: sizeValue, countStyle: .file)
                 ModelLine(
                     symbol: "person.2.wave.2.fill",
@@ -1475,9 +1618,8 @@ private struct AgentSkillInstallerSection: View {
     @State private var customInstallNotice: String?
     @State private var installError: String?
 
-    private var installer: SkillInstaller {
-        SkillInstaller(skillContent: CorvanibDictionarySkill.loadMarkdown(from: .main))
-    }
+    private static let sharedInstaller = SkillInstaller(skillContent: CorvanibDictionarySkill.loadMarkdown(from: .main))
+    private var installer: SkillInstaller { Self.sharedInstaller }
 
     var body: some View {
         Section {
@@ -1592,16 +1734,21 @@ private struct AgentSkillInstallerSection: View {
 
     private func refreshStatuses() {
         let current = installer
-        var next: [String: SkillInstallStatus] = [:]
-        var detected = Set<String>()
-        for target in SkillTarget.all {
-            next[target.id] = current.status(for: target)
-            if target.isHostInstalled(home: current.homeDirectory) {
-                detected.insert(target.id)
-            }
+        Task {
+            let (next, detected) = await Task.detached(priority: .utility) { () -> ([String: SkillInstallStatus], Set<String>) in
+                var next: [String: SkillInstallStatus] = [:]
+                var detected = Set<String>()
+                for target in SkillTarget.all {
+                    next[target.id] = current.status(for: target)
+                    if target.isHostInstalled(home: current.homeDirectory) {
+                        detected.insert(target.id)
+                    }
+                }
+                return (next, detected)
+            }.value
+            statuses = next
+            detectedIDs = detected
         }
-        statuses = next
-        detectedIDs = detected
     }
 
     private func install(to target: SkillTarget) {

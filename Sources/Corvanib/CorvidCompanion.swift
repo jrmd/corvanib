@@ -177,9 +177,19 @@ enum CorvidSpecies: String, CaseIterable, Identifiable, Codable, Sendable {
         (0..<4).map { featherAssetName($0) }
     }
 
+    private struct ThumbnailKey: Hashable {
+        let species: CorvidSpecies
+        let sizeTenths: Int
+    }
+
+    @MainActor
+    private static var menuThumbnailCache: [ThumbnailKey: NSImage] = [:]
+
     /// Crisp nearest-neighbor 18×18 menu icon derived from the species' idle sprite for NSMenu items.
     @MainActor
     func menuThumbnailImage(pointSize: CGFloat = 18) -> NSImage? {
+        let key = ThumbnailKey(species: self, sizeTenths: Int((pointSize * 10).rounded()))
+        if let cached = Self.menuThumbnailCache[key] { return cached }
         guard let source = NSImage(named: NSImage.Name(poseAssetName(.idle))) else { return nil }
         let targetSize = NSSize(width: pointSize, height: pointSize)
         let rendered = NSImage(size: targetSize, flipped: false) { rect in
@@ -188,6 +198,7 @@ enum CorvidSpecies: String, CaseIterable, Identifiable, Codable, Sendable {
             return true
         }
         rendered.isTemplate = false
+        Self.menuThumbnailCache[key] = rendered
         return rendered
     }
 }

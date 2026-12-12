@@ -481,17 +481,9 @@ private struct MurderModeSidebar: View {
             .frame(maxWidth: .infinity)
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(sections) { section in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: section.group.localizedTitle)
-                                .textCase(.uppercase)
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .tracking(0.65)
-                                .foregroundStyle(OB.tertiary)
-                                .padding(.horizontal, 10)
-                                .padding(.bottom, 2)
-
+                        Section {
                             ForEach(section.meetings) { meeting in
                                 SidebarMeetingRow(
                                     meeting: meeting,
@@ -504,6 +496,15 @@ private struct MurderModeSidebar: View {
                                     onDelete: { onDeleteRequest(meeting) }
                                 )
                             }
+                        } header: {
+                            Text(verbatim: section.group.localizedTitle)
+                                .textCase(.uppercase)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .tracking(0.65)
+                                .foregroundStyle(OB.tertiary)
+                                .padding(.horizontal, 10)
+                                .padding(.top, section.id == sections.first?.id ? 0 : 10)
+                                .padding(.bottom, 2)
                         }
                     }
                 }

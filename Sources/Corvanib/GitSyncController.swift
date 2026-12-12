@@ -166,8 +166,10 @@ final class GitSyncController: ObservableObject {
         GitProcessRunner.isHTTPURL(config.remoteURL)
     }
 
+    private static let cachedGitAvailability: Bool = GitProcessRunner().isGitAvailable
+
     var isGitAvailable: Bool {
-        GitProcessRunner().isGitAvailable
+        Self.cachedGitAvailability
     }
 
     var abbreviatedRepositoryPath: String {

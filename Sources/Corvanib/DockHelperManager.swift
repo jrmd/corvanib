@@ -23,8 +23,16 @@ enum DockHelperSection: String, CaseIterable, Hashable {
             .appendingPathComponent("\(appName).app", isDirectory: true)
     }
 
+    private static let availabilityCache: [DockHelperSection: Bool] = {
+        var map: [DockHelperSection: Bool] = [:]
+        for section in DockHelperSection.allCases {
+            map[section] = FileManager.default.fileExists(atPath: section.bundleURL.path)
+        }
+        return map
+    }()
+
     var isHelperAvailable: Bool {
-        FileManager.default.fileExists(atPath: bundleURL.path)
+        Self.availabilityCache[self] ?? false
     }
 }
 

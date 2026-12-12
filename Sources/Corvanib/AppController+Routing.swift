@@ -13,8 +13,7 @@ extension AppController {
 
     /// True when a custom GGUF is configured and present on disk, ready to act as a multilingual fallback.
     var canUseCustomCleanupFallback: Bool {
-        let _ = storageRevision
-        return customCleanup != nil && CleanupModel.custom.isInstalled
+        customCleanup != nil && isCleanupModelInstalled(.custom)
     }
 
     /// The newest recorded dictation in memory, when history is enabled.
@@ -42,16 +41,37 @@ extension AppController {
     }
 
     /// Installed alternative clean-up models for the last dictation, ordered with the best one-click option first.
+    /// Uses the cached in-memory `modelStorageSnapshot` so menu/popover body renders perform zero disk I/O.
     var lastDictationRecleanAlternatives: [CleanupModel] {
-        let _ = storageRevision
         guard let raw = lastDictationRaw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
-        return CleanupModel.installedAlternatives(excluding: lastDictationCleanupModel, preferredPrimary: cleanupModel)
+        return cachedInstalledCleanupAlternatives(excluding: lastDictationCleanupModel, preferredPrimary: cleanupModel)
     }
 
     /// Installed alternative clean-up models for a specific history entry.
     func recleanAlternatives(for entry: DictationHistoryEntry) -> [CleanupModel] {
-        let _ = storageRevision
-        return CleanupModel.installedAlternatives(excluding: entry.cleanupModel, preferredPrimary: cleanupModel)
+        cachedInstalledCleanupAlternatives(excluding: entry.cleanupModel, preferredPrimary: cleanupModel)
+    }
+
+    private func cachedInstalledCleanupAlternatives(
+        excluding usedModel: CleanupModel?,
+        preferredPrimary: CleanupModel
+    ) -> [CleanupModel] {
+        guard modelStorageSnapshot.hasLoaded else {
+            let hasCustomModel = customCleanup != nil
+            return CleanupModel.installedAlternatives(
+                excluding: usedModel,
+                preferredPrimary: preferredPrimary,
+                hasCustom: { hasCustomModel }
+            )
+        }
+        let installedSet = modelStorageSnapshot.installedCleanup
+        let hasCustomModel = customCleanup != nil
+        return CleanupModel.installedAlternatives(
+            excluding: usedModel,
+            preferredPrimary: preferredPrimary,
+            isInstalled: { installedSet.contains($0) },
+            hasCustom: { hasCustomModel }
+        )
     }
 
     /// True when the last dictation can be reverted to raw or re-cleaned with another installed model.

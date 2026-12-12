@@ -53,6 +53,15 @@ struct PixelQuillIcon: View {
 
     /// Renders the pixel-art Quill icon into a crisp Retina-backed `NSImage`, matching
     /// `PixelTalonIcon.nsImage(size:monochrome:darkMode:scale:)`.
+    private struct ImageCacheKey: Hashable {
+        let sizeTenths: Int
+        let monochrome: Bool
+        let scaleTenths: Int
+    }
+
+    @MainActor
+    private static var imageCache: [ImageCacheKey: NSImage] = [:]
+
     @MainActor
     static func nsImage(
         size: CGFloat = 20,
@@ -61,8 +70,14 @@ struct PixelQuillIcon: View {
         scale: CGFloat = 2
     ) -> NSImage {
         _ = darkMode
-        let targetSize = NSSize(width: size, height: size)
         let resolvedScale = max(1, scale)
+        let key = ImageCacheKey(
+            sizeTenths: Int((size * 10).rounded()),
+            monochrome: monochrome,
+            scaleTenths: Int((resolvedScale * 10).rounded())
+        )
+        if let cached = imageCache[key] { return cached }
+        let targetSize = NSSize(width: size, height: size)
         let pixelDim = max(1, Int((size * resolvedScale).rounded()))
 
         guard let source = NSImage(named: NSImage.Name(assetName)),
@@ -120,6 +135,7 @@ struct PixelQuillIcon: View {
         let image = NSImage(size: targetSize)
         image.addRepresentation(rep)
         image.isTemplate = monochrome
+        imageCache[key] = image
         return image
     }
 

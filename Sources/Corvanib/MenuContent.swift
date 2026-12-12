@@ -8,7 +8,6 @@ struct MenuContent: View {
     @ObservedObject var updates: UpdateController
     @Environment(\.openSettings) private var openSettings
     @State private var showDetails = false
-    @State private var contentHeight: CGFloat = 0
 
     private enum Status { case ready, setup, listening, working }
     private var status: Status {
@@ -34,10 +33,18 @@ struct MenuContent: View {
                 }
                 Rule()
             }
-            MurderModeMenuSection(controller: controller, murderMode: controller.murderMode)
-            TalonMenuRow(controller: controller)
-            QuillMenuRow(controller: controller, quill: controller.quill)
-            Rule()
+            if controller.conspiracyEnabled || controller.murderMode.isRecording || controller.talonEnabled || controller.quillEnabled {
+                if controller.conspiracyEnabled || controller.murderMode.isRecording {
+                    MurderModeMenuSection(controller: controller, murderMode: controller.murderMode)
+                }
+                if controller.talonEnabled {
+                    TalonMenuRow(controller: controller)
+                }
+                if controller.quillEnabled {
+                    QuillMenuRow(controller: controller, quill: controller.quill)
+                }
+                Rule()
+            }
             MenuToggleRow(symbol: "sparkles", title: "Clean-up", isOn: $controller.cleanupEnabled)
                 .disabled(!controller.modelsReady).opacity(controller.modelsReady ? 1 : 0.45)
             MenuRow(symbol: "doc.on.clipboard", title: "Paste Last Dictation", subtitle: controller.lastInserted.map { "“\($0.replacingOccurrences(of: "\n", with: " "))”" },
@@ -47,30 +54,42 @@ struct MenuContent: View {
                 HistorySubmenu(controller: controller)
             }
             MenuRow(symbol: "text.book.closed", title: "Add to Dictionary…", subtitle: controller.lastInserted == nil ? nil : String(localized: "Fix a misheard word from your last dictation")) {
+                controller.dismissMenuBarWindowIfOpen()
                 QuickDictionaryPresenter.shared.show(controller: controller)
             }
             Rule()
             MenuRow(symbol: "gearshape", title: "Settings…", shortcut: "⌘,") {
+                controller.dismissMenuBarWindowIfOpen()
                 DockPresence.retain(.settings)
                 NSApp.activate(ignoringOtherApps: true)
                 openSettings()
             }
                 .keyboardShortcut(",")
             if !controller.setupComplete {
-                MenuRow(symbol: "checkmark.shield", title: "Setup & Permissions…") { controller.showOnboarding = true }
+                MenuRow(symbol: "checkmark.shield", title: "Setup & Permissions…") {
+                    controller.dismissMenuBarWindowIfOpen()
+                    controller.showOnboarding = true
+                }
             }
-            MenuRow(symbol: "arrow.triangle.2.circlepath", title: "Check for Updates…", enabled: updates.canCheck) { updates.check() }
+            MenuRow(symbol: "arrow.triangle.2.circlepath", title: "Check for Updates…", enabled: updates.canCheck) {
+                controller.dismissMenuBarWindowIfOpen()
+                updates.check()
+            }
             Rule()
-            MenuRow(symbol: "power", title: "Quit Corvanib", shortcut: "⌘Q") { controller.requestQuit() }
+            MenuRow(symbol: "power", title: "Quit Corvanib", shortcut: "⌘Q") {
+                controller.dismissMenuBarWindowIfOpen()
+                controller.requestQuit()
+            }
                 .keyboardShortcut("q")
             MenuStatsFooter(stats: controller.stats)
         }
         .padding(10)
         .frame(width: 340)
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            MenuBarController.shared.updateContentHeight(height)
+        }
         .onAppear { controller.openSettingsHandler = { openSettings() } }
-        .background(MenuBarWindowResizer(height: contentHeight) { controller.menuBarWindow = $0 })
     }
 
     // MARK: Header
@@ -244,7 +263,7 @@ private struct MurderModeMenuSection: View {
             MenuRow(
                 symbol: "record.circle.fill",
                 assetIcon: "MurderModeIcon",
-                title: "Conspiracy…",
+                title: "Conspiracy",
                 subtitle: statusSubtitle,
                 shortcut: "⌘M",
                 tint: MurderUI.crimson
@@ -268,7 +287,7 @@ private struct MurderModeMenuSection: View {
             MenuRow(
                 symbol: "waveform.and.person.filled",
                 assetIcon: "MurderModeIcon",
-                title: "Conspiracy…",
+                title: "Conspiracy",
                 subtitle: String(localized: "On-device meeting transcription", comment: "Subtitle under Conspiracy menu bar item."),
                 shortcut: "⌘M"
             ) {
@@ -290,12 +309,12 @@ private struct TalonMenuRow: View {
     var body: some View {
         HStack(spacing: 4) {
             Button {
-                controller.triggerScreenshotCapture(mode: .region)
+                controller.triggerScreenshotCapture(mode: .region, fromMenu: true)
             } label: {
                 HStack(alignment: .center, spacing: 10) {
                     PixelTalonIcon(size: 34)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Talon…")
+                        Text("Talon")
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(.primary)
                         Text("Capture & annotate screenshots")
@@ -320,9 +339,9 @@ private struct TalonMenuRow: View {
             .buttonStyle(.plain)
 
             Menu {
-                Button("Capture Region") { controller.triggerScreenshotCapture(mode: .region) }
-                Button("Capture Window") { controller.triggerScreenshotCapture(mode: .window) }
-                Button("Capture Full Screen") { controller.triggerScreenshotCapture(mode: .fullScreen) }
+                Button("Capture Region") { controller.triggerScreenshotCapture(mode: .region, fromMenu: true) }
+                Button("Capture Window") { controller.triggerScreenshotCapture(mode: .window, fromMenu: true) }
+                Button("Capture Full Screen") { controller.triggerScreenshotCapture(mode: .fullScreen, fromMenu: true) }
             } label: {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9.5, weight: .semibold))
@@ -360,7 +379,7 @@ private struct QuillMenuRow: View {
                 HStack(alignment: .center, spacing: 10) {
                     PixelQuillIcon(size: 34)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Quill…")
+                        Text("Quill")
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(quill.isDictating ? MurderUI.crimson : .primary)
                         Text(quill.isDictating ? "Dictating into note…" : "Voice-ready Markdown notes")
@@ -488,17 +507,42 @@ private struct MenuRow: View {
     }
 }
 
-/// "Recent Dictations" row that opens a flyout beside the menu, like a submenu, so the menu itself never changes size.
+/// "Recent Dictations" row that opens a non-activating flyout beside the menu, like a submenu,
+/// so the menu itself never changes size and open apps never lose focus.
+private final class HistoryAnchorBox {
+    weak var view: NSView?
+}
+
+private final class HistoryAnchorNSView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private struct HistoryAnchorView: NSViewRepresentable {
+    let box: HistoryAnchorBox
+    func makeNSView(context: Context) -> NSView {
+        let view = HistoryAnchorNSView()
+        box.view = view
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        box.view = nsView
+    }
+}
+
 private struct HistorySubmenu: View {
     @ObservedObject var controller: AppController
     @State private var open = false
     @State private var overRow = false
     @State private var overFlyout = false
     @State private var pending: Task<Void, Never>?
+    @State private var anchorBox = HistoryAnchorBox()
     private var hasEntries: Bool { !controller.history.entries.isEmpty }
 
     var body: some View {
-        Button { pending?.cancel(); open.toggle() } label: {
+        Button {
+            pending?.cancel()
+            setFlyoutOpen(!open)
+        } label: {
             HStack(spacing: 12) {
                 Image(systemName: "clock.arrow.circlepath").font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 18)
                 Text("Recent Dictations").font(.system(size: 13.5))
@@ -511,11 +555,17 @@ private struct HistorySubmenu: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .background(HistoryAnchorView(box: anchorBox))
         .disabled(!hasEntries)
         .opacity(hasEntries ? 1 : 0.45)
         .onHover { overRow = $0 }
         // Clearing the history from inside the flyout leaves nothing to show, so close it.
-        .onChange(of: hasEntries) { _, has in if !has { pending?.cancel(); open = false } }
+        .onChange(of: hasEntries) { _, has in
+            if !has {
+                pending?.cancel()
+                setFlyoutOpen(false)
+            }
+        }
         .onChange(of: overRow || overFlyout) { _, over in
             // Open shortly after the pointer arrives and close shortly after it leaves both the row and the flyout,
             // so crossing the gap between them does not dismiss it.
@@ -523,11 +573,44 @@ private struct HistorySubmenu: View {
             guard hasEntries else { return }
             pending = Task {
                 try? await Task.sleep(for: .milliseconds(over ? 150 : 350))
-                if !Task.isCancelled { open = over }
+                if !Task.isCancelled {
+                    setFlyoutOpen(over)
+                }
             }
         }
-        .popover(isPresented: $open, arrowEdge: .leading) {
-            HistoryFlyout(controller: controller).onHover { overFlyout = $0 }
+        .onDisappear {
+            pending?.cancel()
+            pending = nil
+            overRow = false
+            overFlyout = false
+            open = false
+            HistoryFlyoutPresenter.shared.dismiss()
+        }
+    }
+
+    @MainActor
+    private func setFlyoutOpen(_ shouldOpen: Bool) {
+        if shouldOpen {
+            guard hasEntries, let anchorView = anchorBox.view else {
+                open = false
+                HistoryFlyoutPresenter.shared.dismiss()
+                return
+            }
+            open = true
+            let flyoutContent = HistoryFlyout(controller: controller)
+                .onHover { hovering in
+                    overFlyout = hovering
+                }
+            HistoryFlyoutPresenter.shared.show(anchorView: anchorView, content: flyoutContent) { hovering in
+                overFlyout = hovering
+                if !hovering && !HistoryFlyoutPresenter.shared.isVisible {
+                    open = false
+                }
+            }
+        } else {
+            open = false
+            overFlyout = false
+            HistoryFlyoutPresenter.shared.dismiss()
         }
     }
 }
@@ -666,128 +749,5 @@ private struct MenuToggleRow: View {
             Toggle(isOn: $isOn) { EmptyView() }.toggleStyle(.switch).labelsHidden().tint(.corvanibAccent).controlSize(.small)
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
-    }
-}
-
-/// Keeps the MenuBarExtra window, its glass border, and its shadow fitted to `height`.
-/// On macOS 26, shrinking a `.window`-styled MenuBarExtra can leave the outer Liquid Glass
-/// border and shadow at the previous taller height unless the window frame and chrome refresh.
-private struct MenuBarWindowResizer: NSViewRepresentable {
-    let height: CGFloat
-    var onWindow: (NSWindow?) -> Void = { _ in }
-
-    final class HelperView: NSView {
-        var latestHeight: CGFloat = 0
-        var lastSyncedHeight: CGFloat = 0
-        var pendingSync: DispatchWorkItem?
-        var windowObserver: NSObjectProtocol?
-        var onWindow: (NSWindow?) -> Void = { _ in }
-
-        deinit {
-            pendingSync?.cancel()
-            if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if let windowObserver { NotificationCenter.default.removeObserver(windowObserver); self.windowObserver = nil }
-            onWindow(window)
-            guard let window else { return }
-            windowObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.scheduleSync(forceShrinkRefresh: false) }
-            }
-            scheduleSync(forceShrinkRefresh: false)
-        }
-
-        @MainActor
-        func scheduleSync(forceShrinkRefresh: Bool) {
-            guard latestHeight > 0 else { return }
-            let target = latestHeight
-            let shrank = forceShrinkRefresh || (lastSyncedHeight > 0 && target + 0.5 < lastSyncedHeight)
-            pendingSync?.cancel()
-            let work = DispatchWorkItem { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, let window = self.window, window.isVisible, let contentView = window.contentView else { return }
-                    self.lastSyncedHeight = target
-                    Self.sync(window: window, contentView: contentView, contentHeight: target, shrank: shrank)
-                }
-            }
-            pendingSync = work
-            DispatchQueue.main.async(execute: work)
-        }
-
-        @MainActor
-        private static func sync(window: NSWindow, contentView: NSView, contentHeight: CGFloat, shrank: Bool) {
-            let safe = contentView.safeAreaInsets.top + contentView.safeAreaInsets.bottom
-            let targetContentHeight = ceil(contentHeight + safe)
-            let targetContentRect = NSRect(origin: .zero, size: CGSize(width: contentView.bounds.width, height: targetContentHeight))
-            let targetHeight = ceil(window.frameRect(forContentRect: targetContentRect).height)
-
-            if window.contentMinSize.height > targetContentHeight {
-                window.contentMinSize.height = targetContentHeight
-            }
-            if window.minSize.height > targetHeight {
-                window.minSize.height = targetHeight
-            }
-
-            var targetFrame = window.frame
-            let top = targetFrame.maxY
-            targetFrame.size.height = targetHeight
-            targetFrame.origin.y = top - targetHeight
-
-            let needsResize = abs(window.frame.height - targetHeight) > 0.5
-            let needsMacOS26BorderRefresh = shrank && ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26
-            guard needsResize || needsMacOS26BorderRefresh else { return }
-
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            if needsResize {
-                window.setFrame(targetFrame, display: true, animate: false)
-            } else if needsMacOS26BorderRefresh {
-                // SwiftUI already shrank the window frame via Auto Layout, which on macOS 26 can leave
-                // the outer Liquid Glass border cached at the old height. setFrame with an identical rect
-                // is a no-op in AppKit, so bounce by 1 pt and restore atomically in the same transaction.
-                var nudge = targetFrame
-                nudge.size.height += 1
-                nudge.origin.y -= 1
-                window.setFrame(nudge, display: false, animate: false)
-                window.setFrame(targetFrame, display: true, animate: false)
-            }
-            if let frameView = contentView.superview {
-                refreshChrome(in: frameView, excluding: contentView)
-                window.updateConstraintsIfNeeded()
-                frameView.layoutSubtreeIfNeeded()
-            }
-            window.display()
-            CATransaction.commit()
-            window.invalidateShadow()
-        }
-
-        @MainActor
-        private static func refreshChrome(in view: NSView, excluding contentView: NSView) {
-            view.needsUpdateConstraints = true
-            view.needsLayout = true
-            view.needsDisplay = true
-            view.layer?.setNeedsLayout()
-            view.layer?.setNeedsDisplay()
-            for subview in view.subviews where subview !== contentView {
-                refreshChrome(in: subview, excluding: contentView)
-            }
-        }
-    }
-
-    func makeNSView(context: Context) -> HelperView {
-        let view = HelperView()
-        view.onWindow = onWindow
-        return view
-    }
-
-    func updateNSView(_ view: HelperView, context: Context) {
-        view.onWindow = onWindow
-        guard height > 0 else { return }
-        let previous = view.latestHeight
-        guard abs(height - previous) > 0.5 else { return }
-        view.latestHeight = height
-        view.scheduleSync(forceShrinkRefresh: previous > 0 && height + 0.5 < previous)
     }
 }

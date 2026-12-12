@@ -46,8 +46,10 @@ final class MurderModeController: ObservableObject {
     @Published private(set) var rawMarkdown: String = ""
     @Published private(set) var recordingState: MeetingState = .idle
     @Published private(set) var elapsedSeconds: TimeInterval = 0
-    @Published private(set) var micLevel: Float = 0
-    @Published private(set) var remoteLevel: Float = 0
+    /// Non-`@Published` so 30–60 Hz audio meter ticks are polled directly by `DualChannelDitherWave`'s
+    /// `TimelineView` without invalidating the entire Conspiracy SwiftUI tree.
+    private(set) var micLevel: Float = 0
+    private(set) var remoteLevel: Float = 0
     @Published private(set) var liveSnapshot: MeetingLiveSnapshot?
     @Published private(set) var systemAudioSilentWarning: Bool = false
     @Published private(set) var isMicMuted: Bool = false
@@ -90,6 +92,7 @@ final class MurderModeController: ObservableObject {
     private var flockSwapTask: Task<Void, Never>?
     private var diarizerGeneration = 0
     private var fullTextCache: [UUID: String] = [:]
+    private var hasStartedInitialLoad = false
 
     #if DEBUG
     private(set) var debugMode: DebugMode?
@@ -119,6 +122,13 @@ final class MurderModeController: ObservableObject {
         self.isUsingCustomFolder = store.isUsingCustomDirectory
 
         subscribeToPipeline()
+    }
+
+    /// Lazily loads meeting transcripts and starts folder watching on first open/use
+    /// instead of reading every meeting file from disk at app launch.
+    func ensureLoaded() {
+        guard !hasStartedInitialLoad else { return }
+        hasStartedInitialLoad = true
         startWatchingFolder()
         Task { await refreshMeetings() }
     }
@@ -261,17 +271,10 @@ final class MurderModeController: ObservableObject {
         #if DEBUG
         if debugMode != nil { return }
         #endif
+        hasStartedInitialLoad = true
         let store = self.store
         let loaded = await Task.detached(priority: .utility) { () -> ([MeetingSummary], [UUID: String]) in
-            let list = (try? store.listMeetings()) ?? []
-            var cache: [UUID: String] = [:]
-            cache.reserveCapacity(list.count)
-            for item in list {
-                if let raw = try? store.loadRawMarkdown(at: item.fileURL) {
-                    cache[item.id] = raw.lowercased()
-                }
-            }
-            return (list, cache)
+            (try? store.listMeetingsWithFullText()) ?? ([], [:])
         }.value
 
         meetings = loaded.0
@@ -344,6 +347,7 @@ final class MurderModeController: ObservableObject {
     // MARK: - Recording Actions
 
     func startMeeting() {
+        ensureLoaded()
         errorMessage = nil
         guard !isRecording && !holdingPreLiveView else {
             returnToLiveMeeting()

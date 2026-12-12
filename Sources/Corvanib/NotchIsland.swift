@@ -338,6 +338,11 @@ final class OverlayPresenter {
         let generation = showGeneration
 
         if activeStyle == .floater {
+            if let notchPanel = panel {
+                notchPanel.orderOut(nil)
+                notchPanel.contentView = nil
+                panel = nil
+            }
             guard let controller else { return }
             if phase != .listening { floater.updateLivePreview("") }
             floater.show(phase, controller: controller, screen: targetScreen())
@@ -453,13 +458,17 @@ final class OverlayPresenter {
     private func focusedWindowScreen() -> NSScreen? {
         guard AXIsProcessTrusted(), let primaryHeight = NSScreen.screens.first?.frame.height else { return nil }
         let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.25)
         var appRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &appRef) == .success,
               let appRef, CFGetTypeID(appRef) == AXUIElementGetTypeID() else { return nil }
+        let app = appRef as! AXUIElement
+        AXUIElementSetMessagingTimeout(app, 0.25)
         var windowRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appRef as! AXUIElement, kAXFocusedWindowAttribute as CFString, &windowRef) == .success,
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &windowRef) == .success,
               let windowRef, CFGetTypeID(windowRef) == AXUIElementGetTypeID() else { return nil }
         let window = windowRef as! AXUIElement
+        AXUIElementSetMessagingTimeout(window, 0.25)
         var posRef: CFTypeRef?, sizeRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posRef) == .success,
               AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success,
@@ -490,9 +499,15 @@ struct DictationIsland: View {
                 .fill(Color.black)
                 .frame(width: size.width, height: size.height)
                 .opacity(model.phase == .hidden && !model.metrics.hasNotch ? 0 : 1)
-            (model.compact ? AnyView(compactContent) : AnyView(content))
-                .frame(width: size.width, height: size.height, alignment: .top)
-                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16, style: .continuous))
+            Group {
+                if model.compact {
+                    compactContent
+                } else {
+                    content
+                }
+            }
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16, style: .continuous))
         }
         .frame(width: IslandModel.panelWidth, height: model.metrics.height + IslandModel.maxExtraHeight, alignment: .top)
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.35, dampingFraction: 0.78), value: model.phase)
@@ -514,7 +529,7 @@ struct DictationIsland: View {
                         HStack(spacing: 6) {
                             NotchCorvidCompanion(
                                 phase: .listening,
-                                audioLevel: controller.audioLevel,
+                                audioLevelMeter: controller.audioLevelMeter,
                                 species: controller.corvidSpecies,
                                 size: 30
                             )
@@ -601,7 +616,7 @@ struct DictationIsland: View {
                     row(height: h, notch: notch) {
                         NotchCorvidCompanion(
                             phase: .listening,
-                            audioLevel: controller.audioLevel,
+                            audioLevelMeter: controller.audioLevelMeter,
                             species: controller.corvidSpecies,
                             size: min(34, h)
                         )
@@ -712,10 +727,39 @@ private extension IslandPhase {
 
 private struct NotchCorvidCompanion: View {
     let phase: IslandPhase
-    let audioLevel: Float
+    var audioLevel: Float = 0
+    var audioLevelMeter: AudioLevelMeter? = nil
     let species: CorvidSpecies
     var size: CGFloat = 32
     var facingLeft: Bool = false
+
+    var body: some View {
+        if let meter = audioLevelMeter {
+            LiveMeteredNotchCorvid(phase: phase, meter: meter, species: species, size: size, facingLeft: facingLeft)
+        } else {
+            StaticNotchCorvid(phase: phase, audioLevel: audioLevel, species: species, size: size, facingLeft: facingLeft)
+        }
+    }
+}
+
+private struct LiveMeteredNotchCorvid: View {
+    let phase: IslandPhase
+    @ObservedObject var meter: AudioLevelMeter
+    let species: CorvidSpecies
+    let size: CGFloat
+    let facingLeft: Bool
+
+    var body: some View {
+        StaticNotchCorvid(phase: phase, audioLevel: meter.level, species: species, size: size, facingLeft: facingLeft)
+    }
+}
+
+private struct StaticNotchCorvid: View {
+    let phase: IslandPhase
+    let audioLevel: Float
+    let species: CorvidSpecies
+    let size: CGFloat
+    let facingLeft: Bool
 
     var body: some View {
         LivingPixelCrow(
@@ -753,8 +797,9 @@ struct ListeningTimer: View {
     let start: Date?
     var limit: TimeInterval = DictationPipeline.maximumDuration
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let epoch = Date(timeIntervalSinceReferenceDate: 0)
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+        TimelineView(.periodic(from: start ?? Self.epoch, by: 0.5)) { context in
             let countdown = ListeningCountdown(elapsed: context.date.timeIntervalSince(start ?? context.date), limit: limit)
             let dim = countdown.isWarning && !reduceMotion && Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 1
             Text(countdown.formatted)
@@ -776,8 +821,9 @@ private struct CompactWarningTimer: View {
     let start: Date?
     var limit: TimeInterval = DictationPipeline.maximumDuration
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let epoch = Date(timeIntervalSinceReferenceDate: 0)
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+        TimelineView(.periodic(from: start ?? Self.epoch, by: 0.5)) { context in
             let countdown = ListeningCountdown(elapsed: context.date.timeIntervalSince(start ?? context.date), limit: limit)
             let dim = countdown.isWarning && !reduceMotion && Int(context.date.timeIntervalSinceReferenceDate * 2) % 2 == 1
             Group {
@@ -806,7 +852,7 @@ struct IslandSpinner: View {
             if reduceMotion {
                 ring(angle: 0)
             } else {
-                TimelineView(.animation) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
                     ring(angle: context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9 * 360)
                 }
             }
@@ -829,7 +875,7 @@ struct ShimmerText: View {
         if reduceMotion {
             Text(text).font(.system(size: 13, weight: .medium)).lineLimit(1).foregroundStyle(.white)
         } else {
-            TimelineView(.animation) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
                 let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
                 Text(text).font(.system(size: 13, weight: .medium)).lineLimit(1)
                     .foregroundStyle(LinearGradient(

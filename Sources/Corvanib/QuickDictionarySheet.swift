@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A menu-bar popover closes the moment another window takes focus, so quick-add lives in its own small floating panel.
 @MainActor
-final class QuickDictionaryPresenter: NSObject {
+final class QuickDictionaryPresenter: NSObject, NSWindowDelegate {
     static let shared = QuickDictionaryPresenter()
     private var panel: NSPanel?
 
@@ -20,21 +20,34 @@ final class QuickDictionaryPresenter: NSObject {
                             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         panel.title = String(localized: "Add to Dictionary", comment: "Title of the quick-add panel, also used as its accessibility title.")
         panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
+        panel.titlebarAppearsTransparent = false
+        panel.titlebarSeparatorStyle = .none
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior.insert(.moveToActiveSpace)
         panel.contentView = hosting
+        panel.delegate = self
         panel.center()
         self.panel = panel
-        NSApp.activate()
+        MenuBarController.shared.dismiss()
+        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
     }
 
     func close() {
-        panel?.orderOut(nil)
+        guard let panel else { return }
+        panel.delegate = nil
+        panel.orderOut(nil)
+        panel.contentView = nil
+        self.panel = nil
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSPanel, closing === panel else { return }
+        closing.delegate = nil
+        closing.contentView = nil
         panel = nil
     }
 }

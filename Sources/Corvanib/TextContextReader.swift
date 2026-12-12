@@ -84,11 +84,17 @@ enum TextContextReader {
 
     // MARK: Accessibility helpers
 
+    private static let axMessagingTimeoutSeconds: Float = 0.25
+
     static func focusedElement() -> AXUIElement? {
+        let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, axMessagingTimeoutSeconds)
         var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &ref) == .success,
+        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &ref) == .success,
               let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
-        return (ref as! AXUIElement)
+        let element = ref as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, axMessagingTimeoutSeconds)
+        return element
     }
 
     static func isSecureElement(_ element: AXUIElement) -> Bool {

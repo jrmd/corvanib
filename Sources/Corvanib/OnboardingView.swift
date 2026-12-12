@@ -267,7 +267,7 @@ struct OnboardingView: View {
                             Text("Say something to check the level.").font(.system(size: 12.5)).foregroundStyle(OB.secondary)
                         }
                         Spacer()
-                        LevelBars(level: DebugPreview.state == "granted" ? 0.55 : controller.microphoneLevel, count: 14)
+                        MeteredLevelBars(meter: controller.microphoneLevelMeter, overrideLevel: DebugPreview.state == "granted" ? 0.55 : nil, count: 14)
                     }
                     .padding(14).obCard()
                     HStack(spacing: 12) {
@@ -745,7 +745,7 @@ struct OnboardingView: View {
                     case .toggle: "Listening · press again to paste"
                     case .hybrid: controller.isRecordingLatched ? "Listening · press again to paste" : "Listening · release to paste"
                     }
-                    ListeningHUD(level: DebugPreview.practice == "listening" ? 0.6 : controller.audioLevel, label: listeningLabel)
+                    MeteredListeningHUD(meter: controller.audioLevelMeter, overrideLevel: DebugPreview.practice == "listening" ? 0.6 : nil, label: listeningLabel)
                         .padding(.bottom, 14).transition(.opacity.combined(with: .scale(scale: 0.95)))
                 }
             }
@@ -816,7 +816,7 @@ private enum PermissionState {
 // MARK: - Model row
 
 private struct ModelRow: View {
-    enum RowState { case idle, queued, downloading(Double?, started: Date?), ready }
+    enum RowState: Equatable { case idle, queued, downloading(Double?, started: Date?), ready }
     let symbol: String
     let name: LocalizedStringKey
     /// Composed from the model's own description and its size, so it is shown verbatim.
@@ -870,7 +870,7 @@ private struct ModelRow: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .obCard()
-        .animation(.easeOut(duration: 0.25), value: String(describing: state))
+        .animation(.easeOut(duration: 0.25), value: state)
         // The model picker inside stays reachable, so the row is a group rather than one merged element.
         .accessibilityElement(children: .contain)
     }
@@ -915,6 +915,26 @@ private struct IndeterminateBar: View {
             withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { phase = true }
         }
         .accessibilityHidden(true)
+    }
+}
+
+private struct MeteredLevelBars: View {
+    @ObservedObject var meter: AudioLevelMeter
+    let overrideLevel: Float?
+    let count: Int
+
+    var body: some View {
+        LevelBars(level: overrideLevel ?? meter.level, count: count)
+    }
+}
+
+private struct MeteredListeningHUD: View {
+    @ObservedObject var meter: AudioLevelMeter
+    let overrideLevel: Float?
+    let label: LocalizedStringKey
+
+    var body: some View {
+        ListeningHUD(level: overrideLevel ?? meter.level, label: label)
     }
 }
 

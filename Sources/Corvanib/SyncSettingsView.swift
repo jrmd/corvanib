@@ -2,8 +2,11 @@ import AppKit
 import CorvanibCore
 import SwiftUI
 
-struct SyncSettings: View {
+struct SyncSettingsSections: View {
     @ObservedObject var gitSync: GitSyncController
+    var conspiracyEnabled: Bool = true
+    var quillEnabled: Bool = true
+    var expandRepository: Bool = false
 
     @State private var repoPathDraft: String = ""
     @State private var remoteURLDraft: String = ""
@@ -12,6 +15,15 @@ struct SyncSettings: View {
     @State private var tokenDraft: String = ""
     @State private var tokenErrorMessage: String?
     @State private var isTokenExpanded: Bool = false
+    @State private var isConfigureExpanded: Bool = false
+
+    private var showFullSyncConfiguration: Bool {
+        gitSync.config.isEnabled
+            || conspiracyEnabled
+            || quillEnabled
+            || isConfigureExpanded
+            || !gitSync.unresolvedConflicts.isEmpty
+    }
 
     private var trimmedRemoteDraft: String {
         remoteURLDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -69,22 +81,30 @@ struct SyncSettings: View {
     }
 
     var body: some View {
-        Form {
+        Group {
             statusSection
-            repositorySection
-            contentSection
-            scheduleAndConflictsSection
-            if !gitSync.unresolvedConflicts.isEmpty {
-                conflictsSection
+            if showFullSyncConfiguration {
+                repositorySection
+                contentSection
+                scheduleAndConflictsSection
+                if !gitSync.unresolvedConflicts.isEmpty {
+                    conflictsSection
+                }
             }
         }
-        .formStyle(.grouped)
-        .frame(height: 640)
         .onAppear {
             syncDraftsFromConfig()
             gitSync.pruneDeletedConflicts(persist: true)
             if draftIsHTTPS || gitSync.hasSavedKeychainToken {
                 isTokenExpanded = true
+            }
+            if expandRepository {
+                isConfigureExpanded = true
+            }
+        }
+        .onChange(of: expandRepository) { _, expand in
+            if expand {
+                isConfigureExpanded = true
             }
         }
         .onChange(of: gitSync.config.repositoryPath) { _, newValue in
@@ -143,53 +163,70 @@ struct SyncSettings: View {
             }
             .disabled(!gitSync.isGitAvailable || gitSync.isApplyingSetup)
 
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        Button {
-                            gitSync.syncNow()
-                        } label: {
-                            HStack(spacing: 5) {
-                                if gitSync.isSyncing {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                } else {
-                                    Image(systemName: "arrow.triangle.2.circlepath")
+            if showFullSyncConfiguration {
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            Button {
+                                gitSync.syncNow()
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if gitSync.isSyncing {
+                                        ProgressView()
+                                            .controlSize(.mini)
+                                    } else {
+                                        Image(systemName: "arrow.triangle.2.circlepath")
+                                    }
+                                    Text("Sync Now")
                                 }
-                                Text("Sync Now")
                             }
-                        }
-                        .controlSize(.small)
-                        .disabled(!gitSync.config.isEnabled || gitSync.isSyncing || !gitSync.isGitAvailable)
+                            .controlSize(.small)
+                            .disabled(!gitSync.config.isEnabled || gitSync.isSyncing || !gitSync.isGitAvailable)
 
-                        Button("Open Folder") {
-                            gitSync.revealRepositoryInFinder()
+                            Button("Open Folder") {
+                                gitSync.revealRepositoryInFinder()
+                            }
+                            .controlSize(.small)
                         }
-                        .controlSize(.small)
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        statusIcon
-                            .frame(width: 16)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: statusTitle(at: context.date))
-                                .font(.body)
-                                .foregroundStyle(statusForeground)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if let detail = statusSubtitle {
-                                Text(verbatim: detail)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                    } label: {
+                        HStack(spacing: 8) {
+                            statusIcon
+                                .frame(width: 16)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: statusTitle(at: context.date))
+                                    .font(.body)
+                                    .foregroundStyle(statusForeground)
                                     .lineLimit(2)
                                     .fixedSize(horizontal: false, vertical: true)
+                                if let detail = statusSubtitle {
+                                    Text(verbatim: detail)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }
                     }
                 }
+            } else {
+                LabeledContent {
+                    Button("Configure…") {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            isConfigureExpanded = true
+                        }
+                    }
+                    .controlSize(.small)
+                } label: {
+                    SettingLabel(
+                        title: "Repository & schedule",
+                        subtitle: "Syncs Quill notes and optional Conspiracy meetings to a Git repository."
+                    )
+                }
             }
         } header: {
-            Text("Status")
+            Text("Git Sync")
+                .id("labs-git-sync")
         }
     }
 
@@ -609,7 +646,7 @@ struct SyncSettings: View {
 
                     Spacer(minLength: 8)
 
-                    Button(record.section == .notes ? "Open in Quill" : "Reveal") {
+                    Button(record.section == .notes && quillEnabled ? "Open in Quill" : "Reveal") {
                         gitSync.openConflictInQuill(record)
                     }
                     .controlSize(.small)

@@ -36,18 +36,71 @@ enum OverlayStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// Tabs in the Settings window, used for deep-linking (e.g. opening Sync settings from Quill or Conspiracy).
+/// Tabs in the Settings window, used for deep-linking (e.g. opening Labs/Sync settings from Quill or Conspiracy).
 enum SettingsTab: Int {
     case general = 0
     case models = 1
     case dictionary = 2
-    case sync = 3
+    case labs = 3
     case about = 4
 }
 
 /// The dictation lifecycle the UI switches on; the pipeline's own state carries the error payload.
 enum DictationStatus: Equatable {
     case idle, preparing, listening, transcribing, tidying, rewriting, error
+}
+
+/// Dedicated high-frequency audio-level publisher so 12–47 Hz meter updates only invalidate the tiny
+/// audio-reactive subviews (crow/bars/HUD) instead of broadcasting `objectWillChange` to all 22 `AppController` views.
+@MainActor
+final class AudioLevelMeter: ObservableObject {
+    @Published private(set) var level: Float = 0
+
+    func update(_ newLevel: Float) {
+        let clamped = max(0, min(1, newLevel))
+        guard abs(clamped - level) > 0.004 || (clamped == 0 && level != 0) else { return }
+        level = clamped
+    }
+}
+
+/// Off-main-thread snapshot of model install states and disk sizes so SwiftUI `body` evaluations
+/// in `SettingsView` and `MenuContent` never execute synchronous `FileManager.enumerator` walks.
+struct ModelStorageSnapshot: Equatable, Sendable {
+    var speechBytes: [SpeechModel: Int64] = [:]
+    var installedSpeech: Set<SpeechModel> = []
+    var cleanupBytes: [CleanupModel: Int64] = [:]
+    var installedCleanup: Set<CleanupModel> = []
+    var diarizationBytes: [DiarizationModel: Int64] = [:]
+    var installedDiarization: Set<DiarizationModel> = []
+    var totalBytesUsed: Int64 = 0
+    var hasLoaded = false
+
+    static let empty = ModelStorageSnapshot()
+
+    static func captureOnBackgroundThread() -> ModelStorageSnapshot {
+        var snap = ModelStorageSnapshot()
+        for model in SpeechModel.allCases {
+            if model.isInstalled {
+                snap.installedSpeech.insert(model)
+                snap.speechBytes[model] = model.installedBytes
+            }
+        }
+        for model in CleanupModel.allCases {
+            if model.isInstalled {
+                snap.installedCleanup.insert(model)
+                snap.cleanupBytes[model] = model.installedBytes
+            }
+        }
+        for model in DiarizationModel.allCases {
+            if model.isInstalled {
+                snap.installedDiarization.insert(model)
+                snap.diarizationBytes[model] = model.installedBytes
+            }
+        }
+        snap.totalBytesUsed = ModelStorage.totalBytesUsed
+        snap.hasLoaded = true
+        return snap
+    }
 }
 
 @MainActor
@@ -86,7 +139,8 @@ final class AppController: ObservableObject {
     @Published private(set) var prepareTarget: PrepareProgress.Target?
     @Published private(set) var prepareStage: PrepareProgress.Stage?
     @Published private(set) var prepareFraction: Double?
-    @Published private(set) var audioLevel: Float = 0
+    let audioLevelMeter = AudioLevelMeter()
+    var audioLevel: Float { audioLevelMeter.level }
     @Published private(set) var liveTranscript = "" {
         didSet {
             guard liveTranscript != oldValue else { return }
@@ -95,7 +149,8 @@ final class AppController: ObservableObject {
             }
         }
     }
-    @Published private(set) var microphoneLevel: Float = 0
+    let microphoneLevelMeter = AudioLevelMeter()
+    var microphoneLevel: Float { microphoneLevelMeter.level }
     @Published private(set) var inputDeviceName = String(localized: "Default microphone", comment: "Name shown for the microphone when macOS does not report a device name.")
     @Published var lastResult: DictationResult?
     @Published var cleanupDuration: TimeInterval?
@@ -224,7 +279,48 @@ final class AppController: ObservableObject {
     @Published var dictationLogEntryCount = 0
     @Published var dictationLogByteCount: Int64 = 0
     /// Bumped whenever model files change on disk so views re-read install state and sizes.
-    @Published private(set) var storageRevision = 0
+    @Published private(set) var storageRevision = 0 {
+        didSet { refreshModelStorageSnapshot() }
+    }
+    @Published private(set) var modelStorageSnapshot = ModelStorageSnapshot.empty
+    private var modelStorageRefreshTask: Task<Void, Never>?
+
+    func refreshModelStorageSnapshot() {
+        modelStorageRefreshTask?.cancel()
+        modelStorageRefreshTask = Task { [weak self] in
+            let snapshot = await Task.detached(priority: .utility) {
+                ModelStorageSnapshot.captureOnBackgroundThread()
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            if self.modelStorageSnapshot != snapshot {
+                self.modelStorageSnapshot = snapshot
+            }
+        }
+    }
+
+    func isSpeechModelInstalled(_ model: SpeechModel) -> Bool {
+        modelStorageSnapshot.hasLoaded ? modelStorageSnapshot.installedSpeech.contains(model) : model.isInstalled
+    }
+
+    func speechModelInstalledBytes(_ model: SpeechModel) -> Int64 {
+        modelStorageSnapshot.hasLoaded ? (modelStorageSnapshot.speechBytes[model] ?? 0) : model.installedBytes
+    }
+
+    func isCleanupModelInstalled(_ model: CleanupModel) -> Bool {
+        modelStorageSnapshot.hasLoaded ? modelStorageSnapshot.installedCleanup.contains(model) : model.isInstalled
+    }
+
+    func cleanupModelInstalledBytes(_ model: CleanupModel) -> Int64 {
+        modelStorageSnapshot.hasLoaded ? (modelStorageSnapshot.cleanupBytes[model] ?? 0) : model.installedBytes
+    }
+
+    func isDiarizationModelInstalled(_ model: DiarizationModel) -> Bool {
+        modelStorageSnapshot.hasLoaded ? modelStorageSnapshot.installedDiarization.contains(model) : model.isInstalled
+    }
+
+    func diarizationModelInstalledBytes(_ model: DiarizationModel) -> Int64 {
+        modelStorageSnapshot.hasLoaded ? (modelStorageSnapshot.diarizationBytes[model] ?? 0) : model.installedBytes
+    }
     @Published var cleanupEnabled = AppController.storedCleanupEnabled() {
         didSet {
             guard cleanupEnabled != oldValue else { return }
@@ -295,6 +391,8 @@ final class AppController: ObservableObject {
     var openSettingsHandler: (() -> Void)?
     /// Optional tab selection requested when opening Settings programmatically (e.g. `openSyncSettings()`).
     @Published var requestedSettingsTab: SettingsTab?
+    /// Set when `openSyncSettings()` is called so `LabsSettings` expands and scrolls to Git Sync once.
+    @Published var requestedGitSyncFocus = false
     weak var menuBarWindow: NSWindow?
     private var lastTargetApplication: NSRunningApplication?
     private var workspaceActivationObserver: NSObjectProtocol?
@@ -306,8 +404,14 @@ final class AppController: ObservableObject {
     }
     @Published var showOnboarding = false {
         didSet {
-            if showOnboarding { OnboardingWindowPresenter.shared.show(controller: self) }
-            else { isPracticing = false; stopMicrophoneMeter(); OnboardingWindowPresenter.shared.close() }
+            if showOnboarding {
+                OnboardingWindowPresenter.shared.show(controller: self)
+                ensurePermissionPollingRunning()
+            } else {
+                isPracticing = false
+                stopMicrophoneMeter()
+                OnboardingWindowPresenter.shared.close()
+            }
         }
     }
     @Published private(set) var microphoneGranted = false
@@ -361,6 +465,48 @@ final class AppController: ObservableObject {
                 enqueueFlow { await self.finishRewriteRecording() }
             }
             save(rewriteHotkey, forKey: "rewriteShortcut")
+        }
+    }
+    /// Optional Labs modules that can be individually enabled or disabled in Settings › Labs (off by default).
+    @Published var conspiracyEnabled = CorvanibModule.isEnabled(.conspiracy) {
+        didSet {
+            guard conspiracyEnabled != oldValue else { return }
+            if !conspiracyEnabled && murderMode.isRecording {
+                conspiracyEnabled = true
+                return
+            }
+            CorvanibModule.setEnabled(conspiracyEnabled, for: .conspiracy)
+            DiagnosticLog.log(.settings, "module conspiracy \(conspiracyEnabled ? "on" : "off")")
+            murderModeTrigger.reset()
+            syncSwallowedShortcuts()
+            if !conspiracyEnabled {
+                MurderModeWindowPresenter.shared.close()
+            }
+        }
+    }
+    @Published var talonEnabled = CorvanibModule.isEnabled(.talon) {
+        didSet {
+            guard talonEnabled != oldValue else { return }
+            CorvanibModule.setEnabled(talonEnabled, for: .talon)
+            DiagnosticLog.log(.settings, "module talon \(talonEnabled ? "on" : "off")")
+            screenshotTrigger.reset()
+            syncSwallowedShortcuts()
+            if !talonEnabled {
+                screenshotSession.cancelCapture()
+                screenshotSession.closeEditor()
+            }
+        }
+    }
+    @Published var quillEnabled = CorvanibModule.isEnabled(.quill) {
+        didSet {
+            guard quillEnabled != oldValue else { return }
+            CorvanibModule.setEnabled(quillEnabled, for: .quill)
+            DiagnosticLog.log(.settings, "module quill \(quillEnabled ? "on" : "off")")
+            quillTrigger.reset()
+            syncSwallowedShortcuts()
+            if !quillEnabled {
+                QuillWindowPresenter.shared.close()
+            }
         }
     }
     /// Optional shortcut that opens or focuses the standalone Murder Mode window. Empty until recorded.
@@ -424,7 +570,9 @@ final class AppController: ObservableObject {
     private var murderModeCancellables: Set<AnyCancellable> = []
     private var gitSyncCancellables: Set<AnyCancellable> = []
     /// Hook invoked when the user triggers a screenshot capture from the global shortcut or menu bar.
-    var onScreenshotCaptureRequested: ((ScreenshotCaptureMode) -> Void)?
+    /// The second parameter indicates whether the Corvanib menu bar window was just dismissed and
+    /// capture should wait a beat before snapshotting displays.
+    var onScreenshotCaptureRequested: ((ScreenshotCaptureMode, Bool) -> Void)?
     /// Hook letting an active Screenshot Editor consume global dictation hotkey presses/releases.
     var onGlobalDictationForScreenshotEditor: ((Bool) -> Bool)?
 
@@ -512,7 +660,15 @@ final class AppController: ObservableObject {
 
     private func save(_ shortcut: Shortcut, forKey key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: key)
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey, screenshotHotkey, quillHotkey]
+        syncSwallowedShortcuts()
+    }
+
+    private func syncSwallowedShortcuts() {
+        var shortcuts: [Shortcut] = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey]
+        if conspiracyEnabled { shortcuts.append(murderModeHotkey) }
+        if talonEnabled { shortcuts.append(screenshotHotkey) }
+        if quillEnabled { shortcuts.append(quillHotkey) }
+        hotkeyMonitor?.swallowing = shortcuts
     }
 
     private static func storedScreenshotSaveDirectory() -> URL {
@@ -713,10 +869,14 @@ final class AppController: ObservableObject {
             UserDefaults.standard.set(3, forKey: "onboardingStep")
         }
         hotkeyMonitor = HotkeyMonitor { [weak self] tracker in self?.handleShortcuts(tracker) }
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey, screenshotHotkey, quillHotkey]
+        syncSwallowedShortcuts()
         hotkeyMonitor?.onEscape = { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
+                if MenuBarController.shared.isPresented {
+                    MenuBarController.shared.dismiss()
+                    return
+                }
                 if self.screenshotSession.isCapturing {
                     self.screenshotSession.cancelCapture()
                     return
@@ -743,9 +903,10 @@ final class AppController: ObservableObject {
         }
         observeMemoryPressure()
         BrandAssets.applyDockIcon()
-        appearanceObservation = NSApp.observe(\.effectiveAppearance) { _, _ in Task { @MainActor in BrandAssets.applyDockIcon() } }
+        appearanceObservation = NSApplication.shared.observe(\.effectiveAppearance) { _, _ in Task { @MainActor in BrandAssets.applyDockIcon() } }
         OverlayPresenter.shared.update(controller: self)
-        startPermissionPolling()
+        refreshModelStorageSnapshot()
+        ensurePermissionPollingRunning()
         if let currentFrontmost = NSWorkspace.shared.frontmostApplication,
            currentFrontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             lastTargetApplication = currentFrontmost
@@ -759,7 +920,12 @@ final class AppController: ObservableObject {
             Task { @MainActor in self?.handleActivatedApplication(app) }
         }
         activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.refreshPermissions() }
+            Task { @MainActor in
+                let snapshot = await Task.detached(priority: .utility) {
+                    AppController.readPermissionSnapshot()
+                }.value
+                self?.applyPermissionSnapshot(snapshot)
+            }
         }
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             // An edit made in the last debounce window would otherwise be lost on quit.
@@ -773,21 +939,21 @@ final class AppController: ObservableObject {
         if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-obIsland"), ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
             let name = ProcessInfo.processInfo.arguments[i + 1]
             listeningStartedAt = Date().addingTimeInterval(name == "warning" ? -(DictationPipeline.maximumDuration - 25) : -4)
-            audioLevel = 0.6
+            audioLevelMeter.update(0.6)
             Task { try? await Task.sleep(for: .seconds(2)); OverlayPresenter.shared.debugShow(name, controller: self) }
         }
         if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-obCompactNotch"), ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
             let name = ProcessInfo.processInfo.arguments[i + 1]
             overlayStyle = .compactNotch
             listeningStartedAt = Date().addingTimeInterval(name == "warning" ? -(DictationPipeline.maximumDuration - 25) : -4)
-            audioLevel = 0.6
+            audioLevelMeter.update(0.6)
             Task { try? await Task.sleep(for: .seconds(1.5)); OverlayPresenter.shared.debugShow(name, controller: self, compact: true) }
         }
         if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-obFloater"), ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
             let name = ProcessInfo.processInfo.arguments[i + 1]
             overlayStyle = .floater
             listeningStartedAt = Date().addingTimeInterval(name == "warning" ? -(DictationPipeline.maximumDuration - 25) : -4)
-            audioLevel = 0.6
+            audioLevelMeter.update(0.6)
             Task { try? await Task.sleep(for: .seconds(1.5)); OverlayPresenter.shared.debugShowFloater(name, controller: self) }
         }
         let debugMurderMode: MurderModeController.DebugMode? = {
@@ -861,25 +1027,38 @@ final class AppController: ObservableObject {
     /// The choices that change which code paths dictation takes; none of them identify the user.
     private func logSettings() {
         let speechSummary = speechModel.isCohere ? "\(speechModel.shortName) (\(speechTranscriptMode.rawValue), \(speechLanguage.rawValue))" : speechModel.shortName
-        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · smart context \(smartSpacingAndCasing) · live stream \(liveTextStreamingEnabled) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · alternate shortcut \(!alternateHotkey.isEmpty) · rewrite shortcut \(!rewriteHotkey.isEmpty) · screenshot shortcut \(!screenshotHotkey.isEmpty) · quill shortcut \(!quillHotkey.isEmpty) · dictation log \(dictationLogEnabled) · sounds \(playSounds)")
+        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · smart context \(smartSpacingAndCasing) · live stream \(liveTextStreamingEnabled) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · modules conspiracy=\(conspiracyEnabled) talon=\(talonEnabled) quill=\(quillEnabled) · alternate shortcut \(!alternateHotkey.isEmpty) · rewrite shortcut \(!rewriteHotkey.isEmpty) · screenshot shortcut \(!screenshotHotkey.isEmpty) · quill shortcut \(!quillHotkey.isEmpty) · dictation log \(dictationLogEnabled) · sounds \(playSounds)")
         DiagnosticLog.log(.settings, "models on disk: speech \(speechModel.isInstalled) · clean-up \(cleanupModel.isInstalled) · flagged ready \(modelsReady) · launch at login \(launchAtLogin)")
         DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted) · screen recording \(screenRecordingGranted)")
     }
 
     /// Keeps the fast permission poll running while a window that shows permission state is open.
-    func setPermissionPolling(active: Bool) { permissionPollingActive = active }
+    func setPermissionPolling(active: Bool) {
+        permissionPollingActive = active
+        if active {
+            ensurePermissionPollingRunning()
+        }
+    }
 
-    /// A missing permission is worth a one-second poll; once everything is granted, back off to five.
-    private var needsFastPermissionPolling: Bool { !permissionsReady || showOnboarding || permissionPollingActive }
+    /// Poll only when permissions are still missing or a window displaying live permission state is open.
+    /// Once all permissions are granted and Onboarding/Settings are closed, stop background polling completely
+    /// (activation observer still refreshes asynchronously whenever Corvanib becomes active).
+    private var needsPermissionPolling: Bool { !permissionsReady || showOnboarding || permissionPollingActive }
+
+    private func ensurePermissionPollingRunning() {
+        guard needsPermissionPolling else { return }
+        if permissionPollTask != nil { return }
+        startPermissionPolling()
+    }
 
     private func startPermissionPolling() {
         permissionPollTask?.cancel()
         permissionPollTask = Task { [weak self] in
+            defer { self?.permissionPollTask = nil }
             while !Task.isCancelled {
-                guard let self else { return }
-                let interval = self.needsFastPermissionPolling ? 1.0 : 5.0
-                try? await Task.sleep(for: .seconds(interval))
-                guard !Task.isCancelled else { return }
+                guard let self, self.needsPermissionPolling else { return }
+                try? await Task.sleep(for: .seconds(1.0))
+                guard !Task.isCancelled, self.needsPermissionPolling else { return }
                 // Perform synchronous TCC/IOHID/AX IPC off the main actor so polling never stalls UI or event delivery.
                 let snapshot = await Task.detached(priority: .utility) {
                     AppController.readPermissionSnapshot()
@@ -1054,13 +1233,13 @@ final class AppController: ObservableObject {
         if !pasteRawLast.isEmpty, pasteRawTrigger.update(pasteRawLast, with: tracker) == .pressed {
             Task { @MainActor in self.pasteRawLastDictation() }
         }
-        if !murderModeHotkey.isEmpty, murderModeTrigger.update(murderModeHotkey, with: tracker) == .pressed {
+        if conspiracyEnabled, !murderModeHotkey.isEmpty, murderModeTrigger.update(murderModeHotkey, with: tracker) == .pressed {
             Task { @MainActor in self.toggleMurderMode() }
         }
-        if !screenshotHotkey.isEmpty, screenshotTrigger.update(screenshotHotkey, with: tracker) == .pressed {
-            Task { @MainActor in self.triggerScreenshotCapture(mode: .region) }
+        if talonEnabled, !screenshotHotkey.isEmpty, screenshotTrigger.update(screenshotHotkey, with: tracker) == .pressed {
+            Task { @MainActor in self.triggerScreenshotCapture(mode: .region, fromMenu: false) }
         }
-        if !quillHotkey.isEmpty, quillTrigger.update(quillHotkey, with: tracker) == .pressed {
+        if quillEnabled, !quillHotkey.isEmpty, quillTrigger.update(quillHotkey, with: tracker) == .pressed {
             Task { @MainActor in self.toggleQuill() }
         }
         handleRewriteShortcut(tracker)
@@ -1415,25 +1594,13 @@ final class AppController: ObservableObject {
     }
 
     func closeMenuBarWindowIfOpen() {
-        if let key = NSApp.keyWindow {
-            let root = key.parent ?? key
-            if root === menuBarWindow { root.close() }
-        }
-        if let menuBarWindow, menuBarWindow.isVisible {
-            menuBarWindow.close()
-        }
+        MenuBarController.shared.dismiss()
     }
 
-    /// Orders out the MenuBarExtra popover window without triggering full close teardown
-    /// while Corvanib is activating a workspace window in `.accessory` mode.
+    /// Dismisses the non-activating menu bar popover and clears the status item highlight
+    /// without altering focus on any open workspace window.
     func dismissMenuBarWindowIfOpen() {
-        if let key = NSApp.keyWindow {
-            let root = key.parent ?? key
-            if root === menuBarWindow { root.orderOut(nil) }
-        }
-        if let menuBarWindow, menuBarWindow.isVisible {
-            menuBarWindow.orderOut(nil)
-        }
+        MenuBarController.shared.dismiss()
     }
 
     /// Yields activation back to the app the user was last working in when Corvanib is active without a focused workspace or text field.
@@ -1523,7 +1690,8 @@ final class AppController: ObservableObject {
     }
 
     func openSyncSettings() {
-        requestedSettingsTab = .sync
+        requestedSettingsTab = .labs
+        requestedGitSyncFocus = true
         openSettingsWindow()
     }
 
@@ -1575,6 +1743,10 @@ final class AppController: ObservableObject {
         }
         gitSync.openNoteInQuillHandler = { [weak self] noteID, fileURL in
             guard let self else { return }
+            guard self.quillEnabled else {
+                NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+                return
+            }
             self.openQuill()
             if let noteID {
                 self.quill.openNote(id: noteID, fallbackURL: fileURL)
@@ -1624,14 +1796,16 @@ final class AppController: ObservableObject {
     }
 
     func openMurderMode() {
-        MurderModeWindowPresenter.shared.show(controller: self)
+        guard conspiracyEnabled || murderMode.isRecording else { return }
         dismissMenuBarWindowIfOpen()
+        MurderModeWindowPresenter.shared.show(controller: self)
     }
 
     func startMurderModeMeeting() {
+        guard conspiracyEnabled || murderMode.isRecording else { return }
+        dismissMenuBarWindowIfOpen()
         cancelQuillDictationIfActive()
         MurderModeWindowPresenter.shared.show(controller: self)
-        dismissMenuBarWindowIfOpen()
         // Wait one run-loop turn so the window is visible before the pixel-art crow flock sweeps across it.
         DispatchQueue.main.async { [weak self] in
             self?.murderMode.startMeeting()
@@ -1639,17 +1813,21 @@ final class AppController: ObservableObject {
     }
 
     func toggleMurderMode() {
-        MurderModeWindowPresenter.shared.toggle(controller: self)
+        guard conspiracyEnabled || murderMode.isRecording else { return }
         dismissMenuBarWindowIfOpen()
+        MurderModeWindowPresenter.shared.toggle(controller: self)
     }
 
     var isCustomScreenshotSaveDirectory: Bool {
         screenshotSaveDirectory.standardizedFileURL != AppStorage.shared.defaultScreenshotsDirectory().standardizedFileURL
     }
 
-    func triggerScreenshotCapture(mode: ScreenshotCaptureMode = .region) {
-        dismissMenuBarWindowIfOpen()
-        onScreenshotCaptureRequested?(mode)
+    func triggerScreenshotCapture(mode: ScreenshotCaptureMode = .region, fromMenu: Bool = false) {
+        guard talonEnabled else { return }
+        if fromMenu {
+            dismissMenuBarWindowIfOpen()
+        }
+        onScreenshotCaptureRequested?(mode, fromMenu)
     }
 
     func chooseScreenshotSaveDirectory() {
@@ -1842,10 +2020,13 @@ final class AppController: ObservableObject {
             guard let self else { return }
             switch section {
             case .conspiracy:
+                guard self.conspiracyEnabled || self.murderMode.isRecording else { return }
                 MurderModeWindowPresenter.shared.focus(controller: self, from: sourceApp)
             case .talon:
+                guard self.talonEnabled else { return }
                 self.screenshotSession.focusEditor(from: sourceApp)
             case .quill:
+                guard self.quillEnabled else { return }
                 QuillWindowPresenter.shared.focus(controller: self, from: sourceApp)
             }
             self.dismissMenuBarWindowIfOpen()
@@ -1862,7 +2043,7 @@ final class AppController: ObservableObject {
             }
         }
         manager.onNewQuillNote = { [weak self] sourceApp in
-            guard let self else { return }
+            guard let self, self.quillEnabled else { return }
             QuillWindowPresenter.shared.show(controller: self, from: sourceApp)
             self.dismissMenuBarWindowIfOpen()
             DispatchQueue.main.async { [weak self] in
@@ -2156,7 +2337,7 @@ final class AppController: ObservableObject {
     func openMicrophoneMeter() { if microphoneGranted { startMicrophoneMeter() } }
 
     func stopMicrophoneMeter() {
-        microphoneMeter.stop { [weak self] level in self?.microphoneLevel = level }
+        microphoneMeter.stop { [weak self] level in self?.microphoneLevelMeter.update(level) }
     }
 
     private func startMicrophoneMeter() {
@@ -2164,7 +2345,7 @@ final class AppController: ObservableObject {
             preferredDeviceUID: preferredInputDeviceUID,
             inputDevices: inputDevices,
             onDeviceName: { [weak self] name in self?.inputDeviceName = name },
-            onLevel: { [weak self] level in self?.microphoneLevel = level }
+            onLevel: { [weak self] level in self?.microphoneLevelMeter.update(level) }
         )
     }
 
@@ -2248,7 +2429,7 @@ final class AppController: ObservableObject {
         }
         levelTask = Task {
             let stream = await pipeline.audioLevel
-            for await level in stream { audioLevel = level }
+            for await level in stream { audioLevelMeter.update(level) }
         }
         partialTranscriptTask = Task {
             let stream = await pipeline.partialTranscriptStream
@@ -2287,7 +2468,7 @@ final class AppController: ObservableObject {
                     if pendingQuillDictation != nil {
                         quillTriggerMachine.reset()
                         enqueueFlow { await self.finishQuillDictation() }
-                        return
+                        continue
                     }
                     OverlayPresenter.shared.announce(limit)
                     resetTriggerSessions()

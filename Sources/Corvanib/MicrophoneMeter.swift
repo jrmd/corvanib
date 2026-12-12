@@ -42,15 +42,21 @@ final class MicrophoneMeter {
                 DispatchQueue.main.async { onLevel(scaled) }
             }
             self.engine = engine
-            configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self, weak engine] _ in
                 Task { @MainActor in
-                    guard let self, self.engine === engine else { return }
+                    guard let self, let engine, self.engine === engine else { return }
                     self.start(preferredDeviceUID: preferredDeviceUID, inputDevices: AudioDevices.inputDevices(), onDeviceName: onDeviceName, onLevel: onLevel)
                 }
             }
         } catch {
             onDeviceName(String(localized: "Microphone unavailable", comment: "Shown instead of the microphone name when the input device could not be opened."))
         }
+    }
+
+    deinit {
+        if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
     }
 
     func stop(onLevel: (@MainActor (Float) -> Void)? = nil) {

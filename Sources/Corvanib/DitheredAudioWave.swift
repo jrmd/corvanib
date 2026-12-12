@@ -39,7 +39,7 @@ struct DitheredAudioWave: View {
             let rawLevel = Self.debugLevel(at: now) ?? levelProvider()
             let frame = state.step(rawLevel: rawLevel, time: now, reduceMotion: reduceMotion)
 
-            Canvas(opaque: false, rendersAsynchronously: false) { canvas, size in
+            Canvas(opaque: false, rendersAsynchronously: true) { canvas, size in
                 drawMatrix(in: &canvas, size: size, frame: frame, time: now)
             }
         }
@@ -80,9 +80,27 @@ struct DitheredAudioWave: View {
         let rMid = pitch * 0.32
         let rBright = pitch * 0.36
         let rPeak = pitch * 0.39
+        let useRects = pitch <= 2.2
+        let invT1 = 1.0 / t1
+        let invT2 = 1.0 / t2
+        let invT3 = 1.0 / t3
+        let w2Scale = 0.35 + 0.60 * active
+        let w3Scale = 0.15 + 0.58 * active
+        let invCols = 1.0 / Double(cols)
+        let invRows = 1.0 / Double(rows)
+
+        @inline(__always)
+        func addDot(to path: inout Path, cx: CGFloat, cy: CGFloat, r: CGFloat) {
+            let rect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
+            if useRects {
+                path.addRect(rect)
+            } else {
+                path.addEllipse(in: rect)
+            }
+        }
 
         for c in 0..<cols {
-            let u = (Double(c) + 0.5) / Double(cols)
+            let u = (Double(c) + 0.5) * invCols
             let edgeSin = sin(Double.pi * u)
             // Taper ends cleanly into the centerline while keeping the central 80% wide open for braided loops.
             let env = pow(edgeSin, 0.90)
@@ -97,42 +115,43 @@ struct DitheredAudioWave: View {
             let cx = originX + (CGFloat(c) + 0.5) * pitch
 
             for r in 0..<rows {
-                let v = ((Double(r) + 0.5) / Double(rows)) * 2.0 - 1.0
+                let v = ((Double(r) + 0.5) * invRows) * 2.0 - 1.0
                 let cy = originY + (CGFloat(r) + 0.5) * pitch
 
-                let d1 = (v - w1) / t1
-                let d2 = (v - w2) / t2
-                let d3 = (v - w3) / t3
+                let d1 = (v - w1) * invT1
+                let d2 = (v - w2) * invT2
+                let d3 = (v - w3) * invT3
 
-                let e1 = exp(-(d1 * d1))
-                let e2 = exp(-(d2 * d2)) * (0.35 + 0.60 * active)
-                let e3 = exp(-(d3 * d3)) * (0.15 + 0.58 * active)
+                // Short-circuit exp() when |d| > 2.6 (exp(-6.76) ≈ 0.001, far below 0.14 visibility floor).
+                let e1 = abs(d1) < 2.6 ? exp(-(d1 * d1)) : 0.0
+                let e2 = abs(d2) < 2.6 ? exp(-(d2 * d2)) * w2Scale : 0.0
+                let e3 = abs(d3) < 2.6 ? exp(-(d3 * d3)) * w3Scale : 0.0
 
                 // Additive field: individual ribbons sit around 0.8–1.0, crossing nodes spike >1.2 for bright intersections.
                 let energy = min(1.6, e1 + e2 + e3)
                 let threshold = Self.bayer4[r & 3][c & 3]
 
                 if energy >= 1.12 {
-                    peakPath.addEllipse(in: CGRect(x: cx - rPeak, y: cy - rPeak, width: rPeak * 2, height: rPeak * 2))
+                    addDot(to: &peakPath, cx: cx, cy: cy, r: rPeak)
                 } else if energy >= 0.62 {
-                    brightPath.addEllipse(in: CGRect(x: cx - rBright, y: cy - rBright, width: rBright * 2, height: rBright * 2))
+                    addDot(to: &brightPath, cx: cx, cy: cy, r: rBright)
                 } else if energy >= 0.14 {
                     let norm = (energy - 0.14) / 0.48
                     if norm > threshold {
                         if norm > 0.65 {
-                            brightPath.addEllipse(in: CGRect(x: cx - rBright * 0.92, y: cy - rBright * 0.92, width: rBright * 1.84, height: rBright * 1.84))
+                            addDot(to: &brightPath, cx: cx, cy: cy, r: rBright * 0.92)
                         } else {
-                            midPath.addEllipse(in: CGRect(x: cx - rMid, y: cy - rMid, width: rMid * 2, height: rMid * 2))
+                            addDot(to: &midPath, cx: cx, cy: cy, r: rMid)
                         }
                     } else if norm > threshold * 0.58 {
-                        faintPath.addEllipse(in: CGRect(x: cx - rFaint, y: cy - rFaint, width: rFaint * 2, height: rFaint * 2))
+                        addDot(to: &faintPath, cx: cx, cy: cy, r: rFaint)
                     } else if edgeSin > 0.12 {
-                        bgPath.addEllipse(in: CGRect(x: cx - rBg, y: cy - rBg, width: rBg * 2, height: rBg * 2))
+                        addDot(to: &bgPath, cx: cx, cy: cy, r: rBg)
                     }
                 } else if edgeSin > 0.12 {
                     // Subtle backlit dot grid visible inside the dark braided pockets.
                     if edgeSin > 0.35 || threshold < edgeSin * 2.2 {
-                        bgPath.addEllipse(in: CGRect(x: cx - rBg, y: cy - rBg, width: rBg * 2, height: rBg * 2))
+                        addDot(to: &bgPath, cx: cx, cy: cy, r: rBg)
                     }
                 }
             }
@@ -157,10 +176,16 @@ struct DitheredAudioWave: View {
         }
     }
 
+    #if DEBUG
+    private static let isDebugPreview: Bool = {
+        let args = ProcessInfo.processInfo.arguments
+        return args.contains("-obIsland") || args.contains("-obCompactNotch") || args.contains("-obFloater")
+    }()
+    #endif
+
     private static func debugLevel(at time: TimeInterval) -> Float? {
         #if DEBUG
-        let args = ProcessInfo.processInfo.arguments
-        guard args.contains("-obIsland") || args.contains("-obCompactNotch") || args.contains("-obFloater") else { return nil }
+        guard isDebugPreview else { return nil }
         // Synthetic speech cadence with clear silent pauses and expressive syllable peaks.
         let gate = sin(time * 1.4) > -0.25 ? 1.0 : 0.0
         let syllable = max(0, sin(time * 6.5) * 0.5 + sin(time * 3.1) * 0.4 + 0.35)

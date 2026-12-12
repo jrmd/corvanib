@@ -126,15 +126,25 @@ struct CorvidFlockTransitionOverlay: View {
         var darkPath = Path()
         let invW = 1.0 / Double(max(1, size.width))
         let invH = 1.0 / Double(max(1, size.height))
+        let widthD = Double(max(1, size.width))
+        let stepD = Double(step)
 
         for r in 0..<rows {
             let y = CGFloat(r) * step
             let ny = Double(y) * invH
             let bayerRow = Self.bayer4[r & 3]
-            for c in 0..<cols {
+            // diag = (nx + 1 - ny) * 0.5 in [waveCenter - halfWidth, waveCenter + halfWidth]
+            // => nx in [2*(waveCenter - halfWidth) - (1 - ny), 2*(waveCenter + halfWidth) - (1 - ny)]
+            let oneMinusNy = 1.0 - ny
+            let minNx = 2.0 * (waveCenter - halfWidth) - oneMinusNy
+            let maxNx = 2.0 * (waveCenter + halfWidth) - oneMinusNy
+            let cStart = max(0, Int(floor(minNx * widthD / stepD)))
+            let cEnd = min(cols - 1, Int(ceil(maxNx * widthD / stepD)))
+            guard cStart <= cEnd else { continue }
+            for c in cStart...cEnd {
                 let x = CGFloat(c) * step
                 let nx = Double(x) * invW
-                let diag = (nx + (1.0 - ny)) * 0.5
+                let diag = (nx + oneMinusNy) * 0.5
                 let dist = abs(diag - waveCenter)
                 guard dist < halfWidth else { continue }
 
@@ -234,13 +244,12 @@ struct CorvidFlockTransitionOverlay: View {
         alpha: Double,
         in context: inout GraphicsContext
     ) {
-        context.drawLayer { layer in
-            layer.opacity = alpha
-            layer.translateBy(x: position.x, y: position.y)
-            layer.rotate(by: .radians(angle))
-            let rect = CGRect(x: -size * 0.5, y: -size * 0.5, width: size, height: size)
-            layer.draw(sprite, in: rect)
-        }
+        var copy = context
+        copy.opacity = alpha
+        copy.translateBy(x: position.x, y: position.y)
+        copy.rotate(by: .radians(angle))
+        let rect = CGRect(x: -size * 0.5, y: -size * 0.5, width: size, height: size)
+        copy.draw(sprite, in: rect)
     }
 }
 

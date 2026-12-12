@@ -358,20 +358,32 @@ final class FloaterModel: ObservableObject {
         return activeBarRect.union(activeCrowRect)
     }
 
-    /// Tight tracking rect matching the visible corvid silhouette (or active bar + perched corvid).
-    var trackingRect: NSRect {
+    /// Tight interactive hit rects (in AppKit bottom-left panel coordinates).
+    /// Outside these rects, the panel sets `ignoresMouseEvents = true` so clicks, scrolling,
+    /// hover, and cursor changes pass straight through to underlying apps.
+    var hitRects: [NSRect] {
+        let crowHit = (phase == .hidden ? restingCrowRect : activeCrowRect)
+            .insetBy(dx: badgeSize * 0.08, dy: badgeSize * 0.06)
         if phase == .hidden {
-            return restingCrowRect.insetBy(dx: badgeSize * 0.11, dy: badgeSize * 0.09)
+            return [crowHit]
         }
-        return visiblePillRect
+        return [crowHit, activeBarRect]
     }
 
-    /// Exact clickable rect; outside this rect, clicks pass straight through to underlying apps.
-    var hitRect: NSRect {
+    /// Tight hover tracking rects matching the visible corvid silhouette (plus the active bar when shown).
+    var trackingRects: [NSRect] {
         if phase == .hidden {
-            return restingCrowRect.insetBy(dx: badgeSize * 0.08, dy: badgeSize * 0.06)
+            return [restingCrowRect.insetBy(dx: badgeSize * 0.11, dy: badgeSize * 0.09)]
         }
-        return visiblePillRect
+        return hitRects
+    }
+
+    func containsHitPoint(_ point: NSPoint) -> Bool {
+        hitRects.contains { $0.contains(point) }
+    }
+
+    func containsTrackingPoint(_ point: NSPoint) -> Bool {
+        trackingRects.contains { $0.contains(point) }
     }
 
     private static let workingFont = NSFont.systemFont(ofSize: 13, weight: .medium)
@@ -387,13 +399,13 @@ private final class NonActivatingFloaterPanel: NSPanel {
 }
 
 private final class FloaterHostingView<Content: View>: NSHostingView<Content>, NSMenuDelegate {
-    var hitRectProvider: () -> NSRect = { .zero }
-    var trackingRectProvider: () -> NSRect = { .zero }
-    var onHoverChange: (Bool) -> Void = { _ in }
+    var hitTestPredicate: (NSPoint) -> Bool = { _ in false }
+    var trackingRectsProvider: () -> [NSRect] = { [] }
+    var onPointerActivity: () -> Void = {}
     var contextMenuProvider: () -> NSMenu? = { nil }
     var onContextMenuOpenChange: (Bool) -> Void = { _ in }
 
-    private var pillTrackingArea: NSTrackingArea?
+    private var pillTrackingAreas: [NSTrackingArea] = []
 
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -407,7 +419,7 @@ private final class FloaterHostingView<Content: View>: NSHostingView<Content>, N
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         // `hitTest(_:)` receives `point` in the superview's (unflipped window) coordinate space.
-        guard hitRectProvider().contains(point) else { return nil }
+        guard hitTestPredicate(point) else { return nil }
         return super.hitTest(point)
     }
 
@@ -417,49 +429,47 @@ private final class FloaterHostingView<Content: View>: NSHostingView<Content>, N
     }
 
     func refreshTrackingArea() {
-        if let pillTrackingArea { removeTrackingArea(pillTrackingArea) }
-        let rect = viewRect(fromWindowRect: trackingRectProvider())
-        var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .mouseMoved, .activeAlways]
-        if let window {
-            let local = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
-            if rect.contains(local) {
+        for area in pillTrackingAreas { removeTrackingArea(area) }
+        pillTrackingAreas.removeAll()
+        let localMouse = window.map { convert($0.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil) }
+        for windowRect in trackingRectsProvider() {
+            let rect = viewRect(fromWindowRect: windowRect)
+            var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .mouseMoved, .activeAlways]
+            if let localMouse, rect.contains(localMouse) {
                 options.insert(.assumeInside)
             }
+            let area = NSTrackingArea(rect: rect, options: options, owner: self, userInfo: nil)
+            addTrackingArea(area)
+            pillTrackingAreas.append(area)
         }
-        let area = NSTrackingArea(rect: rect, options: options, owner: self, userInfo: nil)
-        addTrackingArea(area)
-        pillTrackingArea = area
     }
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
         // Ignore NSHostingView's own internal full-bounds tracking area so wiggling the mouse nearby never triggers hover.
-        guard event.trackingArea === pillTrackingArea else { return }
-        let local = convert(event.locationInWindow, from: nil)
-        if viewRect(fromWindowRect: trackingRectProvider()).contains(local) {
-            onHoverChange(true)
-        }
+        guard let area = event.trackingArea, pillTrackingAreas.contains(where: { $0 === area }) else { return }
+        onPointerActivity()
     }
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         // `event.trackingArea` is only valid on mouseEntered/mouseExited/cursorUpdate; calling it on mouseMoved throws NSInternalInconsistencyException.
-        let local = convert(event.locationInWindow, from: nil)
-        onHoverChange(viewRect(fromWindowRect: trackingRectProvider()).contains(local))
+        onPointerActivity()
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        guard event.trackingArea === pillTrackingArea else { return }
-        onHoverChange(false)
+        guard let area = event.trackingArea, pillTrackingAreas.contains(where: { $0 === area }) else { return }
+        onPointerActivity()
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        let local = convert(event.locationInWindow, from: nil)
-        guard viewRect(fromWindowRect: hitRectProvider()).contains(local), let menu = contextMenuProvider() else {
+        let windowPoint = event.locationInWindow
+        guard hitTestPredicate(windowPoint), let menu = contextMenuProvider() else {
             super.rightMouseDown(with: event)
             return
         }
+        let local = convert(windowPoint, from: nil)
         menu.delegate = self
         menu.popUp(positioning: nil, at: local, in: self)
     }
@@ -493,12 +503,17 @@ final class FloatingPillController: NSObject {
     private var dragBadgeOffset = CGPoint.zero
     private var currentDragBadgeOrigin: NSPoint?
     private var screenObserver: NSObjectProtocol?
+    private var activeSpaceObserver: NSObjectProtocol?
+    private var mouseMonitors: [Any] = []
+    private var isMousePressedInPanel = false
     private var keepAppActiveAfterMenu = false
 
     var onDismissTimerPauseChange: ((Bool) -> Void)?
 
     deinit {
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        if let activeSpaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(activeSpaceObserver) }
+        for monitor in mouseMonitors { NSEvent.removeMonitor(monitor) }
     }
 
     func activate(controller: AppController, screen: NSScreen?) {
@@ -511,7 +526,9 @@ final class FloatingPillController: NSObject {
         if !panel.isVisible {
             panel.orderFrontRegardless()
         }
+        installMouseMonitors()
         hostingView?.refreshTrackingArea()
+        syncMouseInteraction()
     }
 
     func updateSize(_ size: FloaterSize, screen: NSScreen?) {
@@ -527,15 +544,22 @@ final class FloatingPillController: NSObject {
     }
 
     func deactivate() {
+        removeMouseMonitors()
         hoverCollapseTask?.cancel()
+        hoverCollapseTask = nil
         pasteCelebrationTask?.cancel()
+        isMousePressedInPanel = false
         model.isHovered = false
         model.isDragging = false
         model.isContextMenuOpen = false
         model.isCelebratingPaste = false
         model.livePreview = ""
         model.phase = .hidden
+        panel?.ignoresMouseEvents = true
         panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel = nil
+        hostingView = nil
     }
 
     func updateLivePreview(_ text: String) {
@@ -543,8 +567,10 @@ final class FloatingPillController: NSObject {
         let sizeChanged = model.livePreview.isEmpty != text.isEmpty
         model.livePreview = text
         if sizeChanged {
+            syncMouseInteraction()
             DispatchQueue.main.async { [weak self] in
                 self?.hostingView?.refreshTrackingArea()
+                self?.syncMouseInteraction()
             }
         }
     }
@@ -564,11 +590,14 @@ final class FloatingPillController: NSObject {
                 positionPanel(on: screen, animated: false)
             }
         }
+        installMouseMonitors()
         pasteCelebrationTask?.cancel()
         model.isCelebratingPaste = false
         model.phase = phase
+        syncMouseInteraction()
         DispatchQueue.main.async { [weak self] in
             self?.hostingView?.refreshTrackingArea()
+            self?.syncMouseInteraction()
         }
     }
 
@@ -577,9 +606,10 @@ final class FloatingPillController: NSObject {
         model.livePreview = ""
         model.phase = .hidden
         model.isCelebratingPaste = true
+        syncMouseInteraction()
         DispatchQueue.main.async { [weak self] in
             self?.hostingView?.refreshTrackingArea()
-            self?.recheckHoverUnderPointer()
+            self?.syncMouseInteraction()
         }
         pasteCelebrationTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(1100))
@@ -591,8 +621,10 @@ final class FloatingPillController: NSObject {
     func returnToRest() {
         model.livePreview = ""
         model.phase = .hidden
+        syncMouseInteraction()
         DispatchQueue.main.async { [weak self] in
             self?.hostingView?.refreshTrackingArea()
+            self?.syncMouseInteraction()
         }
     }
 
@@ -607,6 +639,7 @@ final class FloatingPillController: NSObject {
     #if DEBUG
     func debugForceHover(_ hovered: Bool) {
         hoverCollapseTask?.cancel()
+        hoverCollapseTask = nil
         model.isHovered = hovered
         hostingView?.refreshTrackingArea()
     }
@@ -619,8 +652,10 @@ final class FloatingPillController: NSObject {
         let mouse = NSEvent.mouseLocation
         if !model.isDragging {
             hoverCollapseTask?.cancel()
+            hoverCollapseTask = nil
             model.isDragging = true
             model.suppressNextClick = true
+            panel.ignoresMouseEvents = false
             onDismissTimerPauseChange?(true)
 
             let badgeRect = FloaterModel.restingBadgeRectInPanel(badgeSize: model.badgeSize, horizontal: model.horizontalAnchor, vertical: model.verticalAnchor)
@@ -686,17 +721,109 @@ final class FloatingPillController: NSObject {
         }
 
         // Release click suppression on the next run-loop turn so any button receiving this same mouseUp ignores it.
+        isMousePressedInPanel = false
         DispatchQueue.main.async { [weak self] in
             self?.model.suppressNextClick = false
             guard let self else { return }
             self.hostingView?.refreshTrackingArea()
-            self.recheckHoverUnderPointer()
+            self.syncMouseInteraction()
             self.controller?.restoreTargetApplicationNow()
             self.onDismissTimerPauseChange?(self.model.isHovered || self.model.isContextMenuOpen)
         }
     }
 
     // MARK: Internals
+
+    private func installMouseMonitors() {
+        guard mouseMonitors.isEmpty else { return }
+        let globalMask: NSEvent.EventTypeMask = [
+            .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+            .leftMouseUp, .rightMouseUp, .otherMouseUp
+        ]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: globalMask, handler: { [weak self] event in
+            self?.handleMouseEvent(event, isLocal: false)
+        }) {
+            mouseMonitors.append(global)
+        }
+
+        let localMask: NSEvent.EventTypeMask = [
+            .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+            .leftMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp
+        ]
+        if let local = NSEvent.addLocalMonitorForEvents(matching: localMask, handler: { [weak self] event in
+            self?.handleMouseEvent(event, isLocal: true)
+            return event
+        }) {
+            mouseMonitors.append(local)
+        }
+    }
+
+    private func removeMouseMonitors() {
+        for monitor in mouseMonitors { NSEvent.removeMonitor(monitor) }
+        mouseMonitors.removeAll()
+    }
+
+    private func handleMouseEvent(_ event: NSEvent, isLocal: Bool) {
+        switch event.type {
+        case .leftMouseDown:
+            if isLocal, event.window === panel, model.containsHitPoint(event.locationInWindow) {
+                isMousePressedInPanel = true
+            }
+            syncMouseInteraction()
+        case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            let mask = (event.buttonNumber >= 0 && event.buttonNumber < Int.bitWidth) ? (1 << event.buttonNumber) : 0
+            let remainingButtons = NSEvent.pressedMouseButtons & ~mask
+            if remainingButtons == 0 || event.type == .leftMouseUp {
+                isMousePressedInPanel = false
+            }
+            syncMouseInteraction(pressedMouseButtons: remainingButtons)
+        case .mouseMoved:
+            // Ultra-fast resting exit: 99%+ of global pointer moves are far outside the panel while idle.
+            if let panel,
+               panel.ignoresMouseEvents,
+               !model.isHovered,
+               !model.isDragging,
+               !model.isContextMenuOpen,
+               !isMousePressedInPanel,
+               !panel.frame.contains(NSEvent.mouseLocation) {
+                return
+            }
+            syncMouseInteraction()
+        default:
+            syncMouseInteraction()
+        }
+    }
+
+    /// Dynamically toggles `panel.ignoresMouseEvents` so only the visible companion sprite and active bar
+    /// capture pointer events; every transparent pixel of the 440×248 panel passes clicks, scrolls,
+    /// hover, and cursor changes straight through to underlying apps.
+    private func syncMouseInteraction(
+        at screenPoint: NSPoint = NSEvent.mouseLocation,
+        pressedMouseButtons: Int = NSEvent.pressedMouseButtons
+    ) {
+        guard let panel, panel.isVisible else { return }
+        if pressedMouseButtons == 0 {
+            isMousePressedInPanel = false
+        }
+
+        let frame = panel.frame
+        let insidePanel = frame.contains(screenPoint)
+        let localPoint = NSPoint(x: screenPoint.x - frame.minX, y: screenPoint.y - frame.minY)
+        let insideHit = insidePanel && model.containsHitPoint(localPoint)
+        let insideTracking = insidePanel && model.containsTrackingPoint(localPoint)
+
+        let externalButtonHeld = pressedMouseButtons != 0 && !isMousePressedInPanel && !model.isDragging
+        let shouldCaptureMouse = model.isDragging || model.isContextMenuOpen || isMousePressedInPanel || (insideHit && !externalButtonHeld)
+        let desiredIgnores = !shouldCaptureMouse
+
+        if panel.ignoresMouseEvents != desiredIgnores {
+            panel.ignoresMouseEvents = desiredIgnores
+        }
+
+        if !model.isDragging && !model.isContextMenuOpen {
+            handleHoverChange(insideTracking && !externalButtonHeld)
+        }
+    }
 
     private func panelOrigin(
         for badgeOrigin: NSPoint,
@@ -724,7 +851,8 @@ final class FloatingPillController: NSObject {
         p.hasShadow = false
         p.level = .statusBar + 2
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        p.ignoresMouseEvents = false
+        p.ignoresMouseEvents = true
+        p.acceptsMouseMovedEvents = true
         p.hidesOnDeactivate = false
         p.isFloatingPanel = true
         p.worksWhenModal = true
@@ -740,9 +868,9 @@ final class FloatingPillController: NSObject {
         )
         let host = FloaterHostingView(rootView: rootView)
         host.frame = NSRect(origin: .zero, size: size)
-        host.hitRectProvider = { [weak self] in self?.model.hitRect ?? .zero }
-        host.trackingRectProvider = { [weak self] in self?.model.trackingRect ?? .zero }
-        host.onHoverChange = { [weak self] hovering in self?.handleHoverChange(hovering) }
+        host.hitTestPredicate = { [weak self] point in self?.model.containsHitPoint(point) ?? false }
+        host.trackingRectsProvider = { [weak self] in self?.model.trackingRects ?? [] }
+        host.onPointerActivity = { [weak self] in self?.syncMouseInteraction() }
         host.contextMenuProvider = { [weak self] in self?.buildContextMenu() }
         host.onContextMenuOpenChange = { [weak self] open in self?.handleContextMenuOpen(open) }
 
@@ -761,11 +889,22 @@ final class FloatingPillController: NSObject {
                 self.positionPanel(on: screen, animated: false)
             }
         }
+
+        activeSpaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.syncMouseInteraction()
+            }
+        }
     }
 
     private func handleHoverChange(_ hovering: Bool) {
         if hovering {
             hoverCollapseTask?.cancel()
+            hoverCollapseTask = nil
             if !model.isHovered {
                 model.isHovered = true
                 hostingView?.refreshTrackingArea()
@@ -773,23 +912,18 @@ final class FloatingPillController: NSObject {
             }
         } else {
             guard model.isHovered else { return }
-            hoverCollapseTask?.cancel()
+            // Keep an already-running collapse countdown rather than resetting it on every mouse move elsewhere.
+            guard hoverCollapseTask == nil else { return }
             hoverCollapseTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(180))
-                guard !Task.isCancelled, let self, !self.model.isDragging, !self.model.isContextMenuOpen else { return }
+                guard !Task.isCancelled, let self else { return }
+                self.hoverCollapseTask = nil
+                guard !self.model.isDragging, !self.model.isContextMenuOpen else { return }
                 self.model.isHovered = false
                 self.hostingView?.refreshTrackingArea()
+                self.syncMouseInteraction()
                 self.onDismissTimerPauseChange?(false)
             }
-        }
-    }
-
-    private func recheckHoverUnderPointer() {
-        guard let panel else { return }
-        let mouse = NSEvent.mouseLocation
-        let local = NSPoint(x: mouse.x - panel.frame.minX, y: mouse.y - panel.frame.minY)
-        if !model.trackingRect.contains(local) {
-            handleHoverChange(false)
         }
     }
 
@@ -797,10 +931,12 @@ final class FloatingPillController: NSObject {
         model.isContextMenuOpen = open
         if open {
             keepAppActiveAfterMenu = false
+        } else {
+            isMousePressedInPanel = false
         }
+        syncMouseInteraction()
         onDismissTimerPauseChange?(open || model.isHovered || model.isDragging)
         if !open {
-            recheckHoverUnderPointer()
             // Defer checking `keepAppActiveAfterMenu` to the next runloop turn because AppKit
             // delivers `menuDidClose(_:)` BEFORE invoking the chosen NSMenuItem's action selector
             // (which sets `keepAppActiveAfterMenu = true` for Conspiracy, Quill, or Settings).
@@ -855,6 +991,7 @@ final class FloatingPillController: NSObject {
         } else {
             panel.setFrameOrigin(targetOrigin)
             hostingView?.refreshTrackingArea()
+            syncMouseInteraction()
         }
     }
 
@@ -868,6 +1005,7 @@ final class FloatingPillController: NSObject {
         } completionHandler: { [weak self] in
             Task { @MainActor in
                 self?.hostingView?.refreshTrackingArea()
+                self?.syncMouseInteraction()
             }
         }
     }
@@ -915,31 +1053,35 @@ final class FloatingPillController: NSObject {
                 action: #selector(menuToggleDictation)
             )
             menu.addItem(startItem)
-            let meetingItem = makeMenuItem(
-                title: controller.murderMode.isRecording
-                    ? String(localized: "Show Active Meeting…", comment: "Context menu item to bring up an ongoing Conspiracy recording.")
-                    : String(localized: "Start Conspiracy Meeting", comment: "Context menu item on the floating companion to start a new Conspiracy meeting."),
-                symbol: "waveform.and.person.filled",
-                action: #selector(menuStartMurderModeMeeting)
-            )
-            if let conspiracyIcon = Self.pixelMenuIcon(named: "MurderModeIcon", pointSize: 16) {
-                meetingItem.image = conspiracyIcon
+            if controller.conspiracyEnabled || controller.murderMode.isRecording {
+                let meetingItem = makeMenuItem(
+                    title: controller.murderMode.isRecording
+                        ? String(localized: "Show Active Meeting…", comment: "Context menu item to bring up an ongoing Conspiracy recording.")
+                        : String(localized: "Start Conspiracy Meeting", comment: "Context menu item on the floating companion to start a new Conspiracy meeting."),
+                    symbol: "waveform.and.person.filled",
+                    action: #selector(menuStartMurderModeMeeting)
+                )
+                if let conspiracyIcon = Self.pixelMenuIcon(named: "MurderModeIcon", pointSize: 16) {
+                    meetingItem.image = conspiracyIcon
+                }
+                menu.addItem(meetingItem)
             }
-            menu.addItem(meetingItem)
-            let quillOpenItem = makeMenuItem(
-                title: String(localized: "Open Quill", comment: "Context menu item on the floating companion to open the Quill notes window."),
-                symbol: "doc.text",
-                action: #selector(menuOpenQuill)
-            )
-            quillOpenItem.image = PixelQuillIcon.nsImage(pointSize: 16)
-            menu.addItem(quillOpenItem)
-            let quillVoiceItem = makeMenuItem(
-                title: String(localized: "New Voice Note", comment: "Context menu item on the floating companion to create a new Quill voice note and start dictating."),
-                symbol: "mic.badge.plus",
-                action: #selector(menuNewQuillVoiceNote)
-            )
-            quillVoiceItem.image = PixelQuillIcon.nsImage(pointSize: 16)
-            menu.addItem(quillVoiceItem)
+            if controller.quillEnabled {
+                let quillOpenItem = makeMenuItem(
+                    title: String(localized: "Open Quill", comment: "Context menu item on the floating companion to open the Quill notes window."),
+                    symbol: "doc.text",
+                    action: #selector(menuOpenQuill)
+                )
+                quillOpenItem.image = PixelQuillIcon.nsImage(pointSize: 16)
+                menu.addItem(quillOpenItem)
+                let quillVoiceItem = makeMenuItem(
+                    title: String(localized: "New Voice Note", comment: "Context menu item on the floating companion to create a new Quill voice note and start dictating."),
+                    symbol: "mic.badge.plus",
+                    action: #selector(menuNewQuillVoiceNote)
+                )
+                quillVoiceItem.image = PixelQuillIcon.nsImage(pointSize: 16)
+                menu.addItem(quillVoiceItem)
+            }
         case .preparing:
             let busyItem = NSMenuItem(
                 title: String(localized: "Preparing Models…", comment: "Disabled context menu item while local models load."),
@@ -1060,7 +1202,16 @@ final class FloatingPillController: NSObject {
         return item
     }
 
+    private struct MenuIconKey: Hashable {
+        let assetName: String
+        let pointSize: Int
+    }
+
+    private static var cachedPixelMenuIcons: [MenuIconKey: NSImage] = [:]
+
     private static func pixelMenuIcon(named assetName: String, pointSize: CGFloat) -> NSImage? {
+        let key = MenuIconKey(assetName: assetName, pointSize: Int((pointSize * 10).rounded()))
+        if let cached = cachedPixelMenuIcons[key] { return cached }
         guard let source = NSImage(named: NSImage.Name(assetName)) else { return nil }
         let targetSize = NSSize(width: pointSize, height: pointSize)
         let rendered = NSImage(size: targetSize, flipped: false) { rect in
@@ -1069,6 +1220,7 @@ final class FloatingPillController: NSObject {
             return true
         }
         rendered.isTemplate = false
+        cachedPixelMenuIcons[key] = rendered
         return rendered
     }
 
@@ -1228,12 +1380,12 @@ struct FloatingPillView: View {
         .buttonStyle(FloaterPressButtonStyle())
         .frame(width: crowRect.width, height: crowRect.height)
         .overlay {
-            CrowPizazzOverlay(
+            MeteredCrowPizazzOverlay(
                 phase: model.phase,
                 isHovered: model.isHovered,
                 isDragging: model.isDragging,
                 isCelebratingPaste: model.isCelebratingPaste,
-                audioLevel: controller.audioLevel,
+                meter: controller.audioLevelMeter,
                 crowOriginOffset: .zero,
                 species: model.corvidSpecies
             )
@@ -1259,9 +1411,9 @@ struct FloatingPillView: View {
             shape
                 .fill(surfaceFill)
                 .overlay(
-                    FloaterBayerSurface(
+                    MeteredFloaterBayerSurface(
                         phase: model.phase,
-                        audioLevel: controller.audioLevel,
+                        meter: controller.audioLevelMeter,
                         crowOnRight: crowOnRight
                     )
                     .clipShape(shape)
@@ -1332,12 +1484,12 @@ struct FloatingPillView: View {
     }
 
     private func companionCrow(size: CGFloat, facingLeft: Bool, showGroundShadow: Bool = false) -> some View {
-        LivingPixelCrow(
+        MeteredLivingPixelCrow(
             phase: model.phase,
             isHovered: model.isHovered,
             isDragging: model.isDragging,
             isCelebratingPaste: model.isCelebratingPaste,
-            audioLevel: controller.audioLevel,
+            meter: controller.audioLevelMeter,
             facingLeft: facingLeft,
             size: size,
             species: model.corvidSpecies,

@@ -15,14 +15,17 @@ extension AppController {
                 } else {
                     DockPresence.release(.screenshotEditor)
                 }
+            },
+            onCaptureOverlayPresented: { [weak self] in
+                self?.dismissMenuBarWindowIfOpen()
             }
         )
     }
 
     func configureScreenshots() {
         let session = screenshotSession
-        onScreenshotCaptureRequested = { [weak session] mode in
-            session?.startCapture(mode: mode)
+        onScreenshotCaptureRequested = { [weak session] mode, waitForMenuDismissal in
+            session?.startCapture(mode: mode, waitForMenuDismissal: waitForMenuDismissal)
         }
         onGlobalDictationForScreenshotEditor = { [weak session] pressed in
             session?.handleGlobalDictationHotkey(pressed: pressed) ?? false
