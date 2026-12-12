@@ -115,6 +115,20 @@ final class QuillController: ObservableObject {
 
     // MARK: - Internal State
 
+    private enum NavigationHistoryMode {
+        /// Direct selection (sidebar, external open): clears back/forward stacks.
+        case reset
+        /// Reference traversal (wikilink or backlink): pushes current note onto back stack.
+        case push
+        /// History stepping (`goBack` / `goForward`): leaves stacks as managed by the caller.
+        case preserve
+    }
+
+    private struct PendingNoteSwitch {
+        let id: UUID
+        let historyMode: NavigationHistoryMode
+    }
+
     private var fullTextByID: [UUID: String] = [:]
     private var hasLoadedOnce = false
     private var watcherTask: Task<Void, Never>?
@@ -122,7 +136,7 @@ final class QuillController: ObservableObject {
     private var noticeTask: Task<Void, Never>?
     private var tidyTask: Task<Void, Never>?
     private var lastSavedMarkdownByURL: [URL: String] = [:]
-    private var pendingNoteSwitchAfterDictation: UUID?
+    private var pendingNoteSwitchAfterDictation: PendingNoteSwitch?
 
     init(store: NoteStore = NoteStore(), dictionary: DictionaryStore) {
         self.store = store
@@ -317,13 +331,13 @@ final class QuillController: ObservableObject {
     func openNote(id: UUID, fallbackURL: URL? = nil) {
         ensureLoaded()
         if notes.contains(where: { $0.id == id }) {
-            selectNote(id, recordHistory: true)
+            selectNote(id)
             return
         }
         if let fallbackURL {
             let standardized = fallbackURL.standardizedFileURL
             if let match = notes.first(where: { $0.fileURL.standardizedFileURL == standardized }) {
-                selectNote(match.id, recordHistory: true)
+                selectNote(match.id)
                 return
             }
         }
@@ -331,11 +345,11 @@ final class QuillController: ObservableObject {
             guard let self else { return }
             await self.reloadFromDisk(preferSelecting: id, selectFirstIfNeeded: false)
             if self.notes.contains(where: { $0.id == id }) {
-                self.selectNote(id, recordHistory: true)
+                self.selectNote(id)
             } else if let fallbackURL {
                 let standardized = fallbackURL.standardizedFileURL
                 if let match = self.notes.first(where: { $0.fileURL.standardizedFileURL == standardized }) {
-                    self.selectNote(match.id, recordHistory: true)
+                    self.selectNote(match.id)
                 }
             }
         }
@@ -346,14 +360,14 @@ final class QuillController: ObservableObject {
         ensureLoaded()
         let standardized = fileURL.standardizedFileURL
         if let match = notes.first(where: { $0.fileURL.standardizedFileURL == standardized }) {
-            selectNote(match.id, recordHistory: true)
+            selectNote(match.id)
             return
         }
         Task { [weak self] in
             guard let self else { return }
             await self.reloadFromDisk(selectFirstIfNeeded: false)
             if let match = self.notes.first(where: { $0.fileURL.standardizedFileURL == standardized }) {
-                self.selectNote(match.id, recordHistory: true)
+                self.selectNote(match.id)
             }
         }
     }
@@ -451,18 +465,27 @@ final class QuillController: ObservableObject {
 
     // MARK: - Note Selection & CRUD
 
-    func selectNote(_ id: UUID, recordHistory: Bool = true) {
+    func selectNote(_ id: UUID, recordHistory: Bool = false) {
+        selectNote(id, historyMode: recordHistory ? .push : .reset)
+    }
+
+    private func selectNote(_ id: UUID, historyMode: NavigationHistoryMode) {
         guard selectedNoteID != id || activeDocument?.id != id else { return }
         if isDictating {
             // Commit the in-progress voice dictation into the current note before switching.
-            pendingNoteSwitchAfterDictation = id
+            pendingNoteSwitchAfterDictation = PendingNoteSwitch(id: id, historyMode: historyMode)
             stopDictation()
             return
         }
         flushPendingSave()
         guard let summary = notes.first(where: { $0.id == id }) else { return }
-        if recordHistory {
+        switch historyMode {
+        case .push:
             recordHistoryVisit(leaving: activeDocument?.id, entering: id)
+        case .reset:
+            clearNavigationHistory()
+        case .preserve:
+            break
         }
         showRawMarkdown = false
         wikilinkAutocomplete = nil
@@ -502,6 +525,8 @@ final class QuillController: ObservableObject {
             }
             if recordHistory {
                 recordHistoryVisit(leaving: previousID, entering: created.id)
+            } else {
+                clearNavigationHistory()
             }
             selectedNoteID = created.id
             activeDocument = created
@@ -660,7 +685,7 @@ final class QuillController: ObservableObject {
 
         if let resolved = NoteLinkIndex.resolve(target: trimmed, in: notes) {
             if resolved.id != activeDocument?.id {
-                selectNote(resolved.id, recordHistory: true)
+                selectNote(resolved.id, historyMode: .push)
             }
             return
         }
@@ -682,6 +707,10 @@ final class QuillController: ObservableObject {
         }
     }
 
+    func openBacklink(_ noteID: UUID) {
+        selectNote(noteID, historyMode: .push)
+    }
+
     func goBack() {
         guard !isDictating else { return }
         while let targetID = navigationBackStack.popLast() {
@@ -695,7 +724,7 @@ final class QuillController: ObservableObject {
                     }
                 }
             }
-            selectNote(targetID, recordHistory: false)
+            selectNote(targetID, historyMode: .preserve)
             return
         }
     }
@@ -713,8 +742,17 @@ final class QuillController: ObservableObject {
                     }
                 }
             }
-            selectNote(targetID, recordHistory: false)
+            selectNote(targetID, historyMode: .preserve)
             return
+        }
+    }
+
+    private func clearNavigationHistory() {
+        if !navigationBackStack.isEmpty {
+            navigationBackStack = []
+        }
+        if !navigationForwardStack.isEmpty {
+            navigationForwardStack = []
         }
     }
 
@@ -893,7 +931,6 @@ final class QuillController: ObservableObject {
             flushPendingSave()
         }
         do {
-            let previousID = activeDocument?.id
             let copy = try store.duplicate(at: summary.fileURL)
             if let url = copy.fileURL {
                 lastSavedMarkdownByURL[url.standardizedFileURL] = NoteMarkdownCodec.encode(copy)
@@ -902,7 +939,7 @@ final class QuillController: ObservableObject {
                 notes.sort(by: NoteSummary.defaultSortComparator)
                 fullTextByID[copy.id] = copy.body
             }
-            recordHistoryVisit(leaving: previousID, entering: copy.id)
+            clearNavigationHistory()
             selectedNoteID = copy.id
             activeDocument = copy
             isDirty = false
@@ -1310,9 +1347,9 @@ final class QuillController: ObservableObject {
             flushPendingSave()
         }
 
-        if let nextNoteID = pendingNoteSwitchAfterDictation {
+        if let pendingSwitch = pendingNoteSwitchAfterDictation {
             pendingNoteSwitchAfterDictation = nil
-            selectNote(nextNoteID)
+            selectNote(pendingSwitch.id, historyMode: pendingSwitch.historyMode)
             return
         }
 
@@ -1324,9 +1361,9 @@ final class QuillController: ObservableObject {
     private func handleDictationCancelled() {
         dictationPhase = .idle
         editorBridge?.cancelLiveDictation()
-        if let nextNoteID = pendingNoteSwitchAfterDictation {
+        if let pendingSwitch = pendingNoteSwitchAfterDictation {
             pendingNoteSwitchAfterDictation = nil
-            selectNote(nextNoteID)
+            selectNote(pendingSwitch.id, historyMode: pendingSwitch.historyMode)
         }
     }
 

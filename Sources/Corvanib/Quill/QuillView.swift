@@ -5,13 +5,23 @@ import SwiftUI
 // MARK: - Quill Design Tokens
 
 enum QuillUI {
-    static let emerald = Color(
-        light: Color(red: 0.067, green: 0.502, blue: 0.329),
-        dark: Color(red: 0.349, green: 0.855, blue: 0.639)
+    /// Monochrome obsidian-ink / warm-bone accent surfaces matching Corvanib's core palette.
+    static let accentFill = Color(
+        light: Color(red: 0.110, green: 0.106, blue: 0.129).opacity(0.10),
+        dark: Color.corvanibBone.opacity(0.13)
     )
-    static let emeraldFill = emerald.opacity(0.14)
-    static let emeraldHoverFill = emerald.opacity(0.22)
-    static let emeraldStroke = emerald.opacity(0.32)
+    static let accentHoverFill = Color(
+        light: Color(red: 0.110, green: 0.106, blue: 0.129).opacity(0.16),
+        dark: Color.corvanibBone.opacity(0.19)
+    )
+    static let accentStroke = Color(
+        light: Color(red: 0.110, green: 0.106, blue: 0.129).opacity(0.24),
+        dark: Color.corvanibBone.opacity(0.26)
+    )
+
+    /// Preserved for synced status indicator dot and shared cross-view references.
+    static let emerald = Color.corvanibGreen
+    static let emeraldFill = Color.corvanibGreen.opacity(0.14)
 
     static let tooltipFill = Color(
         light: Color(red: 0.992, green: 0.986, blue: 0.978).opacity(0.86),
@@ -182,7 +192,7 @@ struct QuillView: View {
         HStack(spacing: 7) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(QuillUI.emerald)
+                .foregroundStyle(Color.corvanibGreen)
             Text(verbatim: message)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(OB.text)
@@ -190,8 +200,8 @@ struct QuillView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .glassEffect(.regular, in: .capsule)
-        .background(QuillUI.emeraldFill, in: .capsule)
-        .overlay(Capsule().strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.85))
+        .background(OB.cardFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 0.85))
         .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
     }
 
@@ -412,7 +422,7 @@ private struct QuillSidebar: View {
             HStack(spacing: 5) {
                 Image(systemName: "tag.fill")
                     .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(QuillUI.emerald)
+                    .foregroundStyle(Color.corvanibAccent)
                     .accessibilityHidden(true)
 
                 Text("Filtered:")
@@ -426,7 +436,7 @@ private struct QuillSidebar: View {
                 } label: {
                     Text(verbatim: "#\(activeTag)")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(QuillUI.emerald)
+                        .foregroundStyle(Color.corvanibAccent)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -438,9 +448,9 @@ private struct QuillSidebar: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(QuillUI.emerald.opacity(0.85))
+                        .foregroundStyle(OB.secondary)
                         .frame(width: 15, height: 15)
-                        .background(QuillUI.emerald.opacity(0.18), in: Circle())
+                        .background(MurderUI.subtleSurface, in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -450,8 +460,8 @@ private struct QuillSidebar: View {
             .padding(.leading, 9)
             .padding(.trailing, 5)
             .frame(height: 24)
-            .background(QuillUI.emeraldFill, in: Capsule())
-            .overlay(Capsule().strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.85))
+            .background(QuillUI.accentFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(QuillUI.accentStroke, lineWidth: 0.85))
 
             Spacer(minLength: 0)
         }
@@ -482,11 +492,11 @@ private struct QuillSidebar: View {
                     } label: {
                         Text("Clear tag filter")
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(QuillUI.emerald)
+                            .foregroundStyle(Color.corvanibAccent)
                             .padding(.horizontal, 10)
                             .frame(height: 24)
-                            .background(QuillUI.emeraldFill, in: .capsule)
-                            .overlay(Capsule().strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.75))
+                            .background(QuillUI.accentFill, in: .capsule)
+                            .overlay(Capsule().strokeBorder(QuillUI.accentStroke, lineWidth: 0.75))
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 2)
@@ -626,11 +636,11 @@ private struct QuillVoiceNoteCircleButton: View {
         Button(action: action) {
             Image(systemName: "mic.fill")
                 .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(QuillUI.emerald)
+                .foregroundStyle(OB.text)
                 .frame(width: 36, height: 36)
                 .glassEffect(.regular.interactive(), in: Circle())
-                .background(isHovered && !isDisabled ? QuillUI.emerald.opacity(0.20) : QuillUI.emeraldFill, in: Circle())
-                .overlay(Circle().strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.9))
+                .background(isHovered && !isDisabled ? MurderUI.surfaceHover : OB.cardFill, in: Circle())
+                .overlay(Circle().strokeBorder(OB.cardStroke, lineWidth: 0.85))
                 .clipShape(Circle())
                 .contentShape(Circle())
         }
@@ -669,11 +679,11 @@ private struct QuillSidebarTagFilterButton: View {
         Button(action: action) {
             Image(systemName: isActive ? "tag.fill" : "tag")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(isActive ? QuillUI.emerald : (isHovered ? OB.text : OB.secondary))
+                .foregroundStyle(isActive ? Color.corvanibAccent : (isHovered ? OB.text : OB.secondary))
                 .frame(width: 31, height: 31)
                 .background {
                     if isActive {
-                        shape.fill(isHovered ? QuillUI.emeraldHoverFill : QuillUI.emeraldFill)
+                        shape.fill(isHovered ? QuillUI.accentHoverFill : QuillUI.accentFill)
                     } else if isHovered {
                         shape.fill(MurderUI.rowHover)
                     } else {
@@ -682,7 +692,7 @@ private struct QuillSidebarTagFilterButton: View {
                 }
                 .overlay(
                     shape.strokeBorder(
-                        isActive ? QuillUI.emeraldStroke : MurderUI.hairline,
+                        isActive ? QuillUI.accentStroke : MurderUI.hairline,
                         lineWidth: 1
                     )
                 )
@@ -829,13 +839,13 @@ private struct QuillTagPopoverRow: View {
                 if let systemImage {
                     Image(systemName: systemImage)
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(isActive ? QuillUI.emerald : OB.tertiary)
+                        .foregroundStyle(isActive ? Color.corvanibAccent : OB.tertiary)
                         .frame(width: 13)
                 }
 
                 Text(verbatim: label)
                     .font(.system(size: 12, weight: isActive ? .semibold : .medium))
-                    .foregroundStyle(isActive ? QuillUI.emerald : OB.text)
+                    .foregroundStyle(OB.text)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
@@ -843,17 +853,17 @@ private struct QuillTagPopoverRow: View {
 
                 Text(verbatim: "\(count)")
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                    .foregroundStyle(isActive ? QuillUI.emerald.opacity(0.85) : OB.tertiary)
+                    .foregroundStyle(isActive ? OB.secondary : OB.tertiary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
                     .background(
-                        isActive ? QuillUI.emerald.opacity(0.14) : MurderUI.subtleSurface,
+                        isActive ? QuillUI.accentFill : MurderUI.subtleSurface,
                         in: Capsule()
                     )
 
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(QuillUI.emerald)
+                    .foregroundStyle(Color.corvanibAccent)
                     .opacity(isActive ? 1 : 0)
                     .frame(width: 12)
             }
@@ -861,13 +871,13 @@ private struct QuillTagPopoverRow: View {
             .frame(height: 28)
             .background {
                 if isActive {
-                    shape.fill(QuillUI.emeraldFill)
+                    shape.fill(QuillUI.accentFill)
                 } else if isHovered {
                     shape.fill(MurderUI.rowHover)
                 }
             }
             .overlay(
-                shape.strokeBorder(isActive ? QuillUI.emeraldStroke : .clear, lineWidth: 0.75)
+                shape.strokeBorder(isActive ? QuillUI.accentStroke : .clear, lineWidth: 0.75)
             )
             .contentShape(shape)
         }
@@ -905,7 +915,7 @@ private struct QuillSidebarNoteRow: View {
                     if note.isPinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(QuillUI.emerald)
+                            .foregroundStyle(isSelected ? Color.corvanibAccent : OB.secondary)
                             .rotationEffect(.degrees(35))
                             .accessibilityLabel("Pinned")
                     }
@@ -950,17 +960,17 @@ private struct QuillSidebarNoteRow: View {
                             let isHighlighted = activeTagFilter?.caseInsensitiveCompare(tag) == .orderedSame
                             Text(verbatim: "#\(tag)")
                                 .font(.system(size: 10, weight: isHighlighted ? .semibold : .medium))
-                                .foregroundStyle(isHighlighted ? QuillUI.emerald : OB.secondary)
+                                .foregroundStyle(isHighlighted ? Color.corvanibAccent : OB.secondary)
                                 .lineLimit(1)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1.5)
                                 .background(
-                                    isHighlighted ? QuillUI.emeraldFill : MurderUI.subtleSurface,
+                                    isHighlighted ? QuillUI.accentFill : MurderUI.subtleSurface,
                                     in: Capsule()
                                 )
                                 .overlay(
                                     Capsule().strokeBorder(
-                                        isHighlighted ? QuillUI.emeraldStroke : MurderUI.hairline,
+                                        isHighlighted ? QuillUI.accentStroke : MurderUI.hairline,
                                         lineWidth: 0.65
                                     )
                                 )
@@ -1138,7 +1148,7 @@ private struct QuillNoteDetailView: View {
                         backlinks: controller.activeBacklinks,
                         isExpanded: $isBacklinksExpanded,
                         onOpenNote: { noteID in
-                            controller.selectNote(noteID)
+                            controller.openBacklink(noteID)
                         }
                     )
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1272,7 +1282,6 @@ private struct QuillNoteDetailView: View {
                     QuillHeaderCircleButton(
                         systemImage: document.isPinned ? "pin.fill" : "pin",
                         isActive: document.isPinned,
-                        activeColor: QuillUI.emerald,
                         tooltipTitle: document.isPinned
                             ? String(localized: "Unpin note", comment: "Hover popover title for unpinning the active note in Quill.")
                             : String(localized: "Pin note", comment: "Hover popover title for pinning the active note in Quill."),
@@ -1348,10 +1357,6 @@ private struct QuillNoteDetailView: View {
         case .idle:
             QuillHeaderCircleButton(
                 systemImage: "mic.fill",
-                iconTint: QuillUI.emerald,
-                tintedFill: QuillUI.emeraldFill,
-                tintedHoverFill: QuillUI.emeraldHoverFill,
-                tintedStroke: QuillUI.emeraldStroke,
                 isDisabled: controller.isTidyingMarkdown,
                 tooltipTitle: String(localized: "Dictate", comment: "Hover popover title for the Dictate icon button in Quill."),
                 tooltipDetail: controller.isTidyingMarkdown
@@ -1424,7 +1429,7 @@ private struct QuillNoteDetailView: View {
     private var tidyButton: some View {
         QuillHeaderCircleButton(
             systemImage: "sparkles",
-            iconTint: canTidy ? QuillUI.emerald : OB.secondary,
+            iconTint: canTidy ? OB.text : OB.secondary,
             isLoading: controller.isTidyingMarkdown,
             isDisabled: !canTidy,
             tooltipTitle: tidyPopoverTitle,
@@ -1441,7 +1446,7 @@ private struct QuillNoteDetailView: View {
         HStack(spacing: 10) {
             Image(systemName: "sparkles")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(QuillUI.emerald)
+                .foregroundStyle(Color.corvanibAccent)
 
             Text(isSelection ? "Selection tidied into Markdown." : "Note tidied into Markdown with Apple Intelligence.")
                 .font(.system(size: 12.5, weight: .medium))
@@ -1479,10 +1484,10 @@ private struct QuillNoteDetailView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(QuillUI.emeraldFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(QuillUI.accentFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.85)
+                .strokeBorder(QuillUI.accentStroke, lineWidth: 0.85)
         )
     }
 
@@ -1750,7 +1755,6 @@ private struct QuillEmptyWorkspaceView: View {
                     HStack(spacing: 7) {
                         Image(systemName: "mic.fill")
                             .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(QuillUI.emerald)
                         Text("New Voice Note")
                     }
                 }
@@ -2290,7 +2294,7 @@ private struct QuillHeaderCircleButton: View {
 
     private var iconColor: Color {
         if isActive {
-            return .white
+            return OB.primaryForeground
         }
         return iconTint ?? OB.text
     }
@@ -2487,7 +2491,7 @@ private struct QuillNoteTagStrip: View {
                                 HStack(spacing: 3) {
                                     Image(systemName: "plus")
                                         .font(.system(size: 8.5, weight: .bold))
-                                        .foregroundStyle(QuillUI.emerald.opacity(0.8))
+                                        .foregroundStyle(OB.secondary)
                                     Text(verbatim: "#\(suggestion.tag)")
                                         .font(.system(size: 10.5, weight: .medium))
                                         .foregroundStyle(OB.secondary)
@@ -2544,7 +2548,7 @@ private struct QuillNoteTagStrip: View {
         return HStack(spacing: 3) {
             Text(verbatim: "#")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(QuillUI.emerald)
+                .foregroundStyle(Color.corvanibAccent)
 
             TextField(placeholder, text: $tagDraft)
                 .textFieldStyle(.plain)
@@ -2600,8 +2604,8 @@ private struct QuillNoteTagStrip: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 22)
-        .background(QuillUI.emeraldFill.opacity(0.65), in: Capsule())
-        .overlay(Capsule().strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.9))
+        .background(QuillUI.accentFill, in: Capsule())
+        .overlay(Capsule().strokeBorder(QuillUI.accentStroke, lineWidth: 0.9))
     }
 
     private func beginAddingTag() {
@@ -2668,7 +2672,7 @@ private struct QuillHeaderTagPill: View {
             Button(action: onFilter) {
                 Text(verbatim: "#\(tag)")
                     .font(.system(size: 11, weight: isActiveFilter ? .semibold : .medium))
-                    .foregroundStyle(isActiveFilter ? QuillUI.emerald : OB.secondary)
+                    .foregroundStyle(isActiveFilter ? Color.corvanibAccent : OB.secondary)
                     .lineLimit(1)
             }
             .buttonStyle(.plain)
@@ -2682,10 +2686,10 @@ private struct QuillHeaderTagPill: View {
                 Button(action: onRemove) {
                     Image(systemName: "xmark")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(isActiveFilter ? QuillUI.emerald.opacity(0.85) : OB.tertiary)
+                        .foregroundStyle(isActiveFilter ? OB.text : OB.tertiary)
                         .frame(width: 13, height: 13)
                         .background(
-                            (isActiveFilter ? QuillUI.emerald.opacity(0.18) : MurderUI.rowHover),
+                            (isActiveFilter ? QuillUI.accentHoverFill : MurderUI.rowHover),
                             in: Circle()
                         )
                         .contentShape(Circle())
@@ -2700,7 +2704,7 @@ private struct QuillHeaderTagPill: View {
         .frame(height: 22)
         .background {
             if isActiveFilter {
-                Capsule().fill(QuillUI.emeraldFill)
+                Capsule().fill(QuillUI.accentFill)
             } else if isHovered {
                 Capsule().fill(MurderUI.rowHover)
             } else {
@@ -2709,7 +2713,7 @@ private struct QuillHeaderTagPill: View {
         }
         .overlay(
             Capsule().strokeBorder(
-                isActiveFilter ? QuillUI.emeraldStroke : MurderUI.hairline,
+                isActiveFilter ? QuillUI.accentStroke : MurderUI.hairline,
                 lineWidth: 0.8
             )
         )
@@ -2749,7 +2753,7 @@ private struct QuillWikilinkAutocompletePopover: View {
             HStack(spacing: 6) {
                 Image(systemName: "link")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(QuillUI.emerald)
+                    .foregroundStyle(Color.corvanibAccent)
 
                 Text("Link Note")
                     .font(.system(size: 11, weight: .semibold))
@@ -2786,7 +2790,7 @@ private struct QuillWikilinkAutocompletePopover: View {
                                     HStack(spacing: 8) {
                                         Image(systemName: "doc.text")
                                             .font(.system(size: 11, weight: .medium))
-                                            .foregroundStyle(isSelected ? QuillUI.emerald : OB.tertiary)
+                                            .foregroundStyle(isSelected ? Color.corvanibAccent : OB.tertiary)
                                             .frame(width: 14)
 
                                         Text(verbatim: note.displayTitle)
@@ -2805,12 +2809,12 @@ private struct QuillWikilinkAutocompletePopover: View {
                                     .padding(.horizontal, 8)
                                     .frame(height: 30)
                                     .background(
-                                        isSelected ? QuillUI.emeraldFill : .clear,
+                                        isSelected ? QuillUI.accentFill : .clear,
                                         in: RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                                     )
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                                            .strokeBorder(isSelected ? QuillUI.emeraldStroke : .clear, lineWidth: 0.75)
+                                            .strokeBorder(isSelected ? QuillUI.accentStroke : .clear, lineWidth: 0.75)
                                     )
                                     .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                                 }
@@ -2846,7 +2850,7 @@ private struct QuillWikilinkAutocompletePopover: View {
                         HStack(spacing: 7) {
                             Image(systemName: "plus.circle.fill")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(QuillUI.emerald)
+                                .foregroundStyle(Color.corvanibAccent)
 
                             Text("Create & link “\(createTitle)”")
                                 .font(.system(size: 12, weight: .medium))
@@ -2859,12 +2863,12 @@ private struct QuillWikilinkAutocompletePopover: View {
                         .padding(.horizontal, 8)
                         .frame(height: 30)
                         .background(
-                            isCreateSelected ? QuillUI.emeraldFill : .clear,
+                            isCreateSelected ? QuillUI.accentFill : .clear,
                             in: RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                                .strokeBorder(isCreateSelected ? QuillUI.emeraldStroke : .clear, lineWidth: 0.75)
+                                .strokeBorder(isCreateSelected ? QuillUI.accentStroke : .clear, lineWidth: 0.75)
                         )
                         .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                     }
@@ -2912,7 +2916,7 @@ private struct QuillBacklinksFooter: View {
                 HStack(spacing: 7) {
                     Image(systemName: "arrow.turn.down.left")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(QuillUI.emerald)
+                        .foregroundStyle(headerHovered ? OB.text : OB.secondary)
 
                     Text(verbatim: headerTitle)
                         .font(.system(size: 11.5, weight: .semibold))
@@ -2963,7 +2967,7 @@ private struct QuillBacklinkRow: View {
             HStack(alignment: .center, spacing: 8) {
                 Image(systemName: "doc.text")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(isHovered ? QuillUI.emerald : OB.tertiary)
+                    .foregroundStyle(isHovered ? Color.corvanibAccent : OB.tertiary)
                     .frame(width: 14)
 
                 VStack(alignment: .leading, spacing: 1.5) {
@@ -2987,7 +2991,7 @@ private struct QuillBacklinkRow: View {
                 if isHovered {
                     Image(systemName: "arrow.up.right")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(QuillUI.emerald)
+                        .foregroundStyle(Color.corvanibAccent)
                 }
             }
             .padding(.horizontal, 9)

@@ -50,17 +50,18 @@ private enum QuillEditorPalette {
         light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.30),
         dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.32)
     )
-    static let emerald = adaptive(
-        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 1),
-        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 1)
+    static let accent = adaptive(
+        light: NSColor(calibratedRed: 0.110, green: 0.106, blue: 0.129, alpha: 1),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 1)
     )
-    static let volatileText = adaptive(
-        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.78),
-        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.82)
+    static let listMarker = adaptive(
+        light: NSColor(calibratedRed: 0.110, green: 0.106, blue: 0.129, alpha: 0.68),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.68)
     )
+    static let volatileText = NSColor.secondaryLabelColor
     static let inlineCodeBackground = adaptive(
-        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.095),
-        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.145)
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.065),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.095)
     )
     static let codeBlockFill = adaptive(
         light: NSColor(calibratedWhite: 0.0, alpha: 0.045),
@@ -70,41 +71,42 @@ private enum QuillEditorPalette {
         light: NSColor(calibratedWhite: 0.0, alpha: 0.085),
         dark: NSColor(calibratedWhite: 1.0, alpha: 0.10)
     )
-    static let quoteBar = adaptive(
-        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.48),
-        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.52)
-    )
+    static let quoteBar = NSColor.labelColor.withAlphaComponent(0.28)
     static let dividerRule = adaptive(
         light: NSColor(calibratedWhite: 0.0, alpha: 0.15),
         dark: NSColor(calibratedWhite: 1.0, alpha: 0.18)
     )
     static let selectionTint = adaptive(
-        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.22),
-        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.26)
+        light: NSColor(calibratedRed: 0.110, green: 0.106, blue: 0.129, alpha: 0.16),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.22)
+    )
+    static let wikilinkResolvedText = adaptive(
+        light: NSColor(calibratedRed: 0.055, green: 0.055, blue: 0.070, alpha: 1),
+        dark: NSColor(calibratedRed: 0.985, green: 0.973, blue: 0.955, alpha: 1)
     )
     static let wikilinkResolvedFill = adaptive(
-        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.11),
-        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.16)
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.06),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.095)
     )
     static let wikilinkResolvedStroke = adaptive(
-        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.22),
-        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.28)
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.14),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.18)
     )
     static let wikilinkResolvedUnderline = adaptive(
-        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.44),
-        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.48)
+        light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.52),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.56)
     )
     static let wikilinkUnresolvedText = adaptive(
         light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.58),
         dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.58)
     )
     static let wikilinkUnresolvedFill = adaptive(
-        light: NSColor(calibratedWhite: 0.0, alpha: 0.045),
-        dark: NSColor(calibratedWhite: 1.0, alpha: 0.065)
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.035),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.05)
     )
     static let wikilinkUnresolvedStroke = adaptive(
-        light: NSColor(calibratedWhite: 0.0, alpha: 0.10),
-        dark: NSColor(calibratedWhite: 1.0, alpha: 0.12)
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.09),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.11)
     )
     static let wikilinkUnresolvedUnderline = adaptive(
         light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.30),
@@ -346,7 +348,7 @@ private enum QuillMarkdownStyler {
                 ], range: bulletGlobal)
 
                 textStorage.addAttributes([
-                    .foregroundColor: isChecked ? QuillEditorPalette.emerald : QuillEditorPalette.emerald.withAlphaComponent(0.78),
+                    .foregroundColor: isChecked ? QuillEditorPalette.accent : QuillEditorPalette.secondaryText,
                     .font: NSFont.monospacedSystemFont(ofSize: 13, weight: isChecked ? .bold : .medium),
                 ], range: boxGlobal)
 
@@ -383,7 +385,7 @@ private enum QuillMarkdownStyler {
 
                 textStorage.addAttributes([.paragraphStyle: listPara], range: lineRange)
                 textStorage.addAttributes([
-                    .foregroundColor: QuillEditorPalette.emerald,
+                    .foregroundColor: QuillEditorPalette.listMarker,
                     .font: NSFont.systemFont(ofSize: bodyFontSize, weight: .bold),
                 ], range: NSRange(location: lineStart + markerRange.location, length: markerRange.length))
 
@@ -407,7 +409,7 @@ private enum QuillMarkdownStyler {
 
                 textStorage.addAttributes([.paragraphStyle: listPara], range: lineRange)
                 textStorage.addAttributes([
-                    .foregroundColor: QuillEditorPalette.emerald,
+                    .foregroundColor: QuillEditorPalette.listMarker,
                     .font: NSFont.monospacedDigitSystemFont(ofSize: bodyFontSize - 0.5, weight: .semibold),
                 ], range: NSRange(location: lineStart + markerRange.location, length: markerRange.length))
 
@@ -464,7 +466,7 @@ private enum QuillMarkdownStyler {
                 .font: codeFont,
                 .backgroundColor: QuillEditorPalette.inlineCodeBackground,
             ], range: fullGlobal)
-            textStorage.addAttributes([.foregroundColor: QuillEditorPalette.emerald], range: codeGlobal)
+            textStorage.addAttributes([.foregroundColor: QuillEditorPalette.bodyText], range: codeGlobal)
             textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: openGlobal)
             textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: closeGlobal)
         }
@@ -516,9 +518,9 @@ private enum QuillMarkdownStyler {
             let urlTail = NSRange(location: lineOffset + match.range(at: 3).location, length: match.range(at: 3).length)
             textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: openBracket)
             textStorage.addAttributes([
-                .foregroundColor: QuillEditorPalette.emerald,
+                .foregroundColor: QuillEditorPalette.wikilinkResolvedText,
                 .underlineStyle: NSUnderlineStyle.single.rawValue,
-                .underlineColor: QuillEditorPalette.emerald.withAlphaComponent(0.45),
+                .underlineColor: QuillEditorPalette.wikilinkResolvedUnderline,
             ], range: label)
             textStorage.addAttributes([
                 .foregroundColor: QuillEditorPalette.syntaxMuted,
@@ -590,7 +592,7 @@ private enum QuillMarkdownStyler {
             if displayRange.length > 0 {
                 if isResolved {
                     textStorage.addAttributes([
-                        .foregroundColor: QuillEditorPalette.emerald,
+                        .foregroundColor: QuillEditorPalette.wikilinkResolvedText,
                         .underlineStyle: NSUnderlineStyle.single.rawValue,
                         .underlineColor: QuillEditorPalette.wikilinkResolvedUnderline,
                     ], range: displayRange)
@@ -654,7 +656,7 @@ final class QuillMarkdownTextView: NSTextView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        insertionPointColor = QuillEditorPalette.emerald
+        insertionPointColor = QuillEditorPalette.accent
         selectedTextAttributes = [.backgroundColor: QuillEditorPalette.selectionTint]
         onAppearanceChanged?()
         needsDisplay = true
@@ -743,7 +745,7 @@ final class QuillMarkdownTextView: NSTextView {
             path.stroke()
         }
 
-        // 2. Blockquote vertical emerald accent bars
+        // 2. Blockquote vertical ink/bone accent bars
         textStorage.enumerateAttribute(.quillBlockquote, in: charRange, options: []) { value, range, _ in
             guard value != nil else { return }
             let quoteGlyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
@@ -1229,7 +1231,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         textView.smartInsertDeleteEnabled = true
         textView.drawsBackground = false
         textView.backgroundColor = .clear
-        textView.insertionPointColor = QuillEditorPalette.emerald
+        textView.insertionPointColor = QuillEditorPalette.accent
         textView.selectedTextAttributes = [.backgroundColor: QuillEditorPalette.selectionTint]
         textView.typingAttributes = QuillMarkdownStyler.baseTypingAttributes
         textView.minSize = NSSize(width: 0, height: 0)
