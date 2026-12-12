@@ -9,6 +9,16 @@ private extension NSAttributedString.Key {
     static let quillBlockquote = NSAttributedString.Key("com.corvanib.quill.blockquote")
     static let quillHorizontalRule = NSAttributedString.Key("com.corvanib.quill.horizontalRule")
     static let quillCheckboxRange = NSAttributedString.Key("com.corvanib.quill.checkboxRange")
+    static let quillWikilinkTarget = NSAttributedString.Key("com.corvanib.quill.wikilinkTarget")
+    static let quillWikilinkRange = NSAttributedString.Key("com.corvanib.quill.wikilinkRange")
+    static let quillWikilinkResolved = NSAttributedString.Key("com.corvanib.quill.wikilinkResolved")
+}
+
+enum QuillWikilinkAutocompleteKeyAction {
+    case moveUp
+    case moveDown
+    case commit
+    case dismiss
 }
 
 // MARK: - Adaptive Editor Palette
@@ -72,6 +82,34 @@ private enum QuillEditorPalette {
         light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.22),
         dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.26)
     )
+    static let wikilinkResolvedFill = adaptive(
+        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.11),
+        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.16)
+    )
+    static let wikilinkResolvedStroke = adaptive(
+        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.22),
+        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.28)
+    )
+    static let wikilinkResolvedUnderline = adaptive(
+        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.44),
+        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.48)
+    )
+    static let wikilinkUnresolvedText = adaptive(
+        light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.58),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.58)
+    )
+    static let wikilinkUnresolvedFill = adaptive(
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.045),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.065)
+    )
+    static let wikilinkUnresolvedStroke = adaptive(
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.10),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.12)
+    )
+    static let wikilinkUnresolvedUnderline = adaptive(
+        light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.30),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.32)
+    )
 }
 
 // MARK: - Inline Rich WYSIWYG Markdown Styler
@@ -120,7 +158,8 @@ private enum QuillMarkdownStyler {
 
     static func style(
         textStorage: NSTextStorage,
-        volatileRange: NSRange? = nil
+        volatileRange: NSRange? = nil,
+        resolveWikilink: (String) -> Bool = { _ in false }
     ) {
         let fullText = textStorage.string as NSString
         let fullRange = NSRange(location: 0, length: fullText.length)
@@ -382,6 +421,9 @@ private enum QuillMarkdownStyler {
             lineStart = NSMaxRange(lineRangeWithNewline)
         }
 
+        // Style note-to-note wikilinks ([[Note Title]] and [[Note Title|Alias]]) outside code blocks & inline code.
+        styleWikilinks(in: textStorage, fullText: fullText, resolveWikilink: resolveWikilink)
+
         // Apply muted italic highlight to any active live-dictation volatile preview tail.
         if let volatileRange,
            volatileRange.location != NSNotFound,
@@ -485,6 +527,84 @@ private enum QuillMarkdownStyler {
         }
     }
 
+    private static func styleWikilinks(
+        in textStorage: NSTextStorage,
+        fullText: NSString,
+        resolveWikilink: (String) -> Bool
+    ) {
+        let links = NoteLinkParser.extractLinks(in: textStorage.string)
+        guard !links.isEmpty else { return }
+
+        for link in links {
+            let fullRange = link.utf16Range
+            guard fullRange.location != NSNotFound,
+                  fullRange.length >= 4,
+                  NSMaxRange(fullRange) <= fullText.length else {
+                continue
+            }
+
+            let isResolved = resolveWikilink(link.target)
+            let openRange = NSRange(location: fullRange.location, length: 2)
+            let closeRange = NSRange(location: NSMaxRange(fullRange) - 2, length: 2)
+            let innerRange = NSRange(location: fullRange.location + 2, length: fullRange.length - 4)
+
+            textStorage.addAttributes([
+                .quillWikilinkTarget: link.target,
+                .quillWikilinkRange: NSValue(range: fullRange),
+                .quillWikilinkResolved: isResolved,
+            ], range: fullRange)
+
+            textStorage.addAttributes([
+                .foregroundColor: QuillEditorPalette.syntaxMuted,
+            ], range: openRange)
+            textStorage.addAttributes([
+                .foregroundColor: QuillEditorPalette.syntaxMuted,
+            ], range: closeRange)
+
+            let innerString = fullText.substring(with: innerRange) as NSString
+            let pipeRange = innerString.range(of: "|")
+            let displayRange: NSRange
+            if pipeRange.location != NSNotFound {
+                let aliasOffset = pipeRange.location + 1
+                let aliasLength = innerRange.length - aliasOffset
+                let aliasCandidate = aliasLength > 0
+                    ? innerString.substring(with: NSRange(location: aliasOffset, length: aliasLength)).trimmingCharacters(in: .whitespaces)
+                    : ""
+                if !aliasCandidate.isEmpty {
+                    let targetAndPipeRange = NSRange(location: innerRange.location, length: aliasOffset)
+                    textStorage.addAttributes([
+                        .foregroundColor: QuillEditorPalette.syntaxMuted,
+                    ], range: targetAndPipeRange)
+                    displayRange = NSRange(location: innerRange.location + aliasOffset, length: aliasLength)
+                } else {
+                    let pipeGlobal = NSRange(location: innerRange.location + pipeRange.location, length: innerRange.length - pipeRange.location)
+                    textStorage.addAttributes([
+                        .foregroundColor: QuillEditorPalette.syntaxMuted,
+                    ], range: pipeGlobal)
+                    displayRange = NSRange(location: innerRange.location, length: pipeRange.location)
+                }
+            } else {
+                displayRange = innerRange
+            }
+
+            if displayRange.length > 0 {
+                if isResolved {
+                    textStorage.addAttributes([
+                        .foregroundColor: QuillEditorPalette.emerald,
+                        .underlineStyle: NSUnderlineStyle.single.rawValue,
+                        .underlineColor: QuillEditorPalette.wikilinkResolvedUnderline,
+                    ], range: displayRange)
+                } else {
+                    textStorage.addAttributes([
+                        .foregroundColor: QuillEditorPalette.wikilinkUnresolvedText,
+                        .underlineStyle: NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDot.rawValue,
+                        .underlineColor: QuillEditorPalette.wikilinkUnresolvedUnderline,
+                    ], range: displayRange)
+                }
+            }
+        }
+    }
+
     private static func applyDelimitedSpan(
         match: NSTextCheckingResult,
         in textStorage: NSTextStorage,
@@ -520,6 +640,9 @@ private enum QuillMarkdownStyler {
 final class QuillMarkdownTextView: NSTextView {
     var onFormattingShortcut: ((QuillFormattingAction) -> Void)?
     var onAppearanceChanged: (() -> Void)?
+    var onWikilinkClick: ((String) -> Void)?
+    var isWikilinkAutocompleteOpen: (() -> Bool)?
+    var onWikilinkAutocompleteKey: ((QuillWikilinkAutocompleteKeyAction) -> Bool)?
     var placeholderText: String = String(
         localized: "Start writing, or click Dictate to speak directly into this note…",
         comment: "Placeholder shown inside an empty Quill Markdown note editor."
@@ -651,14 +774,47 @@ final class QuillMarkdownTextView: NSTextView {
             linePath.lineWidth = 1
             linePath.stroke()
         }
+
+        // 4. Wikilink pill backgrounds
+        textStorage.enumerateAttribute(.quillWikilinkRange, in: charRange, options: []) { value, range, _ in
+            guard value != nil else { return }
+            let isResolved = (textStorage.attribute(.quillWikilinkResolved, at: range.location, effectiveRange: nil) as? Bool) ?? false
+            let linkGlyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            layoutManager.enumerateEnclosingRects(
+                forGlyphRange: linkGlyphs,
+                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                in: textContainer
+            ) { rect, _ in
+                guard !rect.isEmpty else { return }
+                let pillRect = NSRect(
+                    x: origin.x + rect.minX - 2,
+                    y: origin.y + rect.minY + 1,
+                    width: rect.width + 4,
+                    height: max(12, rect.height - 2)
+                )
+                let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: 4.5, yRadius: 4.5)
+                (isResolved ? QuillEditorPalette.wikilinkResolvedFill : QuillEditorPalette.wikilinkUnresolvedFill).setFill()
+                pillPath.fill()
+                (isResolved ? QuillEditorPalette.wikilinkResolvedStroke : QuillEditorPalette.wikilinkUnresolvedStroke).setStroke()
+                pillPath.lineWidth = 0.6
+                pillPath.stroke()
+            }
+        }
     }
 
-    // MARK: - Interactive Checkboxes
+    // MARK: - Interactive Checkboxes & Wikilinks
 
     override func mouseMoved(with event: NSEvent) {
-        if isEditable, checkboxRange(atWindowPoint: event.locationInWindow) != nil {
-            NSCursor.pointingHand.set()
-            return
+        if isEditable {
+            if checkboxRange(atWindowPoint: event.locationInWindow) != nil {
+                NSCursor.pointingHand.set()
+                return
+            }
+            if !event.modifierFlags.contains(.option),
+               wikilinkTarget(atWindowPoint: event.locationInWindow) != nil {
+                NSCursor.pointingHand.set()
+                return
+            }
         }
         super.mouseMoved(with: event)
     }
@@ -668,7 +824,54 @@ final class QuillMarkdownTextView: NSTextView {
             toggleCheckbox(at: boxRange)
             return
         }
+
+        let wikilinkCandidate: (target: String, downPoint: NSPoint)?
+        if isEditable,
+           event.clickCount == 1,
+           !event.modifierFlags.contains(.option),
+           !event.modifierFlags.contains(.shift),
+           let target = wikilinkTarget(atWindowPoint: event.locationInWindow) {
+            wikilinkCandidate = (target, event.locationInWindow)
+        } else {
+            wikilinkCandidate = nil
+        }
+
         super.mouseDown(with: event)
+
+        if let candidate = wikilinkCandidate, selectedRange().length == 0 {
+            let upPoint = window?.mouseLocationOutsideOfEventStream ?? candidate.downPoint
+            let distance = hypot(upPoint.x - candidate.downPoint.x, upPoint.y - candidate.downPoint.y)
+            if distance <= 5.0 {
+                onWikilinkClick?(candidate.target)
+            }
+        }
+    }
+
+    private func wikilinkTarget(atWindowPoint windowPoint: NSPoint) -> String? {
+        guard let layoutManager, let textContainer, let textStorage, textStorage.length > 0 else { return nil }
+        let viewPoint = convert(windowPoint, from: nil)
+        let containerPoint = NSPoint(
+            x: viewPoint.x - textContainerOrigin.x,
+            y: viewPoint.y - textContainerOrigin.y
+        )
+        var fraction: CGFloat = 0
+        let charIndex = layoutManager.characterIndex(
+            for: containerPoint,
+            in: textContainer,
+            fractionOfDistanceBetweenInsertionPoints: &fraction
+        )
+        guard charIndex < textStorage.length else { return nil }
+
+        let glyphIndex = layoutManager.glyphIndexForCharacter(at: charIndex)
+        let glyphRect = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyphIndex, length: 1), in: textContainer)
+        guard containerPoint.x >= glyphRect.minX - 2,
+              containerPoint.x <= glyphRect.maxX + 2,
+              containerPoint.y >= glyphRect.minY - 2,
+              containerPoint.y <= glyphRect.maxY + 2 else {
+            return nil
+        }
+
+        return textStorage.attribute(.quillWikilinkTarget, at: charIndex, effectiveRange: nil) as? String
     }
 
     private func checkboxRange(atWindowPoint windowPoint: NSPoint) -> NSRange? {
@@ -724,9 +927,46 @@ final class QuillMarkdownTextView: NSTextView {
         }
     }
 
-    // MARK: - Smart List Continuation & Indentation
+    // MARK: - Smart List Continuation, Indentation & Autocomplete Keys
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53,
+           isWikilinkAutocompleteOpen?() == true,
+           onWikilinkAutocompleteKey?(.dismiss) == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func moveDown(_ sender: Any?) {
+        if isWikilinkAutocompleteOpen?() == true,
+           onWikilinkAutocompleteKey?(.moveDown) == true {
+            return
+        }
+        super.moveDown(sender)
+    }
+
+    override func moveUp(_ sender: Any?) {
+        if isWikilinkAutocompleteOpen?() == true,
+           onWikilinkAutocompleteKey?(.moveUp) == true {
+            return
+        }
+        super.moveUp(sender)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if isWikilinkAutocompleteOpen?() == true,
+           onWikilinkAutocompleteKey?(.dismiss) == true {
+            return
+        }
+        super.cancelOperation(sender)
+    }
 
     override func insertNewline(_ sender: Any?) {
+        if isWikilinkAutocompleteOpen?() == true,
+           onWikilinkAutocompleteKey?(.commit) == true {
+            return
+        }
         let sel = selectedRange()
         guard sel.length == 0 else {
             super.insertNewline(sender)
@@ -768,6 +1008,10 @@ final class QuillMarkdownTextView: NSTextView {
     }
 
     override func insertTab(_ sender: Any?) {
+        if isWikilinkAutocompleteOpen?() == true,
+           onWikilinkAutocompleteKey?(.commit) == true {
+            return
+        }
         if adjustListIndent(delta: 2) { return }
         super.insertTab(sender)
     }
@@ -908,6 +1152,9 @@ final class QuillMarkdownTextView: NSTextView {
             case "e":
                 onFormattingShortcut?(.inlineCode)
                 return true
+            case "k":
+                onFormattingShortcut?(.wikilink)
+                return true
             default:
                 break
             }
@@ -940,6 +1187,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
     let text: String
     let reloadToken: UUID
     let isDictating: Bool
+    let wikilinkResolutionSignature: Set<String>
     let controller: QuillController
 
     func makeCoordinator() -> Coordinator {
@@ -997,10 +1245,21 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         textView.onAppearanceChanged = { [weak coordinator = context.coordinator] in
             coordinator?.restyleTextStorage()
         }
+        textView.onWikilinkClick = { [weak coordinator = context.coordinator] target in
+            coordinator?.handleWikilinkClick(target)
+        }
+        textView.isWikilinkAutocompleteOpen = { [weak coordinator = context.coordinator] in
+            coordinator?.controller?.wikilinkAutocomplete != nil
+        }
+        textView.onWikilinkAutocompleteKey = { [weak coordinator = context.coordinator] action in
+            coordinator?.handleWikilinkAutocompleteKey(action) ?? false
+        }
 
         scrollView.documentView = textView
+        scrollView.contentView.postsBoundsChangedNotifications = true
 
-        context.coordinator.attach(textView: textView)
+        context.coordinator.attach(textView: textView, scrollView: scrollView)
+        context.coordinator.updateWikilinkSignature(wikilinkResolutionSignature, restyleIfChanged: false)
         context.coordinator.loadDocumentText(text, noteID: noteID, reloadToken: reloadToken)
         return scrollView
     }
@@ -1015,7 +1274,10 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         // Only replace the buffer when switching notes or when an explicit reload/tidy/undo occurred.
         // Never overwrite during user typing or debounced auto-save so cursor and scroll stay rock-solid.
         if context.coordinator.loadedNoteID != noteID || context.coordinator.loadedReloadToken != reloadToken {
+            context.coordinator.updateWikilinkSignature(wikilinkResolutionSignature, restyleIfChanged: false)
             context.coordinator.loadDocumentText(text, noteID: noteID, reloadToken: reloadToken)
+        } else {
+            context.coordinator.updateWikilinkSignature(wikilinkResolutionSignature, restyleIfChanged: true)
         }
     }
 
@@ -1029,12 +1291,15 @@ struct QuillMarkdownEditor: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate, QuillEditorBridge {
         weak var controller: QuillController?
         weak var textView: QuillMarkdownTextView?
+        weak var scrollView: NSScrollView?
         private(set) var loadedNoteID: UUID?
         private(set) var loadedReloadToken: UUID?
 
         private var isProgrammaticUpdate = false
         private var liveSession: LiveDictationSession?
         private var didAbandonLiveSession = false
+        private var lastWikilinkSignature: Set<String> = []
+        private var boundsObserver: NSObjectProtocol?
 
         private struct LiveDictationSession {
             let anchorLocation: Int
@@ -1051,18 +1316,46 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             super.init()
         }
 
-        func attach(textView: QuillMarkdownTextView) {
+        func attach(textView: QuillMarkdownTextView, scrollView: NSScrollView) {
             self.textView = textView
+            self.scrollView = scrollView
             controller?.editorBridge = self
+            if let existing = boundsObserver {
+                NotificationCenter.default.removeObserver(existing)
+            }
+            boundsObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification,
+                object: scrollView.contentView,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.controller?.wikilinkAutocomplete != nil else { return }
+                    self.updateWikilinkAutocompleteState()
+                }
+            }
         }
 
         func detach() {
+            if let existing = boundsObserver {
+                NotificationCenter.default.removeObserver(existing)
+                boundsObserver = nil
+            }
             if controller?.editorBridge === self {
                 controller?.editorBridge = nil
             }
+            controller?.dismissWikilinkAutocomplete()
             textView = nil
+            scrollView = nil
             liveSession = nil
             didAbandonLiveSession = false
+        }
+
+        func updateWikilinkSignature(_ signature: Set<String>, restyleIfChanged: Bool) {
+            guard signature != lastWikilinkSignature else { return }
+            lastWikilinkSignature = signature
+            if restyleIfChanged {
+                restyleTextStorage()
+            }
         }
 
         func setEditingLocked(_ locked: Bool) {
@@ -1114,10 +1407,18 @@ struct QuillMarkdownEditor: NSViewRepresentable {
 
         func restyleTextStorage() {
             guard let textView, let storage = textView.textStorage else { return }
+            let currentController = controller
             textView.undoManager?.disableUndoRegistration()
-            QuillMarkdownStyler.style(textStorage: storage, volatileRange: liveSession?.volatileRange)
+            QuillMarkdownStyler.style(
+                textStorage: storage,
+                volatileRange: liveSession?.volatileRange,
+                resolveWikilink: { target in
+                    currentController?.resolveWikilinkTarget(target) != nil
+                }
+            )
             textView.typingAttributes = QuillMarkdownStyler.baseTypingAttributes
             textView.undoManager?.enableUndoRegistration()
+            textView.needsDisplay = true
         }
 
         // MARK: - NSTextViewDelegate
@@ -1134,11 +1435,224 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             restyleTextStorage()
             controller?.updateBody(currentText)
             controller?.updateSelectionLength(textView.selectedRange().length)
+            updateWikilinkAutocompleteState()
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard !isProgrammaticUpdate, let textView else { return }
             controller?.updateSelectionLength(textView.selectedRange().length)
+            updateWikilinkAutocompleteState()
+        }
+
+        func textDidEndEditing(_ notification: Notification) {
+            controller?.dismissWikilinkAutocomplete()
+        }
+
+        // MARK: - Wikilink Click & Live `[[` Autocomplete
+
+        func handleWikilinkClick(_ target: String) {
+            controller?.openWikilink(target: target)
+        }
+
+        func handleWikilinkAutocompleteKey(_ action: QuillWikilinkAutocompleteKeyAction) -> Bool {
+            guard let controller, controller.wikilinkAutocomplete != nil else { return false }
+            switch action {
+            case .moveDown:
+                controller.moveWikilinkSelection(delta: 1)
+                return true
+            case .moveUp:
+                controller.moveWikilinkSelection(delta: -1)
+                return true
+            case .commit:
+                if controller.commitSelectedWikilinkAutocomplete() {
+                    return true
+                }
+                controller.dismissWikilinkAutocomplete()
+                return false
+            case .dismiss:
+                controller.dismissWikilinkAutocomplete()
+                return true
+            }
+        }
+
+        func insertWikilinkCompletion(target: String, replacing range: NSRange) {
+            guard let textView else { return }
+            let ns = textView.string as NSString
+            guard range.location != NSNotFound,
+                  range.location >= 0,
+                  NSMaxRange(range) <= ns.length else {
+                controller?.dismissWikilinkAutocomplete()
+                return
+            }
+            let replacement = "[[\(target)]]"
+            let newCaret = range.location + (replacement as NSString).length
+            textView.window?.makeFirstResponder(textView)
+            replaceUndoably(
+                in: range,
+                with: replacement,
+                actionName: String(localized: "Insert Note Link", comment: "Undo action name when inserting a wikilink in Quill."),
+                newSelection: NSRange(location: newCaret, length: 0)
+            )
+            controller?.dismissWikilinkAutocomplete()
+        }
+
+        private func updateWikilinkAutocompleteState() {
+            guard let textView,
+                  let scrollView,
+                  let controller,
+                  textView.isEditable,
+                  liveSession == nil,
+                  !controller.isDictating,
+                  !controller.isTidyingMarkdown,
+                  textView.window?.firstResponder === textView else {
+                controller?.dismissWikilinkAutocomplete()
+                return
+            }
+
+            let sel = textView.selectedRange()
+            guard sel.length == 0 else {
+                controller.dismissWikilinkAutocomplete()
+                return
+            }
+
+            guard let match = Self.activeWikilinkTrigger(in: textView.string, caretUTF16: sel.location) else {
+                controller.dismissWikilinkAutocomplete()
+                return
+            }
+
+            guard let caretRect = anchorRectInScrollView(forUTF16Index: match.triggerRange.location, in: textView, scrollView: scrollView) else {
+                controller.dismissWikilinkAutocomplete()
+                return
+            }
+
+            // Dismiss cleanly if the caret has been scrolled completely out of the visible viewport.
+            if caretRect.maxY < 0 || caretRect.minY > scrollView.bounds.height {
+                controller.dismissWikilinkAutocomplete()
+                return
+            }
+
+            controller.updateWikilinkAutocomplete(
+                triggerRange: match.triggerRange,
+                query: match.query,
+                caretRect: caretRect
+            )
+        }
+
+        private func anchorRectInScrollView(
+            forUTF16Index charIndex: Int,
+            in textView: QuillMarkdownTextView,
+            scrollView: NSScrollView
+        ) -> CGRect? {
+            guard let layoutManager = textView.layoutManager,
+                  let textContainer = textView.textContainer else { return nil }
+            let nsLen = (textView.string as NSString).length
+            let rectInContainer: NSRect
+            if nsLen == 0 {
+                rectInContainer = NSRect(x: textContainer.lineFragmentPadding, y: 0, width: 2, height: 20)
+            } else {
+                let safeIdx = min(max(0, charIndex), max(0, nsLen - 1))
+                let glyphRange = layoutManager.glyphRange(forCharacterRange: NSRange(location: safeIdx, length: 1), actualCharacterRange: nil)
+                let bounding = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
+                rectInContainer = bounding.isEmpty ? layoutManager.extraLineFragmentRect : bounding
+            }
+            let rectInTextView = NSRect(
+                x: textView.textContainerOrigin.x + rectInContainer.minX,
+                y: textView.textContainerOrigin.y + rectInContainer.minY,
+                width: max(2, rectInContainer.width),
+                height: max(18, rectInContainer.height)
+            )
+            var converted = scrollView.convert(rectInTextView, from: textView)
+            if !scrollView.isFlipped {
+                converted.origin.y = scrollView.bounds.height - converted.maxY
+            }
+            return converted
+        }
+
+        private static func activeWikilinkTrigger(
+            in text: String,
+            caretUTF16: Int
+        ) -> (triggerRange: NSRange, query: String)? {
+            let ns = text as NSString
+            guard caretUTF16 >= 2, caretUTF16 <= ns.length else { return nil }
+
+            // Ensure caret is not inside a fenced code block (``` or ~~~).
+            var inFence = false
+            var fenceChar: UInt16 = 0
+            var scanLineStart = 0
+            let currentLineRange = ns.lineRange(for: NSRange(location: caretUTF16, length: 0))
+            while scanLineStart < currentLineRange.location {
+                let lr = ns.lineRange(for: NSRange(location: scanLineStart, length: 0))
+                let line = ns.substring(with: lr).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !inFence {
+                    if line.hasPrefix("```") {
+                        // Ignore single-line ```inline``` on the same line
+                        let rest = line.dropFirst(3)
+                        if !rest.contains("`") {
+                            inFence = true
+                            fenceChar = 0x60
+                        }
+                    } else if line.hasPrefix("~~~") {
+                        inFence = true
+                        fenceChar = 0x7E
+                    }
+                } else {
+                    if fenceChar == 0x60 && line.hasPrefix("```") {
+                        inFence = false
+                    } else if fenceChar == 0x7E && line.hasPrefix("~~~") {
+                        inFence = false
+                    }
+                }
+                scanLineStart = NSMaxRange(lr)
+            }
+            guard !inFence else { return nil }
+
+            let prefixLen = caretUTF16 - currentLineRange.location
+            guard prefixLen >= 2 else { return nil }
+            let prefix = ns.substring(with: NSRange(location: currentLineRange.location, length: prefixLen))
+
+            // Skip if caret is inside an unclosed inline code backtick span on this line.
+            let backtickCount = prefix.filter { $0 == "`" }.count
+            if backtickCount % 2 == 1 { return nil }
+
+            // Scan backward in `prefix` for `[[` without hitting `[` (single), `]`, or `|`.
+            let prefixNS = prefix as NSString
+            var idx = prefixNS.length - 1
+            var openOffsetInPrefix: Int?
+            while idx >= 0 {
+                let ch = prefixNS.character(at: idx)
+                if ch == 0x5D || ch == 0x7C || ch == 0x0A || ch == 0x0D { // ']', '|', '\n', '\r'
+                    return nil
+                }
+                if ch == 0x5B { // '['
+                    if idx > 0 && prefixNS.character(at: idx - 1) == 0x5B {
+                        openOffsetInPrefix = idx - 1
+                        break
+                    } else {
+                        return nil
+                    }
+                }
+                idx -= 1
+            }
+
+            guard let openInPrefix = openOffsetInPrefix else { return nil }
+
+            // If there's already a closing `]]` ahead on the same line before another `[`, don't hijack editing.
+            let lineEnd = NSMaxRange(currentLineRange)
+            var forward = caretUTF16
+            while forward < lineEnd {
+                let ch = ns.character(at: forward)
+                if ch == 0x0A || ch == 0x0D || ch == 0x5B { break }
+                if ch == 0x5D && forward + 1 < lineEnd && ns.character(at: forward + 1) == 0x5D {
+                    return nil
+                }
+                forward += 1
+            }
+
+            let openGlobal = currentLineRange.location + openInPrefix
+            let queryStart = openGlobal + 2
+            let queryLen = caretUTF16 - queryStart
+            let query = queryLen > 0 ? ns.substring(with: NSRange(location: queryStart, length: queryLen)) : ""
+            return (NSRange(location: openGlobal, length: caretUTF16 - openGlobal), query)
         }
 
         // MARK: - QuillEditorBridge
@@ -1232,7 +1746,52 @@ struct QuillMarkdownEditor: NSViewRepresentable {
                 toggleLinePrefix(kind: .blockquote)
             case .divider:
                 insertHorizontalRule()
+            case .wikilink:
+                insertOrTriggerWikilink()
             }
+        }
+
+        private func insertOrTriggerWikilink() {
+            guard let textView else { return }
+            let ns = textView.string as NSString
+            let sel = textView.selectedRange()
+
+            if sel.length > 0 {
+                let selected = ns.substring(with: sel)
+                let trimmed = selected.trimmingCharacters(in: .whitespacesAndNewlines)
+                let isSingleLine = !selected.contains("\n") && !selected.contains("\r")
+                if isSingleLine && !trimmed.isEmpty {
+                    if selected.hasPrefix("[[") && selected.hasSuffix("]]") && selected.count >= 4 {
+                        let unwrapped = String(selected.dropFirst(2).dropLast(2))
+                        replaceUndoably(
+                            in: sel,
+                            with: unwrapped,
+                            actionName: String(localized: "Remove Note Link", comment: "Undo action name when unwrapping a wikilink in Quill."),
+                            newSelection: NSRange(location: sel.location, length: (unwrapped as NSString).length)
+                        )
+                        return
+                    }
+                    let wrapped = "[[\(selected)]]"
+                    let newCaret = sel.location + (wrapped as NSString).length
+                    replaceUndoably(
+                        in: sel,
+                        with: wrapped,
+                        actionName: String(localized: "Insert Note Link", comment: "Undo action name when wrapping selected text in a wikilink in Quill."),
+                        newSelection: NSRange(location: newCaret, length: 0)
+                    )
+                    return
+                }
+            }
+
+            let insertion = "[["
+            let newCaret = sel.location + 2
+            replaceUndoably(
+                in: sel,
+                with: insertion,
+                actionName: String(localized: "Insert Note Link", comment: "Undo action name when opening a wikilink picker in Quill."),
+                newSelection: NSRange(location: newCaret, length: 0)
+            )
+            updateWikilinkAutocompleteState()
         }
 
         private func toggleInlineWrap(marker: String, actionName: String) {

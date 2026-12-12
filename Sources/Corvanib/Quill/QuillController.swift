@@ -27,6 +27,19 @@ enum QuillFormattingAction: CaseIterable {
     case checklist
     case blockquote
     case divider
+    case wikilink
+}
+
+/// Live `[[` wikilink autocomplete popover state driven by the active Markdown text view.
+struct QuillWikilinkAutocompleteState: Equatable {
+    /// UTF-16 range from the opening `[[` through the current caret position.
+    let triggerRange: NSRange
+    /// Query typed after `[[` up to the caret.
+    let query: String
+    /// Anchor rect (in the editor scroll view's top-left coordinate space) for positioning the popover.
+    let caretRect: CGRect
+    /// Currently highlighted row index across suggestions + optional create candidate.
+    var selectedIndex: Int
 }
 
 /// Imperative bridge between `QuillController` and the active AppKit `NSTextView` coordinator.
@@ -35,6 +48,7 @@ protocol QuillEditorBridge: AnyObject {
     func applyFormatting(_ action: QuillFormattingAction)
     func selectedTextAndRange() -> (text: String, range: NSRange)?
     func applyUndoableReplacement(_ replacement: String, in range: NSRange?, actionName: String)
+    func insertWikilinkCompletion(target: String, replacing range: NSRange)
     func focusEditor(moveToEnd: Bool)
     func beginLiveDictationSession()
     func applyLiveDictationUpdate(_ update: LiveTranscriptUpdate)
@@ -53,6 +67,7 @@ final class QuillController: ObservableObject {
 
     private static let autoTidyVoiceDefaultsKey = "quillAutoTidyVoiceNotes"
     private static let autoSaveDebounceInterval: Duration = .milliseconds(450)
+    private static let maxNavigationHistoryDepth = 50
 
     let store: NoteStore
     let dictionary: DictionaryStore
@@ -65,7 +80,14 @@ final class QuillController: ObservableObject {
     @Published private(set) var activeDocument: NoteDocument?
     @Published var selectedNoteID: UUID?
     @Published var searchQuery: String = ""
-    @Published var showRawMarkdown: Bool = false
+    @Published var selectedTag: String? = nil
+    @Published var showRawMarkdown: Bool = false {
+        didSet {
+            if showRawMarkdown {
+                wikilinkAutocomplete = nil
+            }
+        }
+    }
     @Published var errorMessage: String?
     @Published var statusNotice: String?
     @Published private(set) var isTidyingMarkdown: Bool = false
@@ -81,6 +103,10 @@ final class QuillController: ObservableObject {
     @Published private(set) var isDirty: Bool = false
     @Published private(set) var activeSelectionLength: Int = 0
     @Published private(set) var folderRevision: Int = 0
+    @Published private(set) var activeBacklinks: [NoteBacklink] = []
+    @Published private(set) var navigationBackStack: [UUID] = []
+    @Published private(set) var navigationForwardStack: [UUID] = []
+    @Published private(set) var wikilinkAutocomplete: QuillWikilinkAutocompleteState?
     /// Bumped only when the editor must replace its entire text buffer (note switch, external file update, tidy, undo),
     /// never during normal typing or debounced auto-save.
     @Published private(set) var editorReloadToken: UUID = UUID()
@@ -132,9 +158,77 @@ final class QuillController: ObservableObject {
         activeSelectionLength > 0 && !showRawMarkdown
     }
 
+    var allTags: [NoteTagCount] {
+        NoteSummary.allTagCounts(from: notes)
+    }
+
+    var suggestedTagsForActiveNote: [NoteTagCount] {
+        let existingKeys: Set<String> = Set(
+            (activeDocument?.tags ?? []).compactMap { NoteTag.normalize($0) ?? $0.lowercased() }
+        )
+        return allTags.filter { item in
+            let key = NoteTag.normalize(item.tag) ?? item.tag.lowercased()
+            return !existingKeys.contains(key)
+        }
+    }
+
+    var filteredNotes: [NoteSummary] {
+        NoteSummary.filter(
+            notes,
+            query: searchQuery,
+            selectedTag: selectedTag,
+            fullTextByID: fullTextByID
+        )
+    }
+
     var groupedNotes: [NoteSection] {
-        let filtered = NoteSummary.filter(notes, query: searchQuery, fullTextByID: fullTextByID)
-        return NoteSummary.group(filtered)
+        NoteSummary.group(filteredNotes)
+    }
+
+    var canGoBack: Bool {
+        !navigationBackStack.isEmpty
+    }
+
+    var canGoForward: Bool {
+        !navigationForwardStack.isEmpty
+    }
+
+    /// Lightweight Equatable signature of all resolvable note titles & filename stems so the editor
+    /// only re-runs wikilink resolved/unresolved styling when the set of targetable notes changes.
+    var wikilinkResolutionSignature: Set<String> {
+        var keys = Set<String>()
+        keys.reserveCapacity(notes.count * 2)
+        for note in notes {
+            let display = note.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !display.isEmpty { keys.insert(display) }
+            let rawTitle = note.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !rawTitle.isEmpty { keys.insert(rawTitle) }
+            let stem = note.fileURL.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !stem.isEmpty { keys.insert(stem) }
+        }
+        return keys
+    }
+
+    var wikilinkSuggestions: [NoteSummary] {
+        guard let state = wikilinkAutocomplete else { return [] }
+        return NoteLinkIndex.suggestions(
+            matching: state.query,
+            excluding: activeDocument?.id,
+            in: notes,
+            limit: 8
+        )
+    }
+
+    var wikilinkCreateCandidate: String? {
+        guard let state = wikilinkAutocomplete else { return nil }
+        let trimmed = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard NoteLinkIndex.resolve(target: trimmed, in: notes) == nil else { return nil }
+        return trimmed
+    }
+
+    var wikilinkTotalOptionCount: Int {
+        wikilinkSuggestions.count + (wikilinkCreateCandidate != nil ? 1 : 0)
     }
 
     var isUsingCustomFolder: Bool {
@@ -244,11 +338,17 @@ final class QuillController: ObservableObject {
                     let normalizedURL = summary.fileURL.standardizedFileURL
                     if lastSavedMarkdownByURL[normalizedURL] != rawOnDisk {
                         let decoded = NoteMarkdownCodec.decode(rawOnDisk, fileURL: summary.fileURL)
-                        if decoded.body != activeDocument?.body || decoded.title != activeDocument?.title || decoded.isPinned != activeDocument?.isPinned {
+                        if decoded.body != activeDocument?.body
+                            || decoded.title != activeDocument?.title
+                            || decoded.isPinned != activeDocument?.isPinned
+                            || decoded.tags != activeDocument?.tags {
+                            let bodyChanged = decoded.body != activeDocument?.body
                             activeDocument = decoded
                             lastSavedAt = decoded.updatedAt
                             lastSavedMarkdownByURL[normalizedURL] = rawOnDisk
-                            editorReloadToken = UUID()
+                            if bodyChanged {
+                                editorReloadToken = UUID()
+                            }
                         }
                     }
                 }
@@ -267,9 +367,14 @@ final class QuillController: ObservableObject {
                 isDirty = false
                 lastSavedAt = nil
                 undoTidyBanner = nil
+                wikilinkAutocomplete = nil
                 editorReloadToken = UUID()
             }
         }
+
+        reconcileSelectedTagIfNeeded()
+        pruneNavigationHistory()
+        refreshActiveBacklinks()
     }
 
     private func loadDocument(from summary: NoteSummary, bumpEditorToken: Bool) {
@@ -282,10 +387,12 @@ final class QuillController: ObservableObject {
             lastSavedAt = doc.updatedAt
             activeSelectionLength = 0
             undoTidyBanner = nil
+            wikilinkAutocomplete = nil
             lastSavedMarkdownByURL[summary.fileURL.standardizedFileURL] = raw
             if bumpEditorToken {
                 editorReloadToken = UUID()
             }
+            refreshActiveBacklinks()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -293,7 +400,7 @@ final class QuillController: ObservableObject {
 
     // MARK: - Note Selection & CRUD
 
-    func selectNote(_ id: UUID) {
+    func selectNote(_ id: UUID, recordHistory: Bool = true) {
         guard selectedNoteID != id || activeDocument?.id != id else { return }
         if isDictating {
             // Commit the in-progress voice dictation into the current note before switching.
@@ -303,7 +410,11 @@ final class QuillController: ObservableObject {
         }
         flushPendingSave()
         guard let summary = notes.first(where: { $0.id == id }) else { return }
+        if recordHistory {
+            recordHistoryVisit(leaving: activeDocument?.id, entering: id)
+        }
         showRawMarkdown = false
+        wikilinkAutocomplete = nil
         loadDocument(from: summary, bumpEditorToken: true)
     }
 
@@ -311,7 +422,9 @@ final class QuillController: ObservableObject {
     func createNewNote(
         title: String = "",
         body: String = "",
-        startDictating: Bool = false
+        startDictating: Bool = false,
+        focusEditorAfterCreate: Bool = false,
+        recordHistory: Bool = false
     ) -> NoteDocument? {
         ensureLoaded()
         if isDictating {
@@ -321,6 +434,9 @@ final class QuillController: ObservableObject {
         errorMessage = nil
         undoTidyBanner = nil
         showRawMarkdown = false
+        wikilinkAutocomplete = nil
+
+        let previousID = activeDocument?.id
 
         do {
             let created = try store.createNote(title: title, body: body)
@@ -333,17 +449,25 @@ final class QuillController: ObservableObject {
                 notes.sort(by: NoteSummary.defaultSortComparator)
                 fullTextByID[created.id] = created.body
             }
+            if recordHistory {
+                recordHistoryVisit(leaving: previousID, entering: created.id)
+            }
             selectedNoteID = created.id
             activeDocument = created
             isDirty = false
             lastSavedAt = created.updatedAt
             activeSelectionLength = 0
             editorReloadToken = UUID()
+            refreshActiveBacklinks()
 
             if startDictating {
                 DispatchQueue.main.async { [weak self] in
                     self?.editorBridge?.focusEditor(moveToEnd: true)
                     self?.startDictation()
+                }
+            } else if focusEditorAfterCreate {
+                DispatchQueue.main.async { [weak self] in
+                    self?.editorBridge?.focusEditor(moveToEnd: false)
                 }
             } else {
                 focusTitleToken = UUID()
@@ -361,6 +485,7 @@ final class QuillController: ObservableObject {
         doc.updatedAt = Date()
         activeDocument = doc
         updateSidebarSummaryInPlace(for: doc)
+        refreshActiveBacklinks()
         markDirtyAndScheduleSave()
     }
 
@@ -379,9 +504,281 @@ final class QuillController: ObservableObject {
             activeDocument = renamed
             lastSavedAt = renamed.updatedAt
             updateSidebarSummaryInPlace(for: renamed)
+            refreshActiveBacklinks()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: - Tags
+
+    func selectTagFilter(_ tag: String?) {
+        guard let tag else {
+            selectedTag = nil
+            return
+        }
+        if let current = selectedTag, current.caseInsensitiveCompare(tag) == .orderedSame {
+            selectedTag = nil
+        } else {
+            selectedTag = tag
+        }
+    }
+
+    func toggleTagFilter(_ tag: String) {
+        selectTagFilter(tag)
+    }
+
+    func addTag(_ raw: String) {
+        guard let normalized = NoteTag.normalize(raw) else { return }
+        guard var doc = activeDocument else { return }
+        let updatedTags = NoteTag.normalizeList(doc.tags + [normalized])
+        guard updatedTags != doc.tags else { return }
+        doc.tags = updatedTags
+        doc.updatedAt = Date()
+        persistTagMutation(for: doc)
+    }
+
+    func removeTag(_ tag: String) {
+        guard var doc = activeDocument else { return }
+        let normalizedTarget = NoteTag.normalize(tag) ?? tag.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let updatedTags = doc.tags.filter { existing in
+            let existingNorm = NoteTag.normalize(existing) ?? existing.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return existingNorm != normalizedTarget
+        }
+        guard updatedTags != doc.tags else { return }
+        doc.tags = updatedTags
+        doc.updatedAt = Date()
+        persistTagMutation(for: doc)
+    }
+
+    private func persistTagMutation(for doc: NoteDocument) {
+        activeDocument = doc
+        updateSidebarSummaryInPlace(for: doc)
+        reconcileSelectedTagIfNeeded()
+
+        // If there are unsaved editor edits or the file isn't on disk yet, defer to debounced auto-save
+        // so we never clobber in-flight body typing or reset cursor/scroll position.
+        if isDirty || doc.fileURL == nil {
+            markDirtyAndScheduleSave()
+            return
+        }
+
+        guard let url = doc.fileURL else { return }
+        do {
+            let saved = try store.setTags(at: url, tags: doc.tags, now: doc.updatedAt)
+            if let savedURL = saved.fileURL {
+                let raw = (try? store.loadRawMarkdown(at: savedURL)) ?? NoteMarkdownCodec.encode(saved)
+                lastSavedMarkdownByURL[savedURL.standardizedFileURL] = raw
+            }
+            if activeDocument?.id == saved.id {
+                var merged = activeDocument ?? saved
+                merged.tags = saved.tags
+                merged.updatedAt = saved.updatedAt
+                activeDocument = merged
+                lastSavedAt = saved.updatedAt
+                updateSidebarSummaryInPlace(for: merged)
+            }
+            reconcileSelectedTagIfNeeded()
+        } catch {
+            errorMessage = error.localizedDescription
+            markDirtyAndScheduleSave()
+        }
+    }
+
+    private func reconcileSelectedTagIfNeeded() {
+        guard let activeTag = selectedTag else { return }
+        let stillExists = allTags.contains { $0.tag.caseInsensitiveCompare(activeTag) == .orderedSame }
+        if !stillExists {
+            selectedTag = nil
+        }
+    }
+
+    // MARK: - Wikilinks, Backlinks & Navigation History
+
+    func resolveWikilinkTarget(_ target: String) -> NoteSummary? {
+        NoteLinkIndex.resolve(target: target, in: notes)
+    }
+
+    func openWikilink(target: String) {
+        let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        wikilinkAutocomplete = nil
+
+        if let resolved = NoteLinkIndex.resolve(target: trimmed, in: notes) {
+            if resolved.id != activeDocument?.id {
+                selectNote(resolved.id, recordHistory: true)
+            }
+            return
+        }
+
+        // Unresolved wikilink: smoothly create the referenced note and open it.
+        if let created = createNewNote(
+            title: trimmed,
+            body: "",
+            startDictating: false,
+            focusEditorAfterCreate: true,
+            recordHistory: true
+        ) {
+            showStatusNotice(
+                String(
+                    localized: "Created “\(created.displayTitle)”",
+                    comment: "Brief confirmation after clicking an unresolved wikilink to create a new Quill note."
+                )
+            )
+        }
+    }
+
+    func goBack() {
+        guard !isDictating else { return }
+        while let targetID = navigationBackStack.popLast() {
+            guard targetID != activeDocument?.id,
+                  notes.contains(where: { $0.id == targetID }) else { continue }
+            if let currentID = activeDocument?.id {
+                if navigationForwardStack.last != currentID {
+                    navigationForwardStack.append(currentID)
+                    if navigationForwardStack.count > Self.maxNavigationHistoryDepth {
+                        navigationForwardStack.removeFirst(navigationForwardStack.count - Self.maxNavigationHistoryDepth)
+                    }
+                }
+            }
+            selectNote(targetID, recordHistory: false)
+            return
+        }
+    }
+
+    func goForward() {
+        guard !isDictating else { return }
+        while let targetID = navigationForwardStack.popLast() {
+            guard targetID != activeDocument?.id,
+                  notes.contains(where: { $0.id == targetID }) else { continue }
+            if let currentID = activeDocument?.id {
+                if navigationBackStack.last != currentID {
+                    navigationBackStack.append(currentID)
+                    if navigationBackStack.count > Self.maxNavigationHistoryDepth {
+                        navigationBackStack.removeFirst(navigationBackStack.count - Self.maxNavigationHistoryDepth)
+                    }
+                }
+            }
+            selectNote(targetID, recordHistory: false)
+            return
+        }
+    }
+
+    private func recordHistoryVisit(leaving previousID: UUID?, entering nextID: UUID) {
+        guard let previousID, previousID != nextID else { return }
+        if navigationBackStack.last != previousID {
+            navigationBackStack.append(previousID)
+            if navigationBackStack.count > Self.maxNavigationHistoryDepth {
+                navigationBackStack.removeFirst(navigationBackStack.count - Self.maxNavigationHistoryDepth)
+            }
+        }
+        navigationForwardStack.removeAll()
+    }
+
+    private func pruneNavigationHistory() {
+        let validIDs = Set(notes.map(\.id))
+        let currentID = activeDocument?.id
+
+        func clean(_ stack: [UUID]) -> [UUID] {
+            var cleaned: [UUID] = []
+            for id in stack where validIDs.contains(id) {
+                if cleaned.last != id {
+                    cleaned.append(id)
+                }
+            }
+            while cleaned.last == currentID {
+                cleaned.removeLast()
+            }
+            return cleaned
+        }
+
+        let cleanedBack = clean(navigationBackStack)
+        if cleanedBack != navigationBackStack {
+            navigationBackStack = cleanedBack
+        }
+        let cleanedForward = clean(navigationForwardStack)
+        if cleanedForward != navigationForwardStack {
+            navigationForwardStack = cleanedForward
+        }
+    }
+
+    private func refreshActiveBacklinks() {
+        guard let doc = activeDocument else {
+            if !activeBacklinks.isEmpty {
+                activeBacklinks = []
+            }
+            return
+        }
+        let targetSummary: NoteSummary
+        if let existing = notes.first(where: { $0.id == doc.id }) {
+            targetSummary = existing
+        } else {
+            let fallbackURL = doc.fileURL ?? store.directory.appendingPathComponent(NoteMarkdownCodec.sanitizedFilename(title: doc.displayTitle))
+            targetSummary = doc.makeSummary(fileURL: fallbackURL, modifiedAt: doc.updatedAt)
+        }
+        let computed = NoteLinkIndex.backlinks(for: targetSummary, in: notes, fullTextByID: fullTextByID)
+        if activeBacklinks != computed {
+            activeBacklinks = computed
+        }
+    }
+
+    // MARK: - Live `[[` Wikilink Autocomplete
+
+    func updateWikilinkAutocomplete(triggerRange: NSRange, query: String, caretRect: CGRect) {
+        let previous = wikilinkAutocomplete
+        let queryChanged = previous?.query != query
+        var nextState = QuillWikilinkAutocompleteState(
+            triggerRange: triggerRange,
+            query: query,
+            caretRect: caretRect,
+            selectedIndex: queryChanged ? 0 : (previous?.selectedIndex ?? 0)
+        )
+        wikilinkAutocomplete = nextState
+        let total = wikilinkTotalOptionCount
+        if total == 0 {
+            nextState.selectedIndex = 0
+        } else {
+            nextState.selectedIndex = min(max(0, nextState.selectedIndex), total - 1)
+        }
+        if wikilinkAutocomplete != nextState {
+            wikilinkAutocomplete = nextState
+        }
+    }
+
+    func dismissWikilinkAutocomplete() {
+        if wikilinkAutocomplete != nil {
+            wikilinkAutocomplete = nil
+        }
+    }
+
+    func moveWikilinkSelection(delta: Int) {
+        guard var state = wikilinkAutocomplete else { return }
+        let total = wikilinkTotalOptionCount
+        guard total > 0 else { return }
+        state.selectedIndex = (state.selectedIndex + delta % total + total) % total
+        wikilinkAutocomplete = state
+    }
+
+    @discardableResult
+    func commitSelectedWikilinkAutocomplete() -> Bool {
+        guard let state = wikilinkAutocomplete else { return false }
+        let suggestions = wikilinkSuggestions
+        if state.selectedIndex >= 0 && state.selectedIndex < suggestions.count {
+            commitWikilinkAutocomplete(targetTitle: suggestions[state.selectedIndex].displayTitle)
+            return true
+        }
+        if let createTitle = wikilinkCreateCandidate, state.selectedIndex == suggestions.count {
+            commitWikilinkAutocomplete(targetTitle: createTitle)
+            return true
+        }
+        return false
+    }
+
+    func commitWikilinkAutocomplete(targetTitle: String) {
+        guard let state = wikilinkAutocomplete else { return }
+        let range = state.triggerRange
+        wikilinkAutocomplete = nil
+        editorBridge?.insertWikilinkCompletion(target: targetTitle, replacing: range)
     }
 
     func updateBody(_ newBody: String, clearUndoTidyBanner: Bool = true) {
@@ -439,6 +836,7 @@ final class QuillController: ObservableObject {
             flushPendingSave()
         }
         do {
+            let previousID = activeDocument?.id
             let copy = try store.duplicate(at: summary.fileURL)
             if let url = copy.fileURL {
                 lastSavedMarkdownByURL[url.standardizedFileURL] = NoteMarkdownCodec.encode(copy)
@@ -447,12 +845,15 @@ final class QuillController: ObservableObject {
                 notes.sort(by: NoteSummary.defaultSortComparator)
                 fullTextByID[copy.id] = copy.body
             }
+            recordHistoryVisit(leaving: previousID, entering: copy.id)
             selectedNoteID = copy.id
             activeDocument = copy
             isDirty = false
             lastSavedAt = copy.updatedAt
             undoTidyBanner = nil
+            wikilinkAutocomplete = nil
             editorReloadToken = UUID()
+            refreshActiveBacklinks()
             showStatusNotice(String(localized: "Duplicated note", comment: "Brief confirmation after duplicating a Quill note."))
         } catch {
             errorMessage = error.localizedDescription
@@ -480,6 +881,7 @@ final class QuillController: ObservableObject {
 
             if activeDocument?.id == summary.id {
                 undoTidyBanner = nil
+                wikilinkAutocomplete = nil
                 if !notes.isEmpty {
                     let nextIndex = min(removedIndex ?? 0, notes.count - 1)
                     let next = notes[nextIndex]
@@ -492,6 +894,9 @@ final class QuillController: ObservableObject {
                     editorReloadToken = UUID()
                 }
             }
+            reconcileSelectedTagIfNeeded()
+            pruneNavigationHistory()
+            refreshActiveBacklinks()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -557,6 +962,11 @@ final class QuillController: ObservableObject {
         folderRevision += 1
         selectedNoteID = nil
         activeDocument = nil
+        selectedTag = nil
+        navigationBackStack = []
+        navigationForwardStack = []
+        activeBacklinks = []
+        wikilinkAutocomplete = nil
         lastSavedMarkdownByURL.removeAll()
         restartWatcher()
         reloadNotes(selectFirstIfNeeded: true)
@@ -568,6 +978,11 @@ final class QuillController: ObservableObject {
         folderRevision += 1
         selectedNoteID = nil
         activeDocument = nil
+        selectedTag = nil
+        navigationBackStack = []
+        navigationForwardStack = []
+        activeBacklinks = []
+        wikilinkAutocomplete = nil
         lastSavedMarkdownByURL.removeAll()
         restartWatcher()
         reloadNotes(selectFirstIfNeeded: true)
@@ -788,6 +1203,7 @@ final class QuillController: ObservableObject {
         guard let targetNoteID = activeDocument?.id else { return }
         errorMessage = nil
         showRawMarkdown = false
+        wikilinkAutocomplete = nil
         editorBridge?.beginLiveDictationSession()
         dictationPhase = .recording
         appController.startQuillDictation(

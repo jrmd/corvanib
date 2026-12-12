@@ -191,7 +191,7 @@ struct QuillView: View {
         .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
     }
 
-    /// Global Quill window keyboard shortcuts (`⌘N`, `⌘⇧N`, `⌘F`, `⌘⇧C`, `⌘⇧O`, `⌘⇧T`).
+    /// Global Quill window keyboard shortcuts (`⌘N`, `⌘⇧N`, `⌘F`, `⌘K`, `⌘[`, `⌘]`, `⌘⇧C`, `⌘⇧O`, `⌘⇧T`).
     private var keyboardShortcutBindings: some View {
         Group {
             Button("") { controller.createNewNote() }
@@ -200,6 +200,21 @@ struct QuillView: View {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("") { sidebarSearchFocused = true }
                 .keyboardShortcut("f", modifiers: .command)
+            Button("") {
+                guard controller.activeDocument != nil, !controller.showRawMarkdown else { return }
+                controller.applyFormatting(.wikilink)
+            }
+            .keyboardShortcut("k", modifiers: .command)
+            Button("") {
+                guard controller.canGoBack else { return }
+                controller.goBack()
+            }
+            .keyboardShortcut("[", modifiers: .command)
+            Button("") {
+                guard controller.canGoForward else { return }
+                controller.goForward()
+            }
+            .keyboardShortcut("]", modifiers: .command)
             Button("") {
                 guard controller.activeDocument != nil else { return }
                 _ = controller.copyMarkdown()
@@ -239,6 +254,9 @@ private struct QuillSidebar: View {
                 brandHeader
                 primaryActionRow
                 searchField
+                if !controller.allTags.isEmpty {
+                    tagFilterStrip
+                }
             }
             .padding(.horizontal, 14)
             .padding(.top, 6)
@@ -365,24 +383,66 @@ private struct QuillSidebar: View {
         )
     }
 
+    private var tagFilterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                QuillSidebarTagFilterPill(
+                    label: String(localized: "All", comment: "Sidebar tag filter pill showing all notes regardless of tag."),
+                    count: nil,
+                    isActive: controller.selectedTag == nil
+                ) {
+                    controller.selectTagFilter(nil)
+                }
+
+                ForEach(controller.allTags) { item in
+                    let isActive = controller.selectedTag?.caseInsensitiveCompare(item.tag) == .orderedSame
+                    QuillSidebarTagFilterPill(
+                        label: "#\(item.tag)",
+                        count: item.count > 1 ? item.count : nil,
+                        isActive: isActive
+                    ) {
+                        controller.toggleTagFilter(item.tag)
+                    }
+                }
+            }
+            .padding(.vertical, 1)
+        }
+        .animation(.easeOut(duration: 0.14), value: controller.selectedTag)
+    }
+
     @ViewBuilder
     private var noteList: some View {
         let sections = controller.groupedNotes
+        let isFiltered = !controller.searchQuery.isEmpty || controller.selectedTag != nil
         if sections.isEmpty {
             VStack(spacing: 8) {
                 Spacer()
-                Image(systemName: controller.searchQuery.isEmpty ? "doc.text" : "magnifyingglass")
+                Image(systemName: isFiltered ? "magnifyingglass" : "doc.text")
                     .font(.system(size: 22, weight: .light))
                     .foregroundStyle(OB.tertiary)
-                Text(controller.searchQuery.isEmpty ? "No notes yet" : "No matching notes")
+                Text(isFiltered ? "No matching notes" : "No notes yet")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(OB.secondary)
-                if controller.searchQuery.isEmpty {
+                if !isFiltered {
                     Text("Markdown notes saved in your folder appear here automatically.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(OB.tertiary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
+                } else if controller.selectedTag != nil {
+                    Button {
+                        controller.selectTagFilter(nil)
+                    } label: {
+                        Text("Clear tag filter")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(QuillUI.emerald)
+                            .padding(.horizontal, 10)
+                            .frame(height: 24)
+                            .background(QuillUI.emeraldFill, in: .capsule)
+                            .overlay(Capsule().strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.75))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
                 }
                 Spacer()
             }
@@ -404,6 +464,7 @@ private struct QuillSidebar: View {
                                 QuillSidebarNoteRow(
                                     note: note,
                                     isSelected: controller.selectedNoteID == note.id,
+                                    activeTagFilter: controller.selectedTag,
                                     onSelect: { controller.selectNote(note.id) },
                                     onTogglePin: { controller.togglePin(for: note) },
                                     onDuplicate: { controller.duplicate(summary: note) },
@@ -512,9 +573,57 @@ private struct QuillVoiceNoteCircleButton: View {
     }
 }
 
+private struct QuillSidebarTagFilterPill: View {
+    let label: String
+    let count: Int?
+    let isActive: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(verbatim: label)
+                    .font(.system(size: 11, weight: isActive ? .semibold : .medium))
+                    .foregroundStyle(isActive ? QuillUI.emerald : OB.secondary)
+                    .lineLimit(1)
+
+                if let count {
+                    Text(verbatim: "\(count)")
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(isActive ? QuillUI.emerald.opacity(0.75) : OB.tertiary)
+                }
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 23)
+            .background {
+                if isActive {
+                    Capsule().fill(QuillUI.emeraldFill)
+                } else if isHovered {
+                    Capsule().fill(MurderUI.rowHover)
+                } else {
+                    Capsule().fill(MurderUI.subtleSurface)
+                }
+            }
+            .overlay(
+                Capsule().strokeBorder(
+                    isActive ? QuillUI.emeraldStroke : MurderUI.hairline,
+                    lineWidth: 0.85
+                )
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+    }
+}
+
 private struct QuillSidebarNoteRow: View {
     let note: NoteSummary
     let isSelected: Bool
+    let activeTagFilter: String?
     let onSelect: () -> Void
     let onTogglePin: () -> Void
     let onDuplicate: () -> Void
@@ -575,6 +684,39 @@ private struct QuillSidebarNoteRow: View {
                             .lineLimit(1)
                     }
                 }
+
+                if !note.tags.isEmpty {
+                    let visibleTags = Array(note.tags.prefix(3))
+                    let overflowCount = max(0, note.tags.count - visibleTags.count)
+                    HStack(spacing: 4) {
+                        ForEach(visibleTags, id: \.self) { tag in
+                            let isHighlighted = activeTagFilter?.caseInsensitiveCompare(tag) == .orderedSame
+                            Text(verbatim: "#\(tag)")
+                                .font(.system(size: 10, weight: isHighlighted ? .semibold : .medium))
+                                .foregroundStyle(isHighlighted ? QuillUI.emerald : OB.secondary)
+                                .lineLimit(1)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(
+                                    isHighlighted ? QuillUI.emeraldFill : MurderUI.subtleSurface,
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(
+                                        isHighlighted ? QuillUI.emeraldStroke : MurderUI.hairline,
+                                        lineWidth: 0.65
+                                    )
+                                )
+                        }
+                        if overflowCount > 0 {
+                            Text(verbatim: "+\(overflowCount)")
+                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .foregroundStyle(OB.tertiary)
+                                .padding(.leading, 1)
+                        }
+                    }
+                    .padding(.top, 1)
+                }
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 8.5)
@@ -620,6 +762,7 @@ private struct QuillNoteDetailView: View {
 
     @FocusState private var titleFocused: Bool
     @State private var titleDraft: String = ""
+    @State private var isBacklinksExpanded: Bool = true
 
     private var wordCountLabel: String {
         let count = document.wordCount
@@ -697,14 +840,42 @@ private struct QuillNoteDetailView: View {
             if controller.showRawMarkdown {
                 rawMarkdownView
             } else {
-                QuillMarkdownEditor(
-                    noteID: document.id,
-                    text: document.body,
-                    reloadToken: controller.editorReloadToken,
-                    isDictating: controller.isDictating,
-                    controller: controller
-                )
+                GeometryReader { editorGeo in
+                    ZStack(alignment: .topLeading) {
+                        QuillMarkdownEditor(
+                            noteID: document.id,
+                            text: document.body,
+                            reloadToken: controller.editorReloadToken,
+                            isDictating: controller.isDictating,
+                            wikilinkResolutionSignature: controller.wikilinkResolutionSignature,
+                            controller: controller
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        if let autocomplete = controller.wikilinkAutocomplete {
+                            QuillWikilinkAutocompletePopover(
+                                controller: controller,
+                                state: autocomplete,
+                                containerSize: editorGeo.size
+                            )
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
+                            .zIndex(50)
+                        }
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(.easeOut(duration: 0.12), value: controller.wikilinkAutocomplete != nil)
+
+                if !controller.activeBacklinks.isEmpty {
+                    QuillBacklinksFooter(
+                        backlinks: controller.activeBacklinks,
+                        isExpanded: $isBacklinksExpanded,
+                        onOpenNote: { noteID in
+                            controller.selectNote(noteID)
+                        }
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
 
                 QuillFormattingBar(
                     controller: controller,
@@ -714,11 +885,14 @@ private struct QuillNoteDetailView: View {
         }
         .animation(.easeOut(duration: 0.16), value: controller.undoTidyBanner)
         .animation(.easeOut(duration: 0.16), value: controller.showRawMarkdown)
+        .animation(.easeOut(duration: 0.16), value: controller.activeBacklinks.isEmpty)
         .onAppear {
             titleDraft = document.title
+            isBacklinksExpanded = controller.activeBacklinks.count <= 3
         }
         .onChange(of: document.id) { _, _ in
             titleDraft = document.title
+            isBacklinksExpanded = controller.activeBacklinks.count <= 3
         }
         .onChange(of: document.title) { _, updated in
             if !titleFocused && titleDraft != updated {
@@ -768,10 +942,46 @@ private struct QuillNoteDetailView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(OB.secondary)
                 .lineLimit(1)
+
+                QuillNoteTagStrip(controller: controller, tags: document.tags)
+                    .padding(.top, 3)
             }
 
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
+                    if controller.canGoBack || controller.canGoForward {
+                        HStack(spacing: 6) {
+                            QuillHeaderCircleButton(
+                                systemImage: "chevron.left",
+                                isDisabled: !controller.canGoBack || controller.isDictating,
+                                tooltipTitle: String(localized: "Back", comment: "Hover popover title for navigating back to the previous Quill note."),
+                                tooltipShortcut: "⌘[",
+                                tooltipAlignment: .leading,
+                                accessibilityLabel: String(localized: "Back", comment: "Accessibility label for navigating back to the previous Quill note.")
+                            ) {
+                                controller.goBack()
+                            }
+
+                            QuillHeaderCircleButton(
+                                systemImage: "chevron.right",
+                                isDisabled: !controller.canGoForward || controller.isDictating,
+                                tooltipTitle: String(localized: "Forward", comment: "Hover popover title for navigating forward to the next Quill note."),
+                                tooltipShortcut: "⌘]",
+                                tooltipAlignment: .leading,
+                                accessibilityLabel: String(localized: "Forward", comment: "Accessibility label for navigating forward to the next Quill note.")
+                            ) {
+                                controller.goForward()
+                            }
+                        }
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+
+                        Rectangle()
+                            .fill(MurderUI.hairline)
+                            .frame(width: 1, height: 16)
+                            .padding(.horizontal, 1)
+                            .transition(.opacity)
+                    }
+
                     dictateControl
 
                     if controller.isRecordingDictation {
@@ -858,6 +1068,7 @@ private struct QuillNoteDetailView: View {
                     }
                 }
                 .animation(.spring(response: 0.28, dampingFraction: 0.84), value: controller.dictationPhase)
+                .animation(.easeOut(duration: 0.16), value: controller.canGoBack || controller.canGoForward)
             }
             .zIndex(100)
         }
@@ -1094,6 +1305,10 @@ private struct QuillFormattingBar: View {
                     }
                     FormatIconButton(symbol: "minus", tooltip: "Horizontal Divider") {
                         controller.applyFormatting(.divider)
+                    }
+                    formatDivider
+                    FormatIconButton(symbol: "link", tooltip: "Link Note (⌘K)") {
+                        controller.applyFormatting(.wikilink)
                     }
                 }
                 .disabled(isFormattingDisabled)
@@ -1532,5 +1747,541 @@ private struct QuillOverflowMenu<MenuContent: View>: View {
         .animation(.easeOut(duration: 0.12), value: isHovered)
         .quillHoverTooltip(tooltipTitle, alignment: .trailing)
         .accessibilityLabel(Text(verbatim: tooltipTitle))
+    }
+}
+
+// MARK: - Note Header Tag Strip
+
+private struct QuillNoteTagStrip: View {
+    @ObservedObject var controller: QuillController
+    let tags: [String]
+
+    @State private var isAddingTag = false
+    @State private var tagDraft = ""
+    @State private var isAddButtonHovered = false
+    @FocusState private var tagInputFocused: Bool
+
+    private var filteredSuggestions: [NoteTagCount] {
+        let pool = controller.suggestedTagsForActiveNote
+        let cleaned = tagDraft
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard !cleaned.isEmpty else { return Array(pool.prefix(6)) }
+        return Array(
+            pool.filter { $0.tag.localizedCaseInsensitiveContains(cleaned) }
+                .prefix(6)
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(tags, id: \.self) { tag in
+                        let isActiveFilter = controller.selectedTag?.caseInsensitiveCompare(tag) == .orderedSame
+                        QuillHeaderTagPill(
+                            tag: tag,
+                            isActiveFilter: isActiveFilter,
+                            onFilter: { controller.toggleTagFilter(tag) },
+                            onRemove: { controller.removeTag(tag) }
+                        )
+                    }
+
+                    if isAddingTag {
+                        inlineTagField
+                            .transition(.scale(scale: 0.92, anchor: .leading).combined(with: .opacity))
+                    } else {
+                        Button {
+                            beginAddingTag()
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 9, weight: .bold))
+                                Text("Tag")
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .foregroundStyle(isAddButtonHovered ? OB.text : OB.tertiary)
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background(
+                                isAddButtonHovered ? MurderUI.rowHover : MurderUI.subtleSurface.opacity(0.75),
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(MurderUI.hairline, lineWidth: 0.75)
+                            )
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { isAddButtonHovered = $0 }
+                        .accessibilityLabel(String(localized: "Add tag", comment: "Accessibility label for adding a tag to a Quill note."))
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+
+            if isAddingTag && !filteredSuggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        Text("Existing")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(OB.tertiary)
+                            .padding(.trailing, 2)
+
+                        ForEach(filteredSuggestions) { suggestion in
+                            Button {
+                                controller.addTag(suggestion.tag)
+                                tagDraft = ""
+                                tagInputFocused = true
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(QuillUI.emerald.opacity(0.8))
+                                    Text(verbatim: "#\(suggestion.tag)")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(OB.secondary)
+                                }
+                                .padding(.horizontal, 7.5)
+                                .frame(height: 20)
+                                .background(MurderUI.subtleSurface, in: Capsule())
+                                .overlay(Capsule().strokeBorder(MurderUI.hairline, lineWidth: 0.7))
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 1)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: isAddingTag)
+        .animation(.easeOut(duration: 0.14), value: tags)
+        .onChange(of: controller.selectedNoteID) { _, _ in
+            cancelAddingTag()
+        }
+    }
+
+    private var inlineTagField: some View {
+        HStack(spacing: 3) {
+            Text(verbatim: "#")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(QuillUI.emerald)
+
+            TextField("tag", text: $tagDraft)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(OB.text)
+                .frame(minWidth: 58, idealWidth: 84, maxWidth: 120)
+                .focused($tagInputFocused)
+                .onSubmit {
+                    commitTagDraft(closeAfter: true)
+                }
+                .onKeyPress(.escape) {
+                    cancelAddingTag()
+                    return .handled
+                }
+                .onChange(of: tagDraft) { _, updated in
+                    if updated.contains(",") {
+                        let segments = updated.split(separator: ",", omittingEmptySubsequences: false)
+                        for segment in segments.dropLast() {
+                            controller.addTag(String(segment))
+                        }
+                        tagDraft = String(segments.last ?? "")
+                    }
+                }
+
+            Button {
+                cancelAddingTag()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(OB.tertiary)
+                    .frame(width: 14, height: 14)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "Cancel adding tag", comment: "Accessibility label for canceling tag entry in Quill."))
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(QuillUI.emeraldFill.opacity(0.65), in: Capsule())
+        .overlay(Capsule().strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.9))
+    }
+
+    private func beginAddingTag() {
+        tagDraft = ""
+        isAddingTag = true
+        DispatchQueue.main.async {
+            tagInputFocused = true
+        }
+    }
+
+    private func commitTagDraft(closeAfter: Bool) {
+        let trimmed = tagDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            controller.addTag(trimmed)
+        }
+        tagDraft = ""
+        if closeAfter {
+            tagInputFocused = false
+            isAddingTag = false
+        }
+    }
+
+    private func cancelAddingTag() {
+        tagDraft = ""
+        tagInputFocused = false
+        isAddingTag = false
+    }
+}
+
+private struct QuillHeaderTagPill: View {
+    let tag: String
+    let isActiveFilter: Bool
+    let onFilter: () -> Void
+    let onRemove: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onFilter) {
+                Text(verbatim: "#\(tag)")
+                    .font(.system(size: 11, weight: isActiveFilter ? .semibold : .medium))
+                    .foregroundStyle(isActiveFilter ? QuillUI.emerald : OB.secondary)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .help(
+                isActiveFilter
+                    ? String(localized: "Clear #\(tag) filter", comment: "Tooltip on an active note header tag pill in Quill.")
+                    : String(localized: "Filter sidebar by #\(tag)", comment: "Tooltip on a note header tag pill in Quill.")
+            )
+
+            if isHovered {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(isActiveFilter ? QuillUI.emerald.opacity(0.85) : OB.tertiary)
+                        .frame(width: 13, height: 13)
+                        .background(
+                            (isActiveFilter ? QuillUI.emerald.opacity(0.18) : MurderUI.rowHover),
+                            in: Circle()
+                        )
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .transition(.scale(scale: 0.7).combined(with: .opacity))
+                .accessibilityLabel(String(localized: "Remove tag #\(tag)", comment: "Accessibility label for removing a tag from a Quill note."))
+            }
+        }
+        .padding(.leading, 8.5)
+        .padding(.trailing, isHovered ? 5 : 8.5)
+        .frame(height: 22)
+        .background {
+            if isActiveFilter {
+                Capsule().fill(QuillUI.emeraldFill)
+            } else if isHovered {
+                Capsule().fill(MurderUI.rowHover)
+            } else {
+                Capsule().fill(MurderUI.subtleSurface)
+            }
+        }
+        .overlay(
+            Capsule().strokeBorder(
+                isActiveFilter ? QuillUI.emeraldStroke : MurderUI.hairline,
+                lineWidth: 0.8
+            )
+        )
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+    }
+}
+
+// MARK: - Live `[[` Wikilink Autocomplete Popover
+
+private struct QuillWikilinkAutocompletePopover: View {
+    @ObservedObject var controller: QuillController
+    let state: QuillWikilinkAutocompleteState
+    let containerSize: CGSize
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let suggestions = controller.wikilinkSuggestions
+        let createCandidate = controller.wikilinkCreateCandidate
+        let popoverWidth = min(296, max(210, containerSize.width - 24))
+        let visibleSuggestionCount = min(suggestions.count, 6)
+        let rowHeight: CGFloat = 32
+        let listHeight = CGFloat(visibleSuggestionCount) * rowHeight
+        let createHeight: CGFloat = createCandidate != nil ? (suggestions.isEmpty ? 34 : 42) : 0
+        let emptyHeight: CGFloat = (suggestions.isEmpty && createCandidate == nil) ? 34 : 0
+        let estimatedHeight = 32 + listHeight + createHeight + emptyHeight + 10
+
+        let spaceBelow = containerSize.height - state.caretRect.maxY - 10
+        let placeAbove = spaceBelow < estimatedHeight && state.caretRect.minY > estimatedHeight + 10
+        let rawY = placeAbove ? (state.caretRect.minY - estimatedHeight - 6) : (state.caretRect.maxY + 6)
+        let clampedY = min(max(8, rawY), max(8, containerSize.height - estimatedHeight - 8))
+        let clampedX = min(max(12, state.caretRect.minX), max(12, containerSize.width - popoverWidth - 12))
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "link")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(QuillUI.emerald)
+
+                Text("Link Note")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(OB.secondary)
+
+                Spacer(minLength: 6)
+
+                Text(verbatim: "↑↓  ↵  Esc")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(OB.tertiary)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+
+            Rectangle()
+                .fill(MurderUI.hairline)
+                .frame(height: 1)
+
+            if suggestions.isEmpty && createCandidate == nil {
+                Text("Type a note title to create a link…")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(OB.tertiary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 9)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, note in
+                                let isSelected = state.selectedIndex == index
+                                Button {
+                                    controller.commitWikilinkAutocomplete(targetTitle: note.displayTitle)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "doc.text")
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(isSelected ? QuillUI.emerald : OB.tertiary)
+                                            .frame(width: 14)
+
+                                        Text(verbatim: note.displayTitle)
+                                            .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                            .foregroundStyle(OB.text)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+
+                                        Spacer(minLength: 6)
+
+                                        Text(verbatim: MurderUI.formatSidebarTime(note.updatedAt))
+                                            .font(.system(size: 10.5))
+                                            .foregroundStyle(OB.tertiary)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .frame(height: 30)
+                                    .background(
+                                        isSelected ? QuillUI.emeraldFill : .clear,
+                                        in: RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                            .strokeBorder(isSelected ? QuillUI.emeraldStroke : .clear, lineWidth: 0.75)
+                                    )
+                                    .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                                .id(index)
+                            }
+                        }
+                        .padding(5)
+                    }
+                    .frame(maxHeight: listHeight > 0 ? listHeight + 10 : 0)
+                    .onChange(of: state.selectedIndex) { _, newIdx in
+                        if newIdx >= 0 && newIdx < suggestions.count {
+                            withAnimation(.easeOut(duration: 0.1)) {
+                                proxy.scrollTo(newIdx, anchor: .center)
+                            }
+                        }
+                    }
+                }
+
+                if let createTitle = createCandidate {
+                    let createIndex = suggestions.count
+                    let isCreateSelected = state.selectedIndex == createIndex
+                    if !suggestions.isEmpty {
+                        Rectangle()
+                            .fill(MurderUI.hairline)
+                            .frame(height: 1)
+                            .padding(.horizontal, 8)
+                    }
+
+                    Button {
+                        controller.commitWikilinkAutocomplete(targetTitle: createTitle)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(QuillUI.emerald)
+
+                            Text("Create & link “\(createTitle)”")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(OB.text)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+
+                            Spacer(minLength: 4)
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 30)
+                        .background(
+                            isCreateSelected ? QuillUI.emeraldFill : .clear,
+                            in: RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                .strokeBorder(isCreateSelected ? QuillUI.emeraldStroke : .clear, lineWidth: 0.75)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(5)
+                }
+            }
+        }
+        .frame(width: popoverWidth, alignment: .leading)
+        .background(.regularMaterial, in: shape)
+        .background(QuillUI.tooltipFill, in: shape)
+        .overlay(shape.strokeBorder(QuillUI.tooltipStroke, lineWidth: 0.9))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.42 : 0.16), radius: 16, y: 6)
+        .offset(x: clampedX, y: clampedY)
+    }
+}
+
+// MARK: - Backlinks Footer
+
+private struct QuillBacklinksFooter: View {
+    let backlinks: [NoteBacklink]
+    @Binding var isExpanded: Bool
+    let onOpenNote: (UUID) -> Void
+
+    @State private var headerHovered = false
+
+    private var headerTitle: String {
+        String(
+            localized: "Referenced by \(backlinks.count)",
+            comment: "Collapsible backlinks footer header in Quill showing how many notes link to the active note."
+        )
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(MurderUI.hairline)
+                .frame(height: 1)
+
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    isExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.turn.down.left")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(QuillUI.emerald)
+
+                    Text(verbatim: headerTitle)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(headerHovered ? OB.text : OB.secondary)
+
+                    Spacer(minLength: 8)
+
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(OB.tertiary)
+                }
+                .padding(.horizontal, 22)
+                .frame(height: 30)
+                .background(headerHovered ? MurderUI.rowHover.opacity(0.6) : .clear)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { headerHovered = $0 }
+
+            if isExpanded {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(backlinks) { item in
+                            QuillBacklinkRow(backlink: item) {
+                                onOpenNote(item.source.id)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
+                .frame(maxHeight: min(CGFloat(backlinks.count) * 44 + 8, 136))
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .background(MurderUI.subtleSurface.opacity(0.42))
+    }
+}
+
+private struct QuillBacklinkRow: View {
+    let backlink: NoteBacklink
+    let onOpen: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(alignment: .center, spacing: 8) {
+                Image(systemName: "doc.text")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(isHovered ? QuillUI.emerald : OB.tertiary)
+                    .frame(width: 14)
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(verbatim: backlink.source.displayTitle)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(OB.text)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    if !backlink.contextSnippet.isEmpty {
+                        Text(verbatim: backlink.contextSnippet)
+                            .font(.system(size: 11))
+                            .foregroundStyle(OB.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+
+                Spacer(minLength: 6)
+
+                if isHovered {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(QuillUI.emerald)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5.5)
+            .background(
+                isHovered ? MurderUI.rowHover : .clear,
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.1), value: isHovered)
     }
 }
