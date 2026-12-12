@@ -241,13 +241,38 @@ public final class NoteStore: @unchecked Sendable {
         return try save(copy)
     }
 
-    /// Moves a note file to macOS Trash (never irreversible deletion).
+    /// Moves a note file to Trash (on macOS, system Trash; on iOS, `<directory>/.Trash/` with removal fallback).
     @discardableResult
     public func moveToTrash(at url: URL) throws -> URL? {
+        #if os(iOS)
+        let trashDir = directory.appendingPathComponent(".Trash", isDirectory: true)
+        if !fileManager.fileExists(atPath: trashDir.path) {
+            try fileManager.createDirectory(at: trashDir, withIntermediateDirectories: true)
+        }
+        let stem = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension
+        var candidate = trashDir.appendingPathComponent(url.lastPathComponent)
+        if fileManager.fileExists(atPath: candidate.path) {
+            let uniqueName = ext.isEmpty
+                ? "\(stem)-\(UUID().uuidString)"
+                : "\(stem)-\(UUID().uuidString).\(ext)"
+            candidate = trashDir.appendingPathComponent(uniqueName)
+        }
+        do {
+            try fileManager.moveItem(at: url, to: candidate)
+            DiagnosticLog.log(.app, "trashed quill note file to .Trash")
+            return candidate
+        } catch {
+            try fileManager.removeItem(at: url)
+            DiagnosticLog.log(.app, "removed quill note file after .Trash move failed")
+            return nil
+        }
+        #else
         var trashedURL: NSURL?
         try fileManager.trashItem(at: url, resultingItemURL: &trashedURL)
         DiagnosticLog.log(.app, "trashed quill note file")
         return trashedURL as URL?
+        #endif
     }
 
     // MARK: - Folder Watcher

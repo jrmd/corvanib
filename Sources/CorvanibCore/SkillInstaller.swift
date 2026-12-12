@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 
 /// Canonical `corvanib-dictionary` Agent Skill content and metadata.
@@ -291,3 +292,4 @@ public struct SkillInstaller: Sendable {
         return .installedUpToDate
     }
 }
+#endif

@@ -269,7 +269,11 @@ private final class Capture: @unchecked Sendable {
     func start() async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             control.async { [self] in
+                #if os(macOS)
                 DiagnosticLog.log(.audio, "capture starting · \(AudioDevices.summary())")
+                #else
+                DiagnosticLog.log(.audio, "capture starting · \(MicrophoneInput.currentRouteSummary())")
+                #endif
                 do {
                     try startWhenInputSettles()
                     continuation.resume()
@@ -277,6 +281,9 @@ private final class Capture: @unchecked Sendable {
                     DiagnosticLog.log(.audio, "capture failed to start: \(DiagnosticLog.describe(error))")
                     lock.lock(); stopped = true; lock.unlock()
                     tearDownEngine()
+                    #if os(iOS)
+                    MicrophoneInput.deactivateSession()
+                    #endif
                     continuation.resume(throwing: PipelineRules.startFailure(error))
                 }
             }
@@ -291,7 +298,11 @@ private final class Capture: @unchecked Sendable {
         let engine = AVAudioEngine()
         self.engine = engine
         let obs = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self, weak engine] _ in
+            #if os(macOS)
             DiagnosticLog.log(.audio, "engine configuration change · \(AudioDevices.summary())")
+            #else
+            DiagnosticLog.log(.audio, "engine configuration change · \(MicrophoneInput.currentRouteSummary())")
+            #endif
             self?.control.async {
                 // A change from an engine that was already replaced is stale; the current one gets its own.
                 guard let self, let engine, self.engine === engine else { return }
@@ -322,32 +333,47 @@ private final class Capture: @unchecked Sendable {
                     inputBuffer = buffer
                 }
                 let inputFormat = inputBuffer.format
-                if lastFormat != source {
-                    lastFormat = source
-                    converter = AVAudioConverter(from: inputFormat, to: target)
-                    self.control.async { [rate = source.sampleRate, channels = source.channelCount] in
-                        DiagnosticLog.log(.audio, "tap format \(rate) Hz, \(channels) ch")
-                    }
-                }
-                guard let converter else {
-                    self.lock.lock(); self.failure = DictationError(.other, "Unsupported microphone format."); self.lock.unlock()
-                    return
-                }
-                let capacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * 16000 / inputFormat.sampleRate)) + 32
-                guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
-                var supplied = false, error: NSError?
-                let status = converter.convert(to: converted, error: &error) { _, inputStatus in
-                    if supplied { inputStatus.pointee = .noDataNow; return nil }
-                    supplied = true; inputStatus.pointee = .haveData; return inputBuffer
-                }
-                if status == .error {
-                    self.lock.lock(); self.failure = DictationError(.other, error?.localizedDescription ?? "Audio conversion failed."); let first = !self.loggedConversionFailure; self.loggedConversionFailure = true; self.lock.unlock()
-                    if first {
-                        self.control.async { [error] in
-                            DiagnosticLog.log(.audio, "audio conversion failed: \(error?.localizedDescription ?? "unknown")")
+                let converted: AVAudioPCMBuffer
+                if inputFormat.sampleRate == 16000,
+                   inputFormat.channelCount == 1,
+                   inputFormat.commonFormat == .pcmFormatFloat32,
+                   !inputFormat.isInterleaved {
+                    if lastFormat != source {
+                        lastFormat = source
+                        self.control.async { [rate = source.sampleRate, channels = source.channelCount] in
+                            DiagnosticLog.log(.audio, "tap format \(rate) Hz, \(channels) ch")
                         }
                     }
-                    return
+                    converted = inputBuffer
+                } else {
+                    if lastFormat != source {
+                        lastFormat = source
+                        converter = AVAudioConverter(from: inputFormat, to: target)
+                        self.control.async { [rate = source.sampleRate, channels = source.channelCount] in
+                            DiagnosticLog.log(.audio, "tap format \(rate) Hz, \(channels) ch")
+                        }
+                    }
+                    guard let converter else {
+                        self.lock.lock(); self.failure = DictationError(.other, "Unsupported microphone format."); self.lock.unlock()
+                        return
+                    }
+                    let capacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * 16000 / inputFormat.sampleRate)) + 32
+                    guard let resampled = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
+                    var supplied = false, error: NSError?
+                    let status = converter.convert(to: resampled, error: &error) { _, inputStatus in
+                        if supplied { inputStatus.pointee = .noDataNow; return nil }
+                        supplied = true; inputStatus.pointee = .haveData; return inputBuffer
+                    }
+                    if status == .error {
+                        self.lock.lock(); self.failure = DictationError(.other, error?.localizedDescription ?? "Audio conversion failed."); let first = !self.loggedConversionFailure; self.loggedConversionFailure = true; self.lock.unlock()
+                        if first {
+                            self.control.async { [error] in
+                                DiagnosticLog.log(.audio, "audio conversion failed: \(error?.localizedDescription ?? "unknown")")
+                            }
+                        }
+                        return
+                    }
+                    converted = resampled
                 }
                 guard let channel = converted.floatChannelData?[0] else { return }
                 var data = Array(UnsafeBufferPointer(start: channel, count: Int(converted.frameLength)))
@@ -459,6 +485,9 @@ private final class Capture: @unchecked Sendable {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 control.async { [self] in
                     tearDownEngine()
+                    #if os(iOS)
+                    MicrophoneInput.deactivateSession()
+                    #endif
                     continuation.resume()
                 }
             }
@@ -841,10 +870,25 @@ public actor DictationPipeline {
         setState(.listening)
         do {
             let granted: Bool
+            #if os(iOS)
+            let permission = AVAudioApplication.shared.recordPermission
+            DiagnosticLog.log(.pipeline, "start · iOS record permission \(permission.rawValue) · \(DiagnosticLog.memory())")
+            switch permission {
+            case .granted:
+                granted = true
+            case .denied:
+                granted = false
+            case .undetermined:
+                granted = await AVAudioApplication.requestRecordPermission()
+            @unknown default:
+                granted = await AVAudioApplication.requestRecordPermission()
+            }
+            #else
             let authorization = AVCaptureDevice.authorizationStatus(for: .audio)
             DiagnosticLog.log(.pipeline, "start · microphone authorization \(authorization.rawValue) (3 = allowed) · \(DiagnosticLog.memory())")
             if authorization == .authorized { granted = true }
             else { granted = await AVCaptureDevice.requestAccess(for: .audio) }
+            #endif
             // stop() or cancel() may have run while the permission prompt was up; then this recording is already over.
             guard PipelineRules.isCurrent(start: token, current: startToken) else { DiagnosticLog.log(.pipeline, "start overtaken by a stop or cancel"); return }
             guard granted else { throw DictationError(.microphoneDenied, "Microphone access was denied.") }

@@ -1,3 +1,4 @@
+#if os(macOS)
 import AVFoundation
 import CoreAudio
 import Foundation
@@ -804,3 +805,4 @@ public final class SystemAudioTap: @unchecked Sendable {
         status == kAudioHardwareIllegalOperationError || status == -60006
     }
 }
+#endif

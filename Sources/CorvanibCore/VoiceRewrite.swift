@@ -2,7 +2,9 @@ import Foundation
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
+#if canImport(llama)
 import llama
+#endif
 
 /// Local text-rewriting engine that transforms selected text according to a spoken instruction.
 public protocol TextRewriting: Sendable {
@@ -55,7 +57,7 @@ struct VoiceRewriteFallbackEligibleError: LocalizedError, Sendable {
 public enum VoiceRewriteModelResolver {
     public static func currentAppleAvailability() -> AppleFoundationModelsAvailability {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, iOS 26.0, *) {
             let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
             switch model.availability {
             case .available:
@@ -75,7 +77,11 @@ public enum VoiceRewriteModelResolver {
     }
 
     public static func isCustomModelInstalled() -> Bool {
-        CustomCleanupModel.stored != nil && CleanupModel.custom.isInstalled
+        #if canImport(llama)
+        return CustomCleanupModel.stored != nil && CleanupModel.custom.isInstalled
+        #else
+        return false
+        #endif
     }
 
     /// Returns `.appleFoundationModels` when Apple's on-device model is available,
@@ -97,13 +103,17 @@ public enum VoiceRewriteModelResolver {
         switch backend {
         case .appleFoundationModels:
             #if canImport(FoundationModels)
-            if #available(macOS 26.0, *) {
+            if #available(macOS 26.0, iOS 26.0, *) {
                 return FoundationModelsRewriter()
             }
             #endif
             return UnavailableRewriter(error: unavailableError(for: .unsupportedOS))
         case .customModel:
+            #if canImport(llama)
             return LlamaTidier(model: .custom)
+            #else
+            return UnavailableRewriter(error: unavailableError(for: .unsupportedOS))
+            #endif
         }
     }
 
@@ -140,8 +150,8 @@ private struct UnavailableRewriter: TextRewriting {
 }
 
 #if canImport(FoundationModels)
-/// On-device rewriter powered by Apple's `SystemLanguageModel` (macOS 26+ with Apple Intelligence).
-@available(macOS 26.0, *)
+/// On-device rewriter powered by Apple's `SystemLanguageModel` (macOS 26+ / iOS 26+ with Apple Intelligence).
+@available(macOS 26.0, iOS 26.0, *)
 public actor FoundationModelsRewriter: TextRewriting {
     private let model: SystemLanguageModel
 
@@ -196,7 +206,7 @@ public actor FoundationModelsRewriter: TextRewriting {
     }
 
     private static func mapError(_ error: Error) -> Error {
-        if #available(macOS 27.0, *) {
+        if #available(macOS 27.0, iOS 27.0, *) {
             if let lmError = error as? LanguageModelError {
                 switch lmError {
                 case .contextSizeExceeded:
@@ -230,6 +240,7 @@ public actor FoundationModelsRewriter: TextRewriting {
     }
 
     @available(macOS, introduced: 26.0, deprecated: 27.0)
+    @available(iOS, introduced: 26.0, deprecated: 27.0)
     private static func mapLegacyGenerationError(_ error: Error) -> Error {
         guard let genError = error as? LanguageModelSession.GenerationError else { return error }
         switch genError {
@@ -349,6 +360,7 @@ public enum VoiceRewritePrompt {
     }
 }
 
+#if canImport(llama)
 extension LlamaRuntime {
     func rewrite(_ selectedText: String, instruction: String, dictionary: [DictionaryEntry], cancelFlag: CancelFlag) throws -> String {
         guard cleanupModel.supportsVoiceRewrite else {
@@ -408,3 +420,4 @@ extension LlamaTidier: TextRewriting {
         }
     }
 }
+#endif

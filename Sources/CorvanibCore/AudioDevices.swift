@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import CoreAudio
 
@@ -157,3 +158,4 @@ public final class AudioDeviceObserver: @unchecked Sendable {
         }
     }
 }
+#endif

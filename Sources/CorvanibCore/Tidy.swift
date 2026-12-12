@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(llama)
 import llama
+#endif
 
 public protocol TextTidying: Sendable {
     func prepare() async throws
@@ -255,6 +257,7 @@ public enum TidyPrompt {
     /// Renders system + user through a model's own chat template. nil when llama.cpp does not recognise the template
     /// (it supports a fixed list of formats, not arbitrary Jinja), so callers can fall back to ChatML.
     static func applyChatTemplate(_ template: String, system: String, user: String) -> String? {
+        #if canImport(llama)
         system.withCString { systemContent in
             user.withCString { userContent in
                 "system".withCString { systemRole in
@@ -273,6 +276,9 @@ public enum TidyPrompt {
                 }
             }
         }
+        #else
+        return nil
+        #endif
     }
 
     /// The user's prompt in the model's own chat format. Thinking-capable templates get an empty think block, as with
@@ -435,6 +441,7 @@ final class CancelFlag: @unchecked Sendable {
     var isCancelled: Bool { lock.withLock { cancelled } }
 }
 
+#if canImport(llama)
 /// Exclusive owner of llama.cpp's C handles (`model`, `context`, and `cachedPrefixTokens`).
 /// Every method runs on `LlamaTidier.worker`, so `unload()` can never free handles while `generate` is suspended on the actor.
 /// `deinit` runs only after the last `worker` closure referencing `self` exits.
@@ -697,3 +704,17 @@ public actor LlamaTidier: TextTidying {
         }
     }
 }
+#else
+/// Fallback tidier used on platforms without llama.cpp (e.g. iOS) if a GGUF cleanup model is ever selected.
+struct UnavailableTidier: TextTidying {
+    let model: CleanupModel
+
+    func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
+        throw CoreError.message("\(model.displayName) is not supported on this platform.")
+    }
+
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String {
+        throw CoreError.message("\(model.displayName) is not supported on this platform.")
+    }
+}
+#endif

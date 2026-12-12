@@ -1,3 +1,4 @@
+#if os(macOS)
 import AVFoundation
 import Darwin
 import Foundation
@@ -1124,3 +1125,4 @@ public final class MeetingAudioCapture: @unchecked Sendable {
         }
     }
 }
+#endif

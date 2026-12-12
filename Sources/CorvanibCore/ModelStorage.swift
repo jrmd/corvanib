@@ -124,6 +124,19 @@ public enum SpeechModel: String, CaseIterable, Identifiable, Sendable {
         }
     }
     public var installedBytes: Int64 { ModelStorage.bytes(at: directory) }
+    /// Whether this speech model is supported on the current OS (4 GB FP16 Cohere Transcribe 2.0 is macOS-only).
+    public var isSupportedOnCurrentPlatform: Bool {
+        #if os(macOS)
+        return true
+        #else
+        switch self {
+        case .parakeetV3, .parakeetV2, .parakeetUltra, .cohereTranscribe2Nano:
+            return true
+        case .cohereTranscribe2:
+            return false
+        }
+        #endif
+    }
 }
 
 /// Size options for Corvanib Clean Tagger (Core ML encoder sequence tagger).
@@ -192,7 +205,21 @@ public enum CleanupModel: String, CaseIterable, Identifiable, Sendable {
     public var isTagger: Bool { self == .corvanibTagger68M || self == .corvanibTagger32M }
     /// True only for general instruction-following GGUF models. Built-in Corvanib Clean models
     /// (both Core ML taggers and fine-tuned base LLMs) are single-task dictation cleaners and cannot follow rewrite instructions.
-    public var supportsVoiceRewrite: Bool { self == .custom }
+    public var supportsVoiceRewrite: Bool {
+        #if canImport(llama)
+        return self == .custom
+        #else
+        return false
+        #endif
+    }
+    /// Whether this clean-up model can run on the current OS (GGUF models via llama.cpp are macOS-only; Core ML taggers run on macOS and iOS).
+    public var isSupportedOnCurrentPlatform: Bool {
+        #if canImport(llama)
+        return true
+        #else
+        return isTagger
+        #endif
+    }
     /// The tagger size variant if this is a tagger model, else nil.
     public var taggerSize: CleanupTaggerSize? {
         switch self {
@@ -213,7 +240,14 @@ public enum CleanupModel: String, CaseIterable, Identifiable, Sendable {
     }
     /// Creates the runtime tidier matching this model (Core ML `TaggerTidier` or `LlamaTidier`).
     public func makeTidier() -> any TextTidying {
-        isTagger ? TaggerTidier(model: self) : LlamaTidier(model: self)
+        if isTagger {
+            return TaggerTidier(model: self)
+        }
+        #if canImport(llama)
+        return LlamaTidier(model: self)
+        #else
+        return UnavailableTidier(model: self)
+        #endif
     }
     public var displayName: String {
         switch self {

@@ -88,6 +88,7 @@ public struct GitKeychainTokenStore: Sendable {
     }
 }
 
+#if os(macOS)
 /// Captured output of a completed `git` subprocess invocation.
 public struct GitCommandResult: Equatable, Sendable {
     public let exitCode: Int32
@@ -511,3 +512,4 @@ private final class ProcessCompletionState: @unchecked Sendable {
         cont?.resume(throwing: error)
     }
 }
+#endif

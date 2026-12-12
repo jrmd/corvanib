@@ -170,6 +170,7 @@ public final class ModelDownloader: @unchecked Sendable {
     }
 
     private func extractZip(_ zipURL: URL, to destination: URL) throws {
+        #if os(macOS)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         process.arguments = ["-x", "-k", zipURL.path, destination.path]
@@ -181,6 +182,13 @@ public final class ModelDownloader: @unchecked Sendable {
             let errText = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "unknown error"
             throw CoreError.message("Could not extract clean-up bundle: \(errText.trimmingCharacters(in: .whitespacesAndNewlines))")
         }
+        #else
+        do {
+            try ZipExtractor.extract(zipURL: zipURL, to: destination, fileManager: fileManager)
+        } catch {
+            throw CoreError.message("Could not extract clean-up bundle: \(error.localizedDescription)")
+        }
+        #endif
     }
 
     /// Streams the file through SHA-256 in 1 MB chunks, so a 1 GB model never has to fit in memory.

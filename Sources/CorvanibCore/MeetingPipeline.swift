@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 
 /// Lifecycle state of an on-device Murder Mode meeting session.
@@ -1744,3 +1745,4 @@ private final class AtomicFlag: @unchecked Sendable {
         }
     }
 }
+#endif

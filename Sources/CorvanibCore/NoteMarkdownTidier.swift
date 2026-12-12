@@ -243,7 +243,7 @@ protocol NoteMarkdownTidyBackend: Sendable {
 }
 
 #if canImport(FoundationModels)
-@available(macOS 26.0, *)
+@available(macOS 26.0, iOS 26.0, *)
 private actor AppleFoundationModelsNoteTidyBackend: NoteMarkdownTidyBackend {
     private let model: SystemLanguageModel
 
@@ -271,7 +271,7 @@ private actor AppleFoundationModelsNoteTidyBackend: NoteMarkdownTidyBackend {
     }
 
     private static func mapError(_ error: Error) -> Error {
-        if #available(macOS 27.0, *) {
+        if #available(macOS 27.0, iOS 27.0, *) {
             if let lmError = error as? LanguageModelError {
                 switch lmError {
                 case .contextSizeExceeded:
@@ -301,6 +301,7 @@ private actor AppleFoundationModelsNoteTidyBackend: NoteMarkdownTidyBackend {
     }
 
     @available(macOS, introduced: 26.0, deprecated: 27.0)
+    @available(iOS, introduced: 26.0, deprecated: 27.0)
     private static func mapLegacyGenerationError(_ error: Error) -> Error {
         guard let genError = error as? LanguageModelSession.GenerationError else {
             return NoteMarkdownTidierError.failed(error.localizedDescription)
@@ -346,7 +347,7 @@ public actor NoteMarkdownTidier {
     public init() {
         self.availabilityProvider = { Self.currentAvailability() }
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, iOS 26.0, *) {
             self.backend = AppleFoundationModelsNoteTidyBackend()
         } else {
             self.backend = UnavailableNoteTidyBackend()

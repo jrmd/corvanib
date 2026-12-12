@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import CoreAudio
 import AudioToolbox
@@ -97,3 +98,4 @@ public struct CoreAudioOutput: OutputAudioBackend {
         }
     }
 }
+#endif

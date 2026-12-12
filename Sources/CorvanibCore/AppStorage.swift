@@ -113,39 +113,55 @@ public final class AppStorage: @unchecked Sendable {
 
     /// Default user-visible folder for saved screenshots (`~/Pictures/Corvanib` or `Corvanib (dev)`).
     public func defaultScreenshotsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        #if os(macOS)
         let pictures = fileManager.urls(for: .picturesDirectory, in: .userDomainMask).first
             ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Pictures", isDirectory: true)
+        #else
+        let pictures = fileManager.urls(for: .picturesDirectory, in: .userDomainMask).first
+            ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
+        #endif
         return pictures.appendingPathComponent(isDev ? Self.devFolderName : Self.folderName, isDirectory: true)
     }
 
     /// Default user-visible folder for saved Murder Mode meeting Markdown files.
     public func defaultMeetingsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
-        let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+        let documents = userDocumentsDirectory()
         return documents.appendingPathComponent(isDev ? Self.devMeetingsFolderName : Self.meetingsFolderName, isDirectory: true)
     }
 
     /// Default user-visible folder for saved Quill Markdown notes.
     public func defaultNotesDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
-        let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+        let documents = userDocumentsDirectory()
         return documents.appendingPathComponent(isDev ? Self.devNotesFolderName : Self.notesFolderName, isDirectory: true)
     }
 
     /// Default user-visible folder for Corvanib's local Git Sync repository (`~/Documents/Corvanib Sync`).
     public func defaultSyncDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
-        let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+        let documents = userDocumentsDirectory()
         return documents.appendingPathComponent(isDev ? Self.devSyncFolderName : Self.syncFolderName, isDirectory: true)
     }
 
     /// Temporary crash-recovery audio scratch directory under `~/Library/Caches/Corvanib`, deleted on save.
     public func meetingScratchDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        #if os(macOS)
         let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true)
+        #else
+        let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
+        #endif
         return caches
             .appendingPathComponent(Self.folderName, isDirectory: true)
             .appendingPathComponent(isDev ? "murder-mode-active-dev" : "murder-mode-active", isDirectory: true)
+    }
+
+    private func userDocumentsDirectory() -> URL {
+        #if os(macOS)
+        return fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+        #else
+        return fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
+        #endif
     }
 
     private func migrateLocked(isDev: Bool) -> MigrationReport {

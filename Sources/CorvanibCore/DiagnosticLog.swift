@@ -166,8 +166,12 @@ public final class DiagnosticLog: @unchecked Sendable {
     }
 
     public static var defaultCrashReportDirectories: [URL] {
+        #if os(macOS)
         let logs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports")
         return [logs, logs.appendingPathComponent("Retired")]
+        #else
+        return []
+        #endif
     }
 
     /// Apple IPS reports have a one-line JSON header followed by a separate JSON document.
@@ -219,7 +223,11 @@ public struct Scrubber: Sendable {
         let words = ([user] + fullName.split(whereSeparator: \.isWhitespace).map(String.init)).filter { $0.count >= 3 }
         names = words.isEmpty ? nil : try? NSRegularExpression(pattern: "\\b(?:" + Set(words).map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|") + ")\\b", options: .caseInsensitive)
     }
+    #if os(macOS)
     public static let current = Scrubber(home: NSHomeDirectory(), user: NSUserName(), fullName: NSFullUserName())
+    #else
+    public static let current = Scrubber(home: NSHomeDirectory(), user: "", fullName: "")
+    #endif
 
     public func scrub(_ text: String) -> String {
         var result = home.count > 1 ? text.replacingOccurrences(of: home, with: "~") : text
@@ -243,12 +251,19 @@ extension DiagnosticLog {
     public static func systemHeader(appSummary: String) -> [String] {
         let info = ProcessInfo.processInfo
         let memoryGB = Double(info.physicalMemory) / 1_073_741_824
+        #if os(macOS)
+        let osLine = "macOS: \(info.operatingSystemVersionString)"
+        let audioLine = "audio: \(AudioDevices.summary())"
+        #else
+        let osLine = "iOS: \(info.operatingSystemVersionString)"
+        let audioLine = "audio: \(MicrophoneInput.currentRouteSummary())"
+        #endif
         return [
             "app: \(appSummary)",
-            "macOS: \(info.operatingSystemVersionString)",
+            osLine,
             "hardware: \(sysctlString("hw.model") ?? "?") · \(sysctlString("machdep.cpu.brand_string") ?? "?") · \(info.processorCount) cores · \(String(format: "%.0f", memoryGB)) GB",
             "low power mode: \(info.isLowPowerModeEnabled) · thermal: \(info.thermalState.label)",
-            "audio: \(AudioDevices.summary())",
+            audioLine,
         ]
     }
 

@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 
 /// Single-flight, local-first two-way Git Sync engine for Corvanib's Markdown notes and meetings.
@@ -1233,3 +1234,4 @@ public actor GitSyncEngine {
         return dayOnly.date(from: string)
     }
 }
+#endif
