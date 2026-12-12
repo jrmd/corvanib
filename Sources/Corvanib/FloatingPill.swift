@@ -923,6 +923,20 @@ final class FloatingPillController: NSObject {
                 meetingItem.image = conspiracyIcon
             }
             menu.addItem(meetingItem)
+            let quillOpenItem = makeMenuItem(
+                title: String(localized: "Open Quill", comment: "Context menu item on the floating companion to open the Quill notes window."),
+                symbol: "doc.text",
+                action: #selector(menuOpenQuill)
+            )
+            quillOpenItem.image = PixelQuillIcon.nsImage(pointSize: 16)
+            menu.addItem(quillOpenItem)
+            let quillVoiceItem = makeMenuItem(
+                title: String(localized: "New Voice Note", comment: "Context menu item on the floating companion to create a new Quill voice note and start dictating."),
+                symbol: "mic.badge.plus",
+                action: #selector(menuNewQuillVoiceNote)
+            )
+            quillVoiceItem.image = PixelQuillIcon.nsImage(pointSize: 16)
+            menu.addItem(quillVoiceItem)
         case .preparing:
             let busyItem = NSMenuItem(
                 title: String(localized: "Preparing Models…", comment: "Disabled context menu item while local models load."),
@@ -1106,6 +1120,20 @@ final class FloatingPillController: NSObject {
         keepAppActiveAfterMenu = true
         DispatchQueue.main.async { [weak self] in
             self?.controller?.startMurderModeMeeting()
+        }
+    }
+
+    @objc private func menuOpenQuill() {
+        keepAppActiveAfterMenu = true
+        DispatchQueue.main.async { [weak self] in
+            self?.controller?.openQuill()
+        }
+    }
+
+    @objc private func menuNewQuillVoiceNote() {
+        keepAppActiveAfterMenu = true
+        DispatchQueue.main.async { [weak self] in
+            self?.controller?.openQuillAndStartVoiceNote()
         }
     }
 

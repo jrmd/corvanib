@@ -52,7 +52,7 @@ final class AppController: ObservableObject {
         didSet {
             // Every way out of listening passes here, before the stop sound, so the speakers are back for it.
             if oldValue == .listening && status != .listening { restoreOutput() }
-            if !isVoiceAnnotationOverlaySuppressed {
+            if !isInAppOverlaySuppressed {
                 OverlayPresenter.shared.update(controller: self)
             }
             // Every dictation restarts the countdown once it settles, and any work stops it.
@@ -75,7 +75,7 @@ final class AppController: ObservableObject {
     @Published private(set) var liveTranscript = "" {
         didSet {
             guard liveTranscript != oldValue else { return }
-            if !isVoiceAnnotationOverlaySuppressed {
+            if !isInAppOverlaySuppressed {
                 OverlayPresenter.shared.updateLiveTranscript(controller: self)
             }
         }
@@ -360,6 +360,13 @@ final class AppController: ObservableObject {
             save(screenshotHotkey, forKey: "screenshotShortcut")
         }
     }
+    /// Optional shortcut that opens or focuses the standalone Quill notes window. Empty until recorded.
+    @Published var quillHotkey = AppController.storedShortcut("quillShortcut", legacyKeyCode: "", legacyModifiers: "", fallback: Shortcut()) {
+        didSet {
+            quillTrigger.reset()
+            save(quillHotkey, forKey: "quillShortcut")
+        }
+    }
     private static let screenshotSaveDirectoryKey = "screenshotSaveDirectoryPath"
     /// Folder where screenshots saved from the Screenshot Editor are written.
     @Published var screenshotSaveDirectory = AppController.storedScreenshotSaveDirectory() {
@@ -407,6 +414,7 @@ final class AppController: ObservableObject {
     let stats: DictationStatsStore
     let pipeline: DictationPipeline
     let murderMode: MurderModeController
+    let quill: QuillController
     private(set) lazy var screenshotSession: ScreenshotSessionController = makeScreenshotSession()
     private var appearanceObservation: NSKeyValueObservation?
     private var hotkeyMonitor: HotkeyMonitor?
@@ -417,8 +425,10 @@ final class AppController: ObservableObject {
     var rewriteTrigger = ShortcutTrigger()
     private var murderModeTrigger = ShortcutTrigger()
     private var screenshotTrigger = ShortcutTrigger()
+    private var quillTrigger = ShortcutTrigger()
     var dictationTriggerMachine = DictationTriggerMachine()
     var rewriteTriggerMachine = DictationTriggerMachine()
+    var quillTriggerMachine = DictationTriggerMachine()
     /// Selected text captured when a Voice Rewrite session starts; nil during normal dictation.
     var pendingRewriteSelection: String?
     /// Active Screenshot Editor voice-annotation callbacks; nil during normal dictation.
@@ -430,6 +440,16 @@ final class AppController: ObservableObject {
     var voiceAnnotationErrorConsumed = false
     var isVoiceAnnotationOverlaySuppressed: Bool {
         pendingVoiceAnnotation != nil || isSuppressingOverlayForVoiceAnnotation
+    }
+    /// Active Quill in-app voice dictation callbacks; nil during normal dictation.
+    var pendingQuillDictation: PendingQuillDictation?
+    @Published var quillDictationPhase: QuillDictationPhase = .idle
+    /// Keeps the main dictation overlay suppressed while Quill live dictation is active or draining to `.idle`.
+    var isSuppressingOverlayForQuill = false
+    /// Tracks whether `stateTask` already consumed `.error` for the current Quill dictation before its `catch` block ran.
+    var quillDictationErrorConsumed = false
+    var isInAppOverlaySuppressed: Bool {
+        isVoiceAnnotationOverlaySuppressed || isQuillOverlaySuppressed
     }
     /// True while either dictation shortcut is down.
     private var heldHotkey: Bool { hotkeyTrigger.isActive || alternateTrigger.isActive }
@@ -472,7 +492,7 @@ final class AppController: ObservableObject {
 
     private func save(_ shortcut: Shortcut, forKey key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: key)
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey, screenshotHotkey]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey, screenshotHotkey, quillHotkey]
     }
 
     private static func storedScreenshotSaveDirectory() -> URL {
@@ -615,7 +635,9 @@ final class AppController: ObservableObject {
             fuzzyDictionaryMatching: AppController.storedFuzzyDictionaryMatching()
         )
         murderMode = MurderModeController(dictationPipeline: pipeline, dictionary: store)
+        quill = QuillController(dictionary: store)
         murderMode.attach(appController: self)
+        quill.attach(appController: self)
         configureScreenshots()
         talonTypographyDefaultsCancellable = NotificationCenter.default
             .publisher(for: TalonTypographyDefaults.didChangeNotification)
@@ -646,7 +668,7 @@ final class AppController: ObservableObject {
             UserDefaults.standard.set(3, forKey: "onboardingStep")
         }
         hotkeyMonitor = HotkeyMonitor { [weak self] tracker in self?.handleShortcuts(tracker) }
-        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey, screenshotHotkey]
+        hotkeyMonitor?.swallowing = [hotkey, alternateHotkey, pasteLast, pasteRawLast, rewriteHotkey, murderModeHotkey, screenshotHotkey, quillHotkey]
         hotkeyMonitor?.onEscape = { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -655,6 +677,10 @@ final class AppController: ObservableObject {
                     return
                 }
                 if self.screenshotSession.isEditorKeyWindow && self.pendingVoiceAnnotation != nil {
+                    return
+                }
+                if self.pendingQuillDictation != nil {
+                    self.cancelQuillDictation()
                     return
                 }
                 self.cancelDictation()
@@ -692,7 +718,7 @@ final class AppController: ObservableObject {
         }
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             // An edit made in the last debounce window would otherwise be lost on quit.
-            MainActor.assumeIsolated { self?.restoreOutput(); self?.dictionary.flush(); self?.stats.flush(); self?.freeCleanupModelBeforeExit(); Diagnostics.end() }
+            MainActor.assumeIsolated { self?.quill.flushPendingSave(); self?.restoreOutput(); self?.dictionary.flush(); self?.stats.flush(); self?.freeCleanupModelBeforeExit(); Diagnostics.end() }
         }
         if modelsReady { Task { await prepare() } }
         #if DEBUG
@@ -735,6 +761,13 @@ final class AppController: ObservableObject {
                 MurderModeWindowPresenter.shared.show(controller: self)
             }
         }
+        if ProcessInfo.processInfo.arguments.contains("-obQuill") {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(350))
+                guard let self else { return }
+                QuillWindowPresenter.shared.show(controller: self)
+            }
+        }
         #endif
         DispatchQueue.main.async { [weak self] in
             let args = ProcessInfo.processInfo.arguments
@@ -743,7 +776,8 @@ final class AppController: ObservableObject {
                 || args.contains("-obMurderModeSetup")
                 || args.contains("-obMurderModeLive")
                 || args.contains("-obMurderModeReader")
-            guard let self, !debugMurder else { return }
+            let debugQuill = args.contains("-obQuill")
+            guard let self, !debugMurder, !debugQuill else { return }
             let modelsPending = !self.modelsReady && !self.modelsSkipped
             guard debugOnboarding || !self.permissionsReady || modelsPending || !UserDefaults.standard.bool(forKey: "onboardingFinished") || self.resumeSetupAfterInputGrant else { return }
             self.resumeSetupAfterInputGrant = false
@@ -782,7 +816,7 @@ final class AppController: ObservableObject {
     /// The choices that change which code paths dictation takes; none of them identify the user.
     private func logSettings() {
         let speechSummary = speechModel.isCohere ? "\(speechModel.shortName) (\(speechTranscriptMode.rawValue), \(speechLanguage.rawValue))" : speechModel.shortName
-        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · smart context \(smartSpacingAndCasing) · live stream \(liveTextStreamingEnabled) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · alternate shortcut \(!alternateHotkey.isEmpty) · rewrite shortcut \(!rewriteHotkey.isEmpty) · screenshot shortcut \(!screenshotHotkey.isEmpty) · dictation log \(dictationLogEnabled) · sounds \(playSounds)")
+        DiagnosticLog.log(.settings, "speech \(speechSummary) · clean-up \(cleanupEnabled ? "\(cleanupModel.shortName), \(cleanupLevel)" : "off") · mode \(mode.rawValue) · output \(outputMode.rawValue) · smart context \(smartSpacingAndCasing) · live stream \(liveTextStreamingEnabled) · overlay \(overlayStyle.rawValue) · voice isolation \(voiceIsolationEnabled) · live preview \(showLivePreview) · alternate shortcut \(!alternateHotkey.isEmpty) · rewrite shortcut \(!rewriteHotkey.isEmpty) · screenshot shortcut \(!screenshotHotkey.isEmpty) · quill shortcut \(!quillHotkey.isEmpty) · dictation log \(dictationLogEnabled) · sounds \(playSounds)")
         DiagnosticLog.log(.settings, "models on disk: speech \(speechModel.isInstalled) · clean-up \(cleanupModel.isInstalled) · flagged ready \(modelsReady) · launch at login \(launchAtLogin)")
         DiagnosticLog.log(.settings, "permissions: microphone \(microphoneGranted) · input monitoring \(inputMonitoringGranted) · accessibility \(accessibilityGranted) · screen recording \(screenRecordingGranted)")
     }
@@ -981,6 +1015,9 @@ final class AppController: ObservableObject {
         if !screenshotHotkey.isEmpty, screenshotTrigger.update(screenshotHotkey, with: tracker) == .pressed {
             Task { @MainActor in self.triggerScreenshotCapture(mode: .region) }
         }
+        if !quillHotkey.isEmpty, quillTrigger.update(quillHotkey, with: tracker) == .pressed {
+            Task { @MainActor in self.toggleQuill() }
+        }
         handleRewriteShortcut(tracker)
         // Both shortcuts drive one dictation: it starts on the first press and, in hold mode, ends once both are up.
         let wasHeld = heldHotkey
@@ -992,6 +1029,7 @@ final class AppController: ObservableObject {
         else { edge = nil }
         guard let edge else { return }
         if onGlobalDictationForScreenshotEditor?(edge == .pressed) == true { return }
+        if handleGlobalDictationForQuill(edge, at: ProcessInfo.processInfo.systemUptime) { return }
         handleDictationEdge(edge, at: ProcessInfo.processInfo.systemUptime)
     }
 
@@ -1016,8 +1054,10 @@ final class AppController: ObservableObject {
         rewriteTrigger.reset()
         murderModeTrigger.reset()
         screenshotTrigger.reset()
+        quillTrigger.reset()
         let dictationAction = dictationTriggerMachine.forceRelease()
         let rewriteAction = rewriteTriggerMachine.forceRelease()
+        let quillAction = quillTriggerMachine.forceRelease()
         syncTriggerState()
         if dictationAction == .stop {
             DiagnosticLog.log(.hotkey, "forced release ended active dictation press")
@@ -1026,6 +1066,10 @@ final class AppController: ObservableObject {
         if rewriteAction == .stop {
             DiagnosticLog.log(.hotkey, "forced release ended active rewrite press")
             enqueueFlow { await self.finishRewriteRecording() }
+        }
+        if quillAction == .stop {
+            DiagnosticLog.log(.hotkey, "forced release ended active Quill dictation press")
+            quill.stopDictation()
         }
         if pendingVoiceAnnotation != nil {
             _ = onGlobalDictationForScreenshotEditor?(false)
@@ -1075,8 +1119,8 @@ final class AppController: ObservableObject {
     }
 
     func beginRecording() async {
-        guard !murderMode.isRecording, pendingVoiceAnnotation == nil else {
-            DiagnosticLog.log(.app, "begin ignored: Murder Mode or voice annotation is active")
+        guard !murderMode.isRecording, pendingVoiceAnnotation == nil, pendingQuillDictation == nil else {
+            DiagnosticLog.log(.app, "begin ignored: Murder Mode, voice annotation, or Quill dictation is active")
             resetTriggerSessions()
             return
         }
@@ -1087,6 +1131,7 @@ final class AppController: ObservableObject {
             return
         }
         clearVoiceAnnotationOverlaySuppression()
+        clearQuillOverlaySuppression()
         ignoreNextPipelineError = false
         errorMessage = nil
         lastError = nil
@@ -1193,6 +1238,10 @@ final class AppController: ObservableObject {
             await finishVoiceAnnotationRecording()
             return
         }
+        if pendingQuillDictation != nil {
+            await finishQuillDictation()
+            return
+        }
         lastError = nil
         liveStreamSession.pausePendingLiveUpdates()
         let speakingDuration = currentSpeakingDuration()
@@ -1269,6 +1318,7 @@ final class AppController: ObservableObject {
         isPracticing = false
         pendingRewriteSelection = nil
         cancelPendingVoiceAnnotationIfActive()
+        cancelPendingQuillDictationIfActive()
         hotkeyMonitor?.onUserInputActivity = nil
         if wasListening {
             liveStreamSession.cancel()
@@ -1503,6 +1553,7 @@ final class AppController: ObservableObject {
         isPracticing = false
         pendingRewriteSelection = nil
         cancelPendingVoiceAnnotationIfActive()
+        cancelPendingQuillDictationIfActive()
         hotkeyMonitor?.onUserInputActivity = nil
         liveStreamSession.cancel()
         resetTriggerSessions()
@@ -1626,7 +1677,7 @@ final class AppController: ObservableObject {
     func clearErrorMessage() { errorMessage = nil }
     func setReloadingForDictation(_ active: Bool) {
         isReloadingForDictation = active
-        if !isVoiceAnnotationOverlaySuppressed {
+        if !isInAppOverlaySuppressed {
             OverlayPresenter.shared.update(controller: self)
         }
     }
@@ -1669,7 +1720,7 @@ final class AppController: ObservableObject {
     /// Starts (or restarts) the idle countdown; does nothing unless the models are loaded and the user chose a timeout.
     private func scheduleIdleUnload() {
         idleUnloadTask?.cancel(); idleUnloadTask = nil
-        guard let interval = idleUnload.interval, pipelineLoaded, !murderMode.isRecording, status == .idle || status == .error else { return }
+        guard let interval = idleUnload.interval, pipelineLoaded, !murderMode.isRecording, pendingQuillDictation == nil, !quill.isDictating, status == .idle || status == .error else { return }
         idleUnloadTask = Task { [weak self] in
             try? await Task.sleep(for: interval)
             guard !Task.isCancelled, let self else { return }
@@ -1680,7 +1731,7 @@ final class AppController: ObservableObject {
     /// Frees the models from memory. They stay on disk (`modelsReady` is untouched), so the next dictation reloads them
     /// through the `!pipelineLoaded` branch of `beginRecording()`. Runs on the flow chain so it cannot interleave with a press.
     private func unloadModels(reason: String) async {
-        guard pipelineLoaded, !isPreparing, !murderMode.isRecording, pendingVoiceAnnotation == nil, !heldHotkey, !rewriteTrigger.isActive, !dictationTriggerMachine.isSessionActive, !rewriteTriggerMachine.isSessionActive, status == .idle || status == .error else { return }
+        guard pipelineLoaded, !isPreparing, !murderMode.isRecording, pendingVoiceAnnotation == nil, pendingQuillDictation == nil, !quill.isDictating, !heldHotkey, !rewriteTrigger.isActive, !dictationTriggerMachine.isSessionActive, !rewriteTriggerMachine.isSessionActive, !quillTriggerMachine.isSessionActive, status == .idle || status == .error else { return }
         if await pipeline.unloadIfIdle(reason: reason) { pipelineLoaded = false }
     }
 
@@ -1914,6 +1965,9 @@ final class AppController: ObservableObject {
                     if pendingVoiceAnnotation == nil {
                         clearVoiceAnnotationOverlaySuppression()
                     }
+                    if pendingQuillDictation == nil {
+                        clearQuillOverlaySuppression()
+                    }
                     status = .idle
                     if wasListening { resetTriggerSessions() }
                 case .preparing:
@@ -1922,14 +1976,16 @@ final class AppController: ObservableObject {
                 case .listening:
                     ignoreNextPipelineError = false
                     listeningStartedAt = Date()
-                    let staleCancelledVoice = isSuppressingOverlayForVoiceAnnotation && pendingVoiceAnnotation == nil
+                    let staleCancelledVoice = (isSuppressingOverlayForVoiceAnnotation && pendingVoiceAnnotation == nil)
+                        || (isSuppressingOverlayForQuill && pendingQuillDictation == nil)
                     status = .listening
                     if !staleCancelledVoice {
                         muteOutput(after: tick("Tink"))
                     }
                 case .transcribing:
                     ignoreNextPipelineError = false
-                    let staleCancelledVoice = isSuppressingOverlayForVoiceAnnotation && pendingVoiceAnnotation == nil
+                    let staleCancelledVoice = (isSuppressingOverlayForVoiceAnnotation && pendingVoiceAnnotation == nil)
+                        || (isSuppressingOverlayForQuill && pendingQuillDictation == nil)
                     status = .transcribing
                     if !staleCancelledVoice {
                         tick("Pop")
@@ -1955,6 +2011,17 @@ final class AppController: ObservableObject {
                         detachAndResetLiveStream()
                         resetTriggerSessions()
                         status = .idle
+                    } else if isQuillOverlaySuppressed {
+                        // Quill surfaces dictation failures directly inside its workspace toast.
+                        if pendingQuillDictation != nil {
+                            quillDictationErrorConsumed = true
+                        } else {
+                            clearQuillOverlaySuppression()
+                        }
+                        detachAndResetLiveStream()
+                        resetTriggerSessions()
+                        quillTriggerMachine.reset()
+                        status = .idle
                     } else {
                         detachAndResetLiveStream()
                         resetTriggerSessions()
@@ -1976,6 +2043,10 @@ final class AppController: ObservableObject {
         liveTranscriptTask = Task {
             let stream = await pipeline.liveTranscriptStream
             for await update in stream {
+                if pendingQuillDictation != nil {
+                    handleQuillLiveTranscriptUpdate(update)
+                    continue
+                }
                 guard status == .listening, pendingRewriteSelection == nil, pendingVoiceAnnotation == nil else { continue }
                 liveStreamSession.apply(update, dictionary: dictionary.entries)
             }
@@ -1999,6 +2070,11 @@ final class AppController: ObservableObject {
                     let minutes = max(1, Int(activeMaximumDuration / 60))
                     let limit = String(localized: "Reached the \(minutes)-minute limit", comment: "Notice shown when a recording hit Corvanib's maximum length and was stopped automatically.")
                     notice = limit
+                    if pendingQuillDictation != nil {
+                        quillTriggerMachine.reset()
+                        enqueueFlow { await self.finishQuillDictation() }
+                        return
+                    }
                     OverlayPresenter.shared.announce(limit)
                     resetTriggerSessions()
                     enqueueFlow { await self.finishRecording() }

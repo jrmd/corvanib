@@ -1,0 +1,1607 @@
+import AppKit
+import CorvanibCore
+import SwiftUI
+
+// MARK: - Custom Text Attributes for Background Decorations
+
+private extension NSAttributedString.Key {
+    static let quillCodeBlock = NSAttributedString.Key("com.corvanib.quill.codeBlock")
+    static let quillBlockquote = NSAttributedString.Key("com.corvanib.quill.blockquote")
+    static let quillHorizontalRule = NSAttributedString.Key("com.corvanib.quill.horizontalRule")
+    static let quillCheckboxRange = NSAttributedString.Key("com.corvanib.quill.checkboxRange")
+}
+
+// MARK: - Adaptive Editor Palette
+
+private enum QuillEditorPalette {
+    static func adaptive(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        }
+    }
+
+    static let bodyText = adaptive(
+        light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 1),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 1)
+    )
+    static let secondaryText = adaptive(
+        light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.62),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.62)
+    )
+    static let completedTaskText = adaptive(
+        light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.48),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.48)
+    )
+    static let syntaxMuted = adaptive(
+        light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.30),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.30)
+    )
+    static let placeholder = adaptive(
+        light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.30),
+        dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.32)
+    )
+    static let emerald = adaptive(
+        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 1),
+        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 1)
+    )
+    static let volatileText = adaptive(
+        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.78),
+        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.82)
+    )
+    static let inlineCodeBackground = adaptive(
+        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.095),
+        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.145)
+    )
+    static let codeBlockFill = adaptive(
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.045),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.065)
+    )
+    static let codeBlockStroke = adaptive(
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.085),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.10)
+    )
+    static let quoteBar = adaptive(
+        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.48),
+        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.52)
+    )
+    static let dividerRule = adaptive(
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.15),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.18)
+    )
+    static let selectionTint = adaptive(
+        light: NSColor(calibratedRed: 0.067, green: 0.502, blue: 0.329, alpha: 0.22),
+        dark: NSColor(calibratedRed: 0.349, green: 0.855, blue: 0.639, alpha: 0.26)
+    )
+}
+
+// MARK: - Inline Rich WYSIWYG Markdown Styler
+
+@MainActor
+private enum QuillMarkdownStyler {
+    static let bodyFontSize: CGFloat = 14.5
+
+    static var baseBodyFont: NSFont {
+        .systemFont(ofSize: bodyFontSize, weight: .regular)
+    }
+
+    static var baseParagraphStyle: NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.lineHeightMultiple = 1.38
+        style.paragraphSpacing = 5
+        return style
+    }
+
+    static var baseTypingAttributes: [NSAttributedString.Key: Any] {
+        [
+            .font: baseBodyFont,
+            .foregroundColor: QuillEditorPalette.bodyText,
+            .paragraphStyle: baseParagraphStyle,
+            .kern: 0.0,
+        ]
+    }
+
+    // Cached regexes
+    private static let headingRegex = try! NSRegularExpression(pattern: "^(#{1,6})(\\s+)(.*)$")
+    private static let fenceRegex = try! NSRegularExpression(pattern: "^\\s*(```|~~~)")
+    private static let ruleRegex = try! NSRegularExpression(pattern: "^\\s*(?:---+\\s*|___+\\s*|\\*\\*\\*+\\s*)$")
+    private static let blockquoteRegex = try! NSRegularExpression(pattern: "^(\\s*>\\s?)(.*)$")
+    private static let checklistRegex = try! NSRegularExpression(pattern: "^(\\s*[-*+]\\s+)(\\[([ xX])\\])(\\s*)(.*)$")
+    private static let bulletListRegex = try! NSRegularExpression(pattern: "^(\\s*[-*+]\\s+)(.*)$")
+    private static let numberedListRegex = try! NSRegularExpression(pattern: "^(\\s*\\d+\\.\\s+)(.*)$")
+
+    private static let inlineCodeRegex = try! NSRegularExpression(pattern: "(`)([^`\\n]+)(`)")
+    private static let boldItalicRegex = try! NSRegularExpression(pattern: "(\\*\\*\\*)(.+?)(\\*\\*\\*)")
+    private static let boldAsteriskRegex = try! NSRegularExpression(pattern: "(\\*\\*)(?!\\s)(.+?)(?<!\\s)(\\*\\*)")
+    private static let boldUnderscoreRegex = try! NSRegularExpression(pattern: "(?<![\\w])(__)(?!\\s)(.+?)(?<!\\s)(__)(?![\\w])")
+    private static let italicAsteriskRegex = try! NSRegularExpression(pattern: "(?<!\\*)(\\*)(?!\\s|\\*)([^\\*\\n]+?)(?<!\\s)(\\*)(?!\\*)")
+    private static let italicUnderscoreRegex = try! NSRegularExpression(pattern: "(?<![\\w])(_)(?!\\s|_)([^_\\n]+?)(?<!\\s)(_)(?![\\w])")
+    private static let strikethroughRegex = try! NSRegularExpression(pattern: "(~~)(?!\\s)(.+?)(?<!\\s)(~~)")
+    private static let linkRegex = try! NSRegularExpression(pattern: "(\\[)([^\\]\\n]+)(\\]\\([^\\)\\n]+\\))")
+
+    static func style(
+        textStorage: NSTextStorage,
+        volatileRange: NSRange? = nil
+    ) {
+        let fullText = textStorage.string as NSString
+        let fullRange = NSRange(location: 0, length: fullText.length)
+        guard fullRange.length > 0 else { return }
+
+        textStorage.beginEditing()
+        defer { textStorage.endEditing() }
+
+        // Reset entire document to clean editorial base attributes.
+        textStorage.setAttributes(baseTypingAttributes, range: fullRange)
+
+        var inCodeBlock = false
+        var lineStart = 0
+
+        while lineStart < fullText.length {
+            let lineRangeWithNewline = fullText.lineRange(for: NSRange(location: lineStart, length: 0))
+            let lineTextWithNewline = fullText.substring(with: lineRangeWithNewline)
+            var contentLength = lineRangeWithNewline.length
+            if lineTextWithNewline.hasSuffix("\n") {
+                contentLength -= 1
+            }
+            if contentLength > 0 && fullText.character(at: lineStart + contentLength - 1) == 13 {
+                contentLength -= 1
+            }
+            let lineRange = NSRange(location: lineStart, length: max(0, contentLength))
+            let lineString = fullText.substring(with: lineRange)
+            let localFull = NSRange(location: 0, length: (lineString as NSString).length)
+
+            if fenceRegex.firstMatch(in: lineString, range: localFull) != nil {
+                inCodeBlock.toggle()
+                let codePara = NSMutableParagraphStyle()
+                codePara.lineHeightMultiple = 1.32
+                codePara.paragraphSpacing = 2
+                codePara.firstLineHeadIndent = 14
+                codePara.headIndent = 14
+                textStorage.addAttributes([
+                    .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+                    .foregroundColor: QuillEditorPalette.syntaxMuted,
+                    .paragraphStyle: codePara,
+                    .quillCodeBlock: true,
+                ], range: lineRangeWithNewline)
+                lineStart = NSMaxRange(lineRangeWithNewline)
+                continue
+            }
+
+            if inCodeBlock {
+                let codePara = NSMutableParagraphStyle()
+                codePara.lineHeightMultiple = 1.32
+                codePara.paragraphSpacing = 1.5
+                codePara.firstLineHeadIndent = 14
+                codePara.headIndent = 14
+                textStorage.addAttributes([
+                    .font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular),
+                    .foregroundColor: QuillEditorPalette.bodyText,
+                    .paragraphStyle: codePara,
+                    .quillCodeBlock: true,
+                ], range: lineRangeWithNewline)
+                lineStart = NSMaxRange(lineRangeWithNewline)
+                continue
+            }
+
+            if lineRange.length == 0 {
+                lineStart = NSMaxRange(lineRangeWithNewline)
+                continue
+            }
+
+            // Horizontal rule
+            if ruleRegex.firstMatch(in: lineString, range: localFull) != nil {
+                let rulePara = NSMutableParagraphStyle()
+                rulePara.lineHeightMultiple = 1.25
+                rulePara.paragraphSpacingBefore = 6
+                rulePara.paragraphSpacing = 6
+                textStorage.addAttributes([
+                    .foregroundColor: QuillEditorPalette.syntaxMuted.withAlphaComponent(0.22),
+                    .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular),
+                    .paragraphStyle: rulePara,
+                    .quillHorizontalRule: true,
+                ], range: lineRange)
+                lineStart = NSMaxRange(lineRangeWithNewline)
+                continue
+            }
+
+            // Headings (# .. ######)
+            if let match = headingRegex.firstMatch(in: lineString, range: localFull) {
+                let hashesRange = match.range(at: 1)
+                let spaceRange = match.range(at: 2)
+                let textRange = match.range(at: 3)
+                let level = hashesRange.length
+
+                let (size, weight, tracking, beforeSpacing, afterSpacing): (CGFloat, NSFont.Weight, CGFloat, CGFloat, CGFloat) = switch level {
+                case 1: (22, .bold, -0.45, 10, 6)
+                case 2: (18, .semibold, -0.30, 8, 4)
+                case 3: (15.5, .semibold, -0.15, 6, 3)
+                default: (14.5, .semibold, -0.05, 4, 2)
+                }
+
+                let headingFont = NSFont.systemFont(ofSize: size, weight: weight)
+                let markerFont = NSFont.systemFont(ofSize: max(12.5, size * 0.72), weight: .medium)
+                let headingPara = NSMutableParagraphStyle()
+                headingPara.lineHeightMultiple = 1.25
+                headingPara.paragraphSpacingBefore = lineStart == 0 ? 2 : beforeSpacing
+                headingPara.paragraphSpacing = afterSpacing
+
+                let markerGlobal = NSRange(location: lineStart + hashesRange.location, length: hashesRange.length + spaceRange.length)
+                let contentGlobal = NSRange(location: lineStart + textRange.location, length: textRange.length)
+
+                textStorage.addAttributes([
+                    .paragraphStyle: headingPara,
+                    .font: headingFont,
+                    .kern: tracking,
+                    .foregroundColor: QuillEditorPalette.bodyText,
+                ], range: lineRange)
+
+                textStorage.addAttributes([
+                    .font: markerFont,
+                    .foregroundColor: QuillEditorPalette.syntaxMuted,
+                    .kern: 0.0,
+                ], range: markerGlobal)
+
+                styleInlineSpans(in: textStorage, text: lineString, lineOffset: lineStart, baseFont: headingFont, subrange: textRange)
+                _ = contentGlobal
+                lineStart = NSMaxRange(lineRangeWithNewline)
+                continue
+            }
+
+            // Blockquote
+            if let match = blockquoteRegex.firstMatch(in: lineString, range: localFull) {
+                let markerRange = match.range(at: 1)
+                let contentRange = match.range(at: 2)
+                let quotePara = NSMutableParagraphStyle()
+                quotePara.lineHeightMultiple = 1.38
+                quotePara.paragraphSpacing = 4
+                quotePara.firstLineHeadIndent = 16
+                quotePara.headIndent = 16
+
+                let italicFont = fontWithTraits(.italicFontMask, from: baseBodyFont)
+                textStorage.addAttributes([
+                    .paragraphStyle: quotePara,
+                    .font: italicFont,
+                    .foregroundColor: QuillEditorPalette.secondaryText,
+                    .quillBlockquote: true,
+                ], range: lineRangeWithNewline)
+
+                textStorage.addAttributes([
+                    .foregroundColor: QuillEditorPalette.syntaxMuted,
+                ], range: NSRange(location: lineStart + markerRange.location, length: markerRange.length))
+
+                styleInlineSpans(in: textStorage, text: lineString, lineOffset: lineStart, baseFont: italicFont, subrange: contentRange)
+                lineStart = NSMaxRange(lineRangeWithNewline)
+                continue
+            }
+
+            // Task checklist (- [ ] / - [x])
+            if let match = checklistRegex.firstMatch(in: lineString, range: localFull) {
+                let bulletRange = match.range(at: 1)
+                let boxRange = match.range(at: 2)
+                let stateRange = match.range(at: 3)
+                let trailingSpaceRange = match.range(at: 4)
+                let contentRange = match.range(at: 5)
+
+                let stateChar = (lineString as NSString).substring(with: stateRange).lowercased()
+                let isChecked = stateChar == "x"
+
+                let leadingSpaces = leadingSpaceCount(in: lineString)
+                let indentPx = CGFloat(min(leadingSpaces / 2, 4)) * 16
+                let listPara = NSMutableParagraphStyle()
+                listPara.lineHeightMultiple = 1.38
+                listPara.paragraphSpacing = 3.5
+                listPara.firstLineHeadIndent = 4 + indentPx
+                listPara.headIndent = 26 + indentPx
+
+                textStorage.addAttributes([.paragraphStyle: listPara], range: lineRange)
+
+                let prefixGlobal = NSRange(
+                    location: lineStart + bulletRange.location,
+                    length: bulletRange.length + boxRange.length + trailingSpaceRange.length
+                )
+                let boxGlobal = NSRange(location: lineStart + boxRange.location, length: boxRange.length)
+                let bulletGlobal = NSRange(location: lineStart + bulletRange.location, length: bulletRange.length)
+
+                textStorage.addAttributes([
+                    .foregroundColor: QuillEditorPalette.syntaxMuted,
+                    .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                ], range: bulletGlobal)
+
+                textStorage.addAttributes([
+                    .foregroundColor: isChecked ? QuillEditorPalette.emerald : QuillEditorPalette.emerald.withAlphaComponent(0.78),
+                    .font: NSFont.monospacedSystemFont(ofSize: 13, weight: isChecked ? .bold : .medium),
+                ], range: boxGlobal)
+
+                textStorage.addAttribute(.quillCheckboxRange, value: NSValue(range: boxGlobal), range: prefixGlobal)
+
+                if contentRange.length > 0 {
+                    let contentGlobal = NSRange(location: lineStart + contentRange.location, length: contentRange.length)
+                    if isChecked {
+                        textStorage.addAttributes([
+                            .foregroundColor: QuillEditorPalette.completedTaskText,
+                            .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                            .strikethroughColor: QuillEditorPalette.completedTaskText,
+                        ], range: contentGlobal)
+                    }
+                    styleInlineSpans(in: textStorage, text: lineString, lineOffset: lineStart, baseFont: baseBodyFont, subrange: contentRange)
+                }
+
+                lineStart = NSMaxRange(lineRangeWithNewline)
+                continue
+            }
+
+            // Bullet list
+            if let match = bulletListRegex.firstMatch(in: lineString, range: localFull) {
+                let markerRange = match.range(at: 1)
+                let contentRange = match.range(at: 2)
+                let leadingSpaces = leadingSpaceCount(in: lineString)
+                let indentPx = CGFloat(min(leadingSpaces / 2, 4)) * 16
+
+                let listPara = NSMutableParagraphStyle()
+                listPara.lineHeightMultiple = 1.38
+                listPara.paragraphSpacing = 3.5
+                listPara.firstLineHeadIndent = 6 + indentPx
+                listPara.headIndent = 22 + indentPx
+
+                textStorage.addAttributes([.paragraphStyle: listPara], range: lineRange)
+                textStorage.addAttributes([
+                    .foregroundColor: QuillEditorPalette.emerald,
+                    .font: NSFont.systemFont(ofSize: bodyFontSize, weight: .bold),
+                ], range: NSRange(location: lineStart + markerRange.location, length: markerRange.length))
+
+                styleInlineSpans(in: textStorage, text: lineString, lineOffset: lineStart, baseFont: baseBodyFont, subrange: contentRange)
+                lineStart = NSMaxRange(lineRangeWithNewline)
+                continue
+            }
+
+            // Numbered list
+            if let match = numberedListRegex.firstMatch(in: lineString, range: localFull) {
+                let markerRange = match.range(at: 1)
+                let contentRange = match.range(at: 2)
+                let leadingSpaces = leadingSpaceCount(in: lineString)
+                let indentPx = CGFloat(min(leadingSpaces / 2, 4)) * 16
+
+                let listPara = NSMutableParagraphStyle()
+                listPara.lineHeightMultiple = 1.38
+                listPara.paragraphSpacing = 3.5
+                listPara.firstLineHeadIndent = 6 + indentPx
+                listPara.headIndent = 26 + indentPx
+
+                textStorage.addAttributes([.paragraphStyle: listPara], range: lineRange)
+                textStorage.addAttributes([
+                    .foregroundColor: QuillEditorPalette.emerald,
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: bodyFontSize - 0.5, weight: .semibold),
+                ], range: NSRange(location: lineStart + markerRange.location, length: markerRange.length))
+
+                styleInlineSpans(in: textStorage, text: lineString, lineOffset: lineStart, baseFont: baseBodyFont, subrange: contentRange)
+                lineStart = NSMaxRange(lineRangeWithNewline)
+                continue
+            }
+
+            // Normal paragraph
+            styleInlineSpans(in: textStorage, text: lineString, lineOffset: lineStart, baseFont: baseBodyFont, subrange: localFull)
+            lineStart = NSMaxRange(lineRangeWithNewline)
+        }
+
+        // Apply muted italic highlight to any active live-dictation volatile preview tail.
+        if let volatileRange,
+           volatileRange.location != NSNotFound,
+           volatileRange.length > 0,
+           NSMaxRange(volatileRange) <= fullText.length {
+            let volatileFont = fontWithTraits(.italicFontMask, from: baseBodyFont)
+            textStorage.addAttributes([
+                .font: volatileFont,
+                .foregroundColor: QuillEditorPalette.volatileText,
+            ], range: volatileRange)
+        }
+    }
+
+    private static func styleInlineSpans(
+        in textStorage: NSTextStorage,
+        text: String,
+        lineOffset: Int,
+        baseFont: NSFont,
+        subrange: NSRange
+    ) {
+        guard subrange.length > 0 else { return }
+
+        // 1. Inline code spans (protect from bold/italic matching inside code)
+        var protectedRanges: [NSRange] = []
+        for match in inlineCodeRegex.matches(in: text, range: subrange) {
+            let openTick = match.range(at: 1)
+            let codeContent = match.range(at: 2)
+            let closeTick = match.range(at: 3)
+            protectedRanges.append(match.range)
+
+            let fullGlobal = NSRange(location: lineOffset + match.range.location, length: match.range.length)
+            let openGlobal = NSRange(location: lineOffset + openTick.location, length: openTick.length)
+            let closeGlobal = NSRange(location: lineOffset + closeTick.location, length: closeTick.length)
+            let codeGlobal = NSRange(location: lineOffset + codeContent.location, length: codeContent.length)
+
+            let codeFont = NSFont.monospacedSystemFont(ofSize: max(12, baseFont.pointSize - 1.5), weight: .regular)
+            textStorage.addAttributes([
+                .font: codeFont,
+                .backgroundColor: QuillEditorPalette.inlineCodeBackground,
+            ], range: fullGlobal)
+            textStorage.addAttributes([.foregroundColor: QuillEditorPalette.emerald], range: codeGlobal)
+            textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: openGlobal)
+            textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: closeGlobal)
+        }
+
+        func isProtected(_ range: NSRange) -> Bool {
+            protectedRanges.contains { NSIntersectionRange($0, range).length > 0 }
+        }
+
+        // 2. Bold + Italic (***text***)
+        let boldItalicFont = fontWithTraits([.boldFontMask, .italicFontMask], from: baseFont)
+        for match in boldItalicRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
+            applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: boldItalicFont])
+            protectedRanges.append(match.range)
+        }
+
+        // 3. Bold (**text** / __text__)
+        let boldFont = fontWithTraits(.boldFontMask, from: baseFont)
+        for regex in [boldAsteriskRegex, boldUnderscoreRegex] {
+            for match in regex.matches(in: text, range: subrange) where !isProtected(match.range) {
+                applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: boldFont])
+            }
+        }
+
+        // 4. Italic (*text* / _text_)
+        let italicFont = fontWithTraits(.italicFontMask, from: baseFont)
+        for regex in [italicAsteriskRegex, italicUnderscoreRegex] {
+            for match in regex.matches(in: text, range: subrange) where !isProtected(match.range) {
+                applyDelimitedSpan(match: match, in: textStorage, lineOffset: lineOffset, contentAttributes: [.font: italicFont])
+            }
+        }
+
+        // 5. Strikethrough (~~text~~)
+        for match in strikethroughRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
+            applyDelimitedSpan(
+                match: match,
+                in: textStorage,
+                lineOffset: lineOffset,
+                contentAttributes: [
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                    .foregroundColor: QuillEditorPalette.secondaryText,
+                ]
+            )
+        }
+
+        // 6. Links ([label](url))
+        for match in linkRegex.matches(in: text, range: subrange) where !isProtected(match.range) {
+            let openBracket = NSRange(location: lineOffset + match.range(at: 1).location, length: match.range(at: 1).length)
+            let label = NSRange(location: lineOffset + match.range(at: 2).location, length: match.range(at: 2).length)
+            let urlTail = NSRange(location: lineOffset + match.range(at: 3).location, length: match.range(at: 3).length)
+            textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: openBracket)
+            textStorage.addAttributes([
+                .foregroundColor: QuillEditorPalette.emerald,
+                .underlineStyle: NSUnderlineStyle.single.rawValue,
+                .underlineColor: QuillEditorPalette.emerald.withAlphaComponent(0.45),
+            ], range: label)
+            textStorage.addAttributes([
+                .foregroundColor: QuillEditorPalette.syntaxMuted,
+                .font: NSFont.systemFont(ofSize: max(11.5, baseFont.pointSize - 2), weight: .regular),
+            ], range: urlTail)
+        }
+    }
+
+    private static func applyDelimitedSpan(
+        match: NSTextCheckingResult,
+        in textStorage: NSTextStorage,
+        lineOffset: Int,
+        contentAttributes: [NSAttributedString.Key: Any]
+    ) {
+        let openRange = NSRange(location: lineOffset + match.range(at: 1).location, length: match.range(at: 1).length)
+        let contentRange = NSRange(location: lineOffset + match.range(at: 2).location, length: match.range(at: 2).length)
+        let closeRange = NSRange(location: lineOffset + match.range(at: 3).location, length: match.range(at: 3).length)
+
+        textStorage.addAttributes(contentAttributes, range: contentRange)
+        textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: openRange)
+        textStorage.addAttributes([.foregroundColor: QuillEditorPalette.syntaxMuted], range: closeRange)
+    }
+
+    private static func fontWithTraits(_ traits: NSFontTraitMask, from base: NSFont) -> NSFont {
+        NSFontManager.shared.convert(base, toHaveTrait: traits)
+    }
+
+    private static func leadingSpaceCount(in line: String) -> Int {
+        var count = 0
+        for ch in line {
+            if ch == " " { count += 1 }
+            else if ch == "\t" { count += 2 }
+            else { break }
+        }
+        return count
+    }
+}
+
+// MARK: - Custom AppKit NSTextView
+
+final class QuillMarkdownTextView: NSTextView {
+    var onFormattingShortcut: ((QuillFormattingAction) -> Void)?
+    var onAppearanceChanged: (() -> Void)?
+    var placeholderText: String = String(
+        localized: "Start writing, or click Dictate to speak directly into this note…",
+        comment: "Placeholder shown inside an empty Quill Markdown note editor."
+    )
+
+    private var trackingAreaRef: NSTrackingArea?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        insertionPointColor = QuillEditorPalette.emerald
+        selectedTextAttributes = [.backgroundColor: QuillEditorPalette.selectionTint]
+        onAppearanceChanged?()
+        needsDisplay = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        updateEditorialInsets(forWidth: newSize.width)
+    }
+
+    func updateEditorialInsets(forWidth width: CGFloat) {
+        let maxColumnWidth: CGFloat = 740
+        let minPadding: CGFloat = 28
+        let horizontal = max(minPadding, floor((width - maxColumnWidth) / 2))
+        if abs(textContainerInset.width - horizontal) > 0.5 || abs(textContainerInset.height - 20) > 0.5 {
+            textContainerInset = NSSize(width: horizontal, height: 20)
+        }
+    }
+
+    // MARK: - Placeholder & Block Decorations
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if string.isEmpty {
+            let origin = textContainerOrigin
+            let padding = textContainer?.lineFragmentPadding ?? 5
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: QuillMarkdownStyler.baseBodyFont,
+                .foregroundColor: QuillEditorPalette.placeholder,
+                .paragraphStyle: QuillMarkdownStyler.baseParagraphStyle,
+            ]
+            let drawRect = NSRect(
+                x: origin.x + padding,
+                y: origin.y,
+                width: max(0, bounds.width - (origin.x + padding) * 2),
+                height: 44
+            )
+            (placeholderText as NSString).draw(in: drawRect, withAttributes: attrs)
+        }
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard let layoutManager, let textContainer, let textStorage, textStorage.length > 0 else { return }
+
+        let origin = textContainerOrigin
+        let glyphRange = layoutManager.glyphRange(forBoundingRect: rect, in: textContainer)
+        let charRange = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+        guard charRange.length > 0 else { return }
+
+        let columnLeft = origin.x + textContainer.lineFragmentPadding
+        let columnWidth = max(40, textContainer.containerSize.width - textContainer.lineFragmentPadding * 2)
+
+        // 1. Fenced code block cards
+        textStorage.enumerateAttribute(.quillCodeBlock, in: charRange, options: []) { value, range, _ in
+            guard value != nil else { return }
+            let blockGlyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let bounding = layoutManager.boundingRect(forGlyphRange: blockGlyphs, in: textContainer)
+            guard !bounding.isEmpty else { return }
+            let cardRect = NSRect(
+                x: columnLeft - 4,
+                y: origin.y + bounding.minY - 2,
+                width: columnWidth + 8,
+                height: bounding.height + 4
+            )
+            let path = NSBezierPath(roundedRect: cardRect, xRadius: 8, yRadius: 8)
+            QuillEditorPalette.codeBlockFill.setFill()
+            path.fill()
+            QuillEditorPalette.codeBlockStroke.setStroke()
+            path.lineWidth = 0.75
+            path.stroke()
+        }
+
+        // 2. Blockquote vertical emerald accent bars
+        textStorage.enumerateAttribute(.quillBlockquote, in: charRange, options: []) { value, range, _ in
+            guard value != nil else { return }
+            let quoteGlyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let bounding = layoutManager.boundingRect(forGlyphRange: quoteGlyphs, in: textContainer)
+            guard !bounding.isEmpty else { return }
+            let barRect = NSRect(
+                x: columnLeft + 4,
+                y: origin.y + bounding.minY + 2,
+                width: 2.5,
+                height: max(12, bounding.height - 6)
+            )
+            let barPath = NSBezierPath(roundedRect: barRect, xRadius: 1.25, yRadius: 1.25)
+            QuillEditorPalette.quoteBar.setFill()
+            barPath.fill()
+        }
+
+        // 3. Horizontal rule hairlines
+        textStorage.enumerateAttribute(.quillHorizontalRule, in: charRange, options: []) { value, range, _ in
+            guard value != nil else { return }
+            let ruleGlyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let bounding = layoutManager.boundingRect(forGlyphRange: ruleGlyphs, in: textContainer)
+            guard !bounding.isEmpty else { return }
+            let y = floor(origin.y + bounding.midY) + 0.5
+            let linePath = NSBezierPath()
+            linePath.move(to: NSPoint(x: columnLeft, y: y))
+            linePath.line(to: NSPoint(x: columnLeft + columnWidth, y: y))
+            QuillEditorPalette.dividerRule.setStroke()
+            linePath.lineWidth = 1
+            linePath.stroke()
+        }
+    }
+
+    // MARK: - Interactive Checkboxes
+
+    override func mouseMoved(with event: NSEvent) {
+        if checkboxRange(atWindowPoint: event.locationInWindow) != nil {
+            NSCursor.pointingHand.set()
+            return
+        }
+        super.mouseMoved(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 1, let boxRange = checkboxRange(atWindowPoint: event.locationInWindow) {
+            toggleCheckbox(at: boxRange)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    private func checkboxRange(atWindowPoint windowPoint: NSPoint) -> NSRange? {
+        guard let layoutManager, let textContainer, let textStorage, textStorage.length > 0 else { return nil }
+        let viewPoint = convert(windowPoint, from: nil)
+        let containerPoint = NSPoint(
+            x: viewPoint.x - textContainerOrigin.x,
+            y: viewPoint.y - textContainerOrigin.y
+        )
+        var fraction: CGFloat = 0
+        let charIndex = layoutManager.characterIndex(
+            for: containerPoint,
+            in: textContainer,
+            fractionOfDistanceBetweenInsertionPoints: &fraction
+        )
+        guard charIndex < textStorage.length else { return nil }
+
+        // Ensure pointer actually landed near the line (not empty space far to the right).
+        let glyphIndex = layoutManager.glyphIndexForCharacter(at: charIndex)
+        let glyphRect = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyphIndex, length: 1), in: textContainer)
+        guard containerPoint.x >= glyphRect.minX - 6,
+              containerPoint.x <= glyphRect.maxX + 8,
+              containerPoint.y >= glyphRect.minY - 4,
+              containerPoint.y <= glyphRect.maxY + 4 else {
+            return nil
+        }
+
+        if let value = textStorage.attribute(.quillCheckboxRange, at: charIndex, effectiveRange: nil) as? NSValue {
+            let boxRange = value.rangeValue
+            if boxRange.location != NSNotFound && NSMaxRange(boxRange) <= textStorage.length {
+                return boxRange
+            }
+        }
+        return nil
+    }
+
+    private func toggleCheckbox(at boxRange: NSRange) {
+        let nsText = string as NSString
+        guard NSMaxRange(boxRange) <= nsText.length else { return }
+        let current = nsText.substring(with: boxRange)
+        let replacement = (current.lowercased() == "[x]") ? "[ ]" : "[x]"
+        let savedSelection = selectedRange()
+
+        if shouldChangeText(in: boxRange, replacementString: replacement) {
+            textStorage?.replaceCharacters(in: boxRange, with: replacement)
+            didChangeText()
+            undoManager?.setActionName(String(localized: "Toggle Task", comment: "Undo action name when toggling a Markdown checklist item in Quill."))
+            let clamped = NSRange(
+                location: min(savedSelection.location, (string as NSString).length),
+                length: min(savedSelection.length, max(0, (string as NSString).length - min(savedSelection.location, (string as NSString).length)))
+            )
+            setSelectedRange(clamped)
+        }
+    }
+
+    // MARK: - Smart List Continuation & Indentation
+
+    override func insertNewline(_ sender: Any?) {
+        let sel = selectedRange()
+        guard sel.length == 0 else {
+            super.insertNewline(sender)
+            return
+        }
+
+        let nsText = string as NSString
+        let lineRange = nsText.lineRange(for: NSRange(location: sel.location, length: 0))
+        let lineRaw = nsText.substring(with: lineRange)
+        let lineContent = lineRaw.hasSuffix("\n") ? String(lineRaw.dropLast()) : lineRaw
+        let lineEnd = lineRange.location + (lineContent as NSString).length
+
+        // Only auto-continue when caret is at or past the end of the line's prefix.
+        if let continuation = Self.listContinuation(forLine: lineContent) {
+            let prefixEnd = lineRange.location + continuation.prefixUTF16Length
+            if sel.location >= prefixEnd {
+                if continuation.isEmptyItem && sel.location == lineEnd {
+                    // Second Enter on an empty list item cleanly exits the list.
+                    let removeRange = NSRange(location: lineRange.location, length: (lineContent as NSString).length)
+                    if shouldChangeText(in: removeRange, replacementString: "") {
+                        textStorage?.replaceCharacters(in: removeRange, with: "")
+                        didChangeText()
+                        setSelectedRange(NSRange(location: lineRange.location, length: 0))
+                    }
+                    return
+                } else {
+                    let insertion = "\n" + continuation.nextPrefix
+                    if shouldChangeText(in: sel, replacementString: insertion) {
+                        textStorage?.replaceCharacters(in: sel, with: insertion)
+                        didChangeText()
+                        setSelectedRange(NSRange(location: sel.location + (insertion as NSString).length, length: 0))
+                    }
+                    return
+                }
+            }
+        }
+
+        super.insertNewline(sender)
+    }
+
+    override func insertTab(_ sender: Any?) {
+        if adjustListIndent(delta: 2) { return }
+        super.insertTab(sender)
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        if adjustListIndent(delta: -2) { return }
+        super.insertBacktab(sender)
+    }
+
+    private func adjustListIndent(delta: Int) -> Bool {
+        let nsText = string as NSString
+        let sel = selectedRange()
+        let lineRange = nsText.lineRange(for: sel)
+        let block = nsText.substring(with: lineRange)
+        let lines = block.components(separatedBy: "\n")
+        let hasTrailingNewline = block.hasSuffix("\n")
+        let workingLines = hasTrailingNewline ? Array(lines.dropLast()) : lines
+
+        let isListBlock = workingLines.contains { line in
+            let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
+            return trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ")
+                || trimmed.range(of: #"^\d+\.\s"#, options: .regularExpression) != nil
+        }
+        guard isListBlock else { return false }
+
+        var transformed: [String] = []
+        var firstLineDelta = 0
+        for (idx, line) in workingLines.enumerated() {
+            if delta > 0 {
+                transformed.append("  " + line)
+                if idx == 0 { firstLineDelta = 2 }
+            } else {
+                if line.hasPrefix("  ") {
+                    transformed.append(String(line.dropFirst(2)))
+                    if idx == 0 { firstLineDelta = -2 }
+                } else if line.hasPrefix("\t") || line.hasPrefix(" ") {
+                    transformed.append(String(line.dropFirst(1)))
+                    if idx == 0 { firstLineDelta = -1 }
+                } else {
+                    transformed.append(line)
+                }
+            }
+        }
+
+        let replacement = transformed.joined(separator: "\n") + (hasTrailingNewline ? "\n" : "")
+        guard replacement != block else { return true }
+
+        if shouldChangeText(in: lineRange, replacementString: replacement) {
+            textStorage?.replaceCharacters(in: lineRange, with: replacement)
+            didChangeText()
+            if sel.length == 0 {
+                let newLoc = max(lineRange.location, sel.location + firstLineDelta)
+                setSelectedRange(NSRange(location: min(newLoc, (string as NSString).length), length: 0))
+            } else {
+                setSelectedRange(NSRange(location: lineRange.location, length: (replacement as NSString).length - (hasTrailingNewline ? 1 : 0)))
+            }
+        }
+        return true
+    }
+
+    private struct ListContinuation {
+        let nextPrefix: String
+        let prefixUTF16Length: Int
+        let isEmptyItem: Bool
+    }
+
+    private static let continuationChecklist = try! NSRegularExpression(pattern: "^(\\s*)([-*+])\\s+\\[[ xX]\\]\\s+(.*)$")
+    private static let continuationBullet = try! NSRegularExpression(pattern: "^(\\s*)([-*+])\\s+(.*)$")
+    private static let continuationNumbered = try! NSRegularExpression(pattern: "^(\\s*)(\\d+)\\.\\s+(.*)$")
+    private static let continuationQuote = try! NSRegularExpression(pattern: "^(\\s*>\\s?)(.*)$")
+
+    private static func listContinuation(forLine line: String) -> ListContinuation? {
+        let ns = line as NSString
+        let range = NSRange(location: 0, length: ns.length)
+
+        if let m = continuationChecklist.firstMatch(in: line, range: range) {
+            let indent = ns.substring(with: m.range(at: 1))
+            let marker = ns.substring(with: m.range(at: 2))
+            let body = ns.substring(with: m.range(at: 3))
+            let prefixLen = m.range(at: 3).location
+            return ListContinuation(
+                nextPrefix: "\(indent)\(marker) [ ] ",
+                prefixUTF16Length: prefixLen,
+                isEmptyItem: body.trimmingCharacters(in: .whitespaces).isEmpty
+            )
+        }
+        if let m = continuationBullet.firstMatch(in: line, range: range) {
+            let indent = ns.substring(with: m.range(at: 1))
+            let marker = ns.substring(with: m.range(at: 2))
+            let body = ns.substring(with: m.range(at: 3))
+            let prefixLen = m.range(at: 3).location
+            return ListContinuation(
+                nextPrefix: "\(indent)\(marker) ",
+                prefixUTF16Length: prefixLen,
+                isEmptyItem: body.trimmingCharacters(in: .whitespaces).isEmpty
+            )
+        }
+        if let m = continuationNumbered.firstMatch(in: line, range: range) {
+            let indent = ns.substring(with: m.range(at: 1))
+            let number = Int(ns.substring(with: m.range(at: 2))) ?? 1
+            let body = ns.substring(with: m.range(at: 3))
+            let prefixLen = m.range(at: 3).location
+            return ListContinuation(
+                nextPrefix: "\(indent)\(number + 1). ",
+                prefixUTF16Length: prefixLen,
+                isEmptyItem: body.trimmingCharacters(in: .whitespaces).isEmpty
+            )
+        }
+        if let m = continuationQuote.firstMatch(in: line, range: range) {
+            let prefix = ns.substring(with: m.range(at: 1))
+            let body = ns.substring(with: m.range(at: 2))
+            return ListContinuation(
+                nextPrefix: prefix.hasSuffix(" ") ? prefix : "\(prefix) ",
+                prefixUTF16Length: m.range(at: 2).location,
+                isEmptyItem: body.trimmingCharacters(in: .whitespaces).isEmpty
+            )
+        }
+        return nil
+    }
+
+    // MARK: - Formatting Keyboard Shortcuts
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard window?.firstResponder === self else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+
+        if flags == .command {
+            switch key {
+            case "b":
+                onFormattingShortcut?(.bold)
+                return true
+            case "i":
+                onFormattingShortcut?(.italic)
+                return true
+            case "e":
+                onFormattingShortcut?(.inlineCode)
+                return true
+            default:
+                break
+            }
+        } else if flags == [.command, .shift] {
+            switch key {
+            case "x":
+                onFormattingShortcut?(.checklist)
+                return true
+            case "7":
+                onFormattingShortcut?(.numberedList)
+                return true
+            case "8":
+                onFormattingShortcut?(.bulletList)
+                return true
+            case ".":
+                onFormattingShortcut?(.blockquote)
+                return true
+            default:
+                break
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+// MARK: - SwiftUI NSViewRepresentable Wrapper
+
+struct QuillMarkdownEditor: NSViewRepresentable {
+    let noteID: UUID
+    let text: String
+    let reloadToken: UUID
+    let controller: QuillController
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(controller: controller)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.borderType = .noBorder
+        scrollView.drawsBackground = false
+        scrollView.scrollerStyle = .overlay
+
+        let textStorage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        textStorage.addLayoutManager(layoutManager)
+
+        let textContainer = NSTextContainer(size: NSSize(width: 740, height: CGFloat.greatestFiniteMagnitude))
+        textContainer.widthTracksTextView = true
+        textContainer.heightTracksTextView = false
+        layoutManager.addTextContainer(textContainer)
+
+        let textView = QuillMarkdownTextView(frame: .zero, textContainer: textContainer)
+        textView.delegate = context.coordinator
+        textView.isEditable = true
+        textView.isSelectable = true
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isContinuousSpellCheckingEnabled = true
+        textView.isGrammarCheckingEnabled = false
+        textView.smartInsertDeleteEnabled = true
+        textView.drawsBackground = false
+        textView.backgroundColor = .clear
+        textView.insertionPointColor = QuillEditorPalette.emerald
+        textView.selectedTextAttributes = [.backgroundColor: QuillEditorPalette.selectionTint]
+        textView.typingAttributes = QuillMarkdownStyler.baseTypingAttributes
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainerInset = NSSize(width: 28, height: 20)
+
+        textView.onFormattingShortcut = { [weak coordinator = context.coordinator] action in
+            coordinator?.applyFormatting(action)
+        }
+        textView.onAppearanceChanged = { [weak coordinator = context.coordinator] in
+            coordinator?.restyleTextStorage()
+        }
+
+        scrollView.documentView = textView
+
+        context.coordinator.attach(textView: textView)
+        context.coordinator.loadDocumentText(text, noteID: noteID, reloadToken: reloadToken)
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.controller = controller
+        if controller.editorBridge !== context.coordinator {
+            controller.editorBridge = context.coordinator
+        }
+
+        // Only replace the buffer when switching notes or when an explicit reload/tidy/undo occurred.
+        // Never overwrite during user typing or debounced auto-save so cursor and scroll stay rock-solid.
+        if context.coordinator.loadedNoteID != noteID || context.coordinator.loadedReloadToken != reloadToken {
+            context.coordinator.loadDocumentText(text, noteID: noteID, reloadToken: reloadToken)
+        }
+    }
+
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    // MARK: - Coordinator & QuillEditorBridge
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate, QuillEditorBridge {
+        weak var controller: QuillController?
+        weak var textView: QuillMarkdownTextView?
+        private(set) var loadedNoteID: UUID?
+        private(set) var loadedReloadToken: UUID?
+
+        private var isProgrammaticUpdate = false
+        private var liveSession: LiveDictationSession?
+
+        private struct LiveDictationSession {
+            let anchorLocation: Int
+            let leadingPrefix: String
+            let savedSelectionRange: NSRange
+            let savedReplacedText: String
+            var insertedUTF16Length: Int
+            var hasRemovedSavedSelection: Bool
+            var volatileRange: NSRange?
+        }
+
+        init(controller: QuillController) {
+            self.controller = controller
+            super.init()
+        }
+
+        func attach(textView: QuillMarkdownTextView) {
+            self.textView = textView
+            controller?.editorBridge = self
+        }
+
+        func detach() {
+            if controller?.editorBridge === self {
+                controller?.editorBridge = nil
+            }
+            textView = nil
+            liveSession = nil
+        }
+
+        func loadDocumentText(_ newText: String, noteID: UUID, reloadToken: UUID) {
+            guard let textView else { return }
+            let switchingNote = loadedNoteID != noteID
+            loadedNoteID = noteID
+            loadedReloadToken = reloadToken
+            liveSession = nil
+
+            let savedSelection = textView.selectedRange()
+            let savedScrollPoint = textView.enclosingScrollView?.contentView.bounds.origin
+
+            isProgrammaticUpdate = true
+            defer { isProgrammaticUpdate = false }
+
+            if switchingNote {
+                textView.undoManager?.removeAllActions()
+            }
+
+            textView.undoManager?.disableUndoRegistration()
+            textView.string = newText
+            restyleTextStorage()
+            textView.undoManager?.enableUndoRegistration()
+
+            if switchingNote {
+                textView.setSelectedRange(NSRange(location: 0, length: 0))
+                textView.scrollToBeginningOfDocument(nil)
+            } else {
+                let maxLen = (newText as NSString).length
+                let loc = min(savedSelection.location, maxLen)
+                let len = min(savedSelection.length, max(0, maxLen - loc))
+                textView.setSelectedRange(NSRange(location: loc, length: len))
+                if let savedScrollPoint {
+                    textView.scroll(savedScrollPoint)
+                }
+            }
+            controller?.updateSelectionLength(textView.selectedRange().length)
+        }
+
+        func restyleTextStorage() {
+            guard let textView, let storage = textView.textStorage else { return }
+            textView.undoManager?.disableUndoRegistration()
+            QuillMarkdownStyler.style(textStorage: storage, volatileRange: liveSession?.volatileRange)
+            textView.typingAttributes = QuillMarkdownStyler.baseTypingAttributes
+            textView.undoManager?.enableUndoRegistration()
+        }
+
+        // MARK: - NSTextViewDelegate
+
+        func textDidChange(_ notification: Notification) {
+            guard !isProgrammaticUpdate, let textView else { return }
+            let currentText = textView.string
+            restyleTextStorage()
+            controller?.updateBody(currentText)
+            controller?.updateSelectionLength(textView.selectedRange().length)
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard !isProgrammaticUpdate, let textView else { return }
+            controller?.updateSelectionLength(textView.selectedRange().length)
+        }
+
+        // MARK: - QuillEditorBridge
+
+        func focusEditor(moveToEnd: Bool) {
+            guard let textView else { return }
+            textView.window?.makeFirstResponder(textView)
+            if moveToEnd {
+                let end = (textView.string as NSString).length
+                textView.setSelectedRange(NSRange(location: end, length: 0))
+                textView.scrollRangeToVisible(NSRange(location: end, length: 0))
+            }
+        }
+
+        func selectedTextAndRange() -> (text: String, range: NSRange)? {
+            guard let textView else { return nil }
+            let range = textView.selectedRange()
+            guard range.location != NSNotFound, range.length > 0 else { return nil }
+            let ns = textView.string as NSString
+            guard NSMaxRange(range) <= ns.length else { return nil }
+            return (ns.substring(with: range), range)
+        }
+
+        func applyUndoableReplacement(_ replacement: String, in range: NSRange?, actionName: String) {
+            guard let textView else { return }
+            let ns = textView.string as NSString
+            let targetRange: NSRange
+            if let range, range.location != NSNotFound, NSMaxRange(range) <= ns.length {
+                targetRange = range
+            } else {
+                targetRange = NSRange(location: 0, length: ns.length)
+            }
+
+            let savedScrollPoint = textView.enclosingScrollView?.contentView.bounds.origin
+            let isFullReplace = targetRange.location == 0 && targetRange.length == ns.length
+
+            if textView.shouldChangeText(in: targetRange, replacementString: replacement) {
+                isProgrammaticUpdate = true
+                textView.textStorage?.replaceCharacters(in: targetRange, with: replacement)
+                restyleTextStorage()
+                textView.didChangeText()
+                isProgrammaticUpdate = false
+                textView.undoManager?.setActionName(actionName)
+
+                let newLength = (replacement as NSString).length
+                if isFullReplace {
+                    let clampedCaret = min(textView.selectedRange().location, newLength)
+                    textView.setSelectedRange(NSRange(location: clampedCaret, length: 0))
+                    if let savedScrollPoint {
+                        textView.scroll(savedScrollPoint)
+                    }
+                } else {
+                    textView.setSelectedRange(NSRange(location: targetRange.location, length: newLength))
+                    textView.scrollRangeToVisible(NSRange(location: targetRange.location, length: newLength))
+                }
+                controller?.updateBody(textView.string, clearUndoTidyBanner: false)
+                controller?.updateSelectionLength(textView.selectedRange().length)
+            }
+        }
+
+        // MARK: - Formatting Toolbar Actions
+
+        func applyFormatting(_ action: QuillFormattingAction) {
+            guard let textView else { return }
+            textView.window?.makeFirstResponder(textView)
+
+            switch action {
+            case .bold:
+                toggleInlineWrap(marker: "**", actionName: String(localized: "Bold", comment: "Undo action name for bold formatting in Quill."))
+            case .italic:
+                toggleInlineWrap(marker: "*", actionName: String(localized: "Italic", comment: "Undo action name for italic formatting in Quill."))
+            case .strikethrough:
+                toggleInlineWrap(marker: "~~", actionName: String(localized: "Strikethrough", comment: "Undo action name for strikethrough formatting in Quill."))
+            case .inlineCode:
+                toggleInlineWrap(marker: "`", actionName: String(localized: "Inline Code", comment: "Undo action name for inline code formatting in Quill."))
+            case .codeBlock:
+                insertOrWrapCodeBlock()
+            case .headingCycle:
+                cycleHeadingPrefix()
+            case .bulletList:
+                toggleLinePrefix(kind: .bullet)
+            case .numberedList:
+                toggleLinePrefix(kind: .numbered)
+            case .checklist:
+                toggleLinePrefix(kind: .checklist)
+            case .blockquote:
+                toggleLinePrefix(kind: .blockquote)
+            case .divider:
+                insertHorizontalRule()
+            }
+        }
+
+        private func toggleInlineWrap(marker: String, actionName: String) {
+            guard let textView else { return }
+            let ns = textView.string as NSString
+            let sel = textView.selectedRange()
+            let markerLen = (marker as NSString).length
+
+            // Check if selection is already surrounded by `marker` (either inside or outside selection).
+            if sel.length > 0 {
+                let selected = ns.substring(with: sel)
+                if selected.hasPrefix(marker), selected.hasSuffix(marker), selected.count >= marker.count * 2 {
+                    let unwrapped = String(selected.dropFirst(marker.count).dropLast(marker.count))
+                    replaceUndoably(in: sel, with: unwrapped, actionName: actionName, newSelection: NSRange(location: sel.location, length: (unwrapped as NSString).length))
+                    return
+                }
+                if sel.location >= markerLen && NSMaxRange(sel) + markerLen <= ns.length {
+                    let before = ns.substring(with: NSRange(location: sel.location - markerLen, length: markerLen))
+                    let after = ns.substring(with: NSRange(location: NSMaxRange(sel), length: markerLen))
+                    if before == marker && after == marker {
+                        let expanded = NSRange(location: sel.location - markerLen, length: sel.length + markerLen * 2)
+                        replaceUndoably(in: expanded, with: selected, actionName: actionName, newSelection: NSRange(location: expanded.location, length: sel.length))
+                        return
+                    }
+                }
+                let wrapped = marker + selected + marker
+                replaceUndoably(in: sel, with: wrapped, actionName: actionName, newSelection: NSRange(location: sel.location + markerLen, length: sel.length))
+            } else {
+                let emptyPair = marker + marker
+                replaceUndoably(in: sel, with: emptyPair, actionName: actionName, newSelection: NSRange(location: sel.location + markerLen, length: 0))
+            }
+        }
+
+        private func insertOrWrapCodeBlock() {
+            guard let textView else { return }
+            let ns = textView.string as NSString
+            let sel = textView.selectedRange()
+            let selected = ns.substring(with: sel)
+            let needsLeadingNewline = sel.location > 0 && ns.character(at: sel.location - 1) != 10
+            let lead = needsLeadingNewline ? "\n" : ""
+            let replacement = "\(lead)```\n\(selected)\n```\n"
+            let caretOffset = (lead as NSString).length + 4 + (selected as NSString).length
+            replaceUndoably(
+                in: sel,
+                with: replacement,
+                actionName: String(localized: "Code Block", comment: "Undo action name for inserting a code block in Quill."),
+                newSelection: NSRange(location: sel.location + caretOffset, length: 0)
+            )
+        }
+
+        private func cycleHeadingPrefix() {
+            guard let textView else { return }
+            let ns = textView.string as NSString
+            let sel = textView.selectedRange()
+            let lineRange = ns.lineRange(for: sel)
+            let block = ns.substring(with: lineRange)
+            let hasTrailingNewline = block.hasSuffix("\n")
+            let rawLines = block.components(separatedBy: "\n")
+            let lines = hasTrailingNewline ? Array(rawLines.dropLast()) : rawLines
+
+            let transformed = lines.map { line -> String in
+                if line.hasPrefix("### ") { return String(line.dropFirst(4)) }
+                if line.hasPrefix("## ") { return "### " + String(line.dropFirst(3)) }
+                if line.hasPrefix("# ") { return "## " + String(line.dropFirst(2)) }
+                if let range = line.range(of: #"^#{1,6}\s+"#, options: .regularExpression) {
+                    return String(line[range.upperBound...])
+                }
+                return "# " + line
+            }
+
+            let replacement = transformed.joined(separator: "\n") + (hasTrailingNewline ? "\n" : "")
+            let endLoc = lineRange.location + (replacement as NSString).length - (hasTrailingNewline ? 1 : 0)
+            replaceUndoably(
+                in: lineRange,
+                with: replacement,
+                actionName: String(localized: "Heading", comment: "Undo action name for cycling heading level in Quill."),
+                newSelection: NSRange(location: endLoc, length: 0)
+            )
+        }
+
+        private enum LinePrefixKind {
+            case bullet, numbered, checklist, blockquote
+
+            var actionName: String {
+                switch self {
+                case .bullet: String(localized: "Bullet List", comment: "Undo action name for toggling a bullet list in Quill.")
+                case .numbered: String(localized: "Numbered List", comment: "Undo action name for toggling a numbered list in Quill.")
+                case .checklist: String(localized: "Checklist", comment: "Undo action name for toggling a task checklist in Quill.")
+                case .blockquote: String(localized: "Blockquote", comment: "Undo action name for toggling a blockquote in Quill.")
+                }
+            }
+        }
+
+        private func toggleLinePrefix(kind: LinePrefixKind) {
+            guard let textView else { return }
+            let ns = textView.string as NSString
+            let sel = textView.selectedRange()
+            let lineRange = ns.lineRange(for: sel)
+            let block = ns.substring(with: lineRange)
+            let hasTrailingNewline = block.hasSuffix("\n")
+            let rawLines = block.components(separatedBy: "\n")
+            let lines = hasTrailingNewline ? Array(rawLines.dropLast()) : rawLines
+
+            let nonEmptyLines = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            let allMatch: Bool = !nonEmptyLines.isEmpty && nonEmptyLines.allSatisfy { line in
+                let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
+                switch kind {
+                case .bullet:
+                    return (trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ")) && !trimmed.hasPrefix("- [ ] ") && !trimmed.hasPrefix("- [x] ") && !trimmed.hasPrefix("- [X] ")
+                case .numbered:
+                    return trimmed.range(of: #"^\d+\.\s"#, options: .regularExpression) != nil
+                case .checklist:
+                    return trimmed.hasPrefix("- [ ] ") || trimmed.hasPrefix("- [x] ") || trimmed.hasPrefix("- [X] ")
+                case .blockquote:
+                    return trimmed.hasPrefix("> ")
+                }
+            }
+
+            var numberIndex = 1
+            let transformed = lines.map { line -> String in
+                let indent = String(line.prefix(while: { $0 == " " || $0 == "\t" }))
+                let stripped = stripExistingListPrefix(String(line.dropFirst(indent.count)))
+                if allMatch {
+                    return indent + stripped
+                }
+                switch kind {
+                case .bullet:
+                    return "\(indent)- \(stripped)"
+                case .numbered:
+                    defer { numberIndex += 1 }
+                    return "\(indent)\(numberIndex). \(stripped)"
+                case .checklist:
+                    return "\(indent)- [ ] \(stripped)"
+                case .blockquote:
+                    return "\(indent)> \(stripped)"
+                }
+            }
+
+            let replacement = transformed.joined(separator: "\n") + (hasTrailingNewline ? "\n" : "")
+            let endLoc = lineRange.location + (replacement as NSString).length - (hasTrailingNewline ? 1 : 0)
+            replaceUndoably(
+                in: lineRange,
+                with: replacement,
+                actionName: kind.actionName,
+                newSelection: NSRange(location: endLoc, length: 0)
+            )
+        }
+
+        private func stripExistingListPrefix(_ text: String) -> String {
+            let patterns = [
+                #"^[-*+]\s+\[[ xX]\]\s+"#,
+                #"^[-*+]\s+"#,
+                #"^\d+\.\s+"#,
+                #"^>\s?"#,
+            ]
+            for pattern in patterns {
+                if let range = text.range(of: pattern, options: .regularExpression) {
+                    return String(text[range.upperBound...])
+                }
+            }
+            return text
+        }
+
+        private func insertHorizontalRule() {
+            guard let textView else { return }
+            let ns = textView.string as NSString
+            let sel = textView.selectedRange()
+            let needsLeadingNewline = sel.location > 0 && ns.character(at: sel.location - 1) != 10
+            let insertion = (needsLeadingNewline ? "\n" : "") + "---\n"
+            replaceUndoably(
+                in: sel,
+                with: insertion,
+                actionName: String(localized: "Insert Divider", comment: "Undo action name for inserting a horizontal divider in Quill."),
+                newSelection: NSRange(location: sel.location + (insertion as NSString).length, length: 0)
+            )
+        }
+
+        private func replaceUndoably(
+            in range: NSRange,
+            with replacement: String,
+            actionName: String,
+            newSelection: NSRange
+        ) {
+            guard let textView else { return }
+            if textView.shouldChangeText(in: range, replacementString: replacement) {
+                isProgrammaticUpdate = true
+                textView.textStorage?.replaceCharacters(in: range, with: replacement)
+                restyleTextStorage()
+                textView.didChangeText()
+                isProgrammaticUpdate = false
+                textView.undoManager?.setActionName(actionName)
+                let maxLen = (textView.string as NSString).length
+                let safeLoc = min(newSelection.location, maxLen)
+                let safeLen = min(newSelection.length, max(0, maxLen - safeLoc))
+                textView.setSelectedRange(NSRange(location: safeLoc, length: safeLen))
+                textView.scrollRangeToVisible(NSRange(location: safeLoc, length: safeLen))
+                controller?.updateBody(textView.string)
+                controller?.updateSelectionLength(safeLen)
+            }
+        }
+
+        // MARK: - Live Voice Dictation Insertion
+
+        func beginLiveDictationSession() {
+            guard let textView else { return }
+            let ns = textView.string as NSString
+            let hasFocus = textView.window?.firstResponder === textView
+            let sel = hasFocus ? textView.selectedRange() : NSRange(location: ns.length, length: 0)
+            let clampedLoc = min(max(0, sel.location), ns.length)
+            let clampedLen = min(max(0, sel.length), max(0, ns.length - clampedLoc))
+            let safeSel = NSRange(location: clampedLoc, length: clampedLen)
+            let replacedText = clampedLen > 0 ? ns.substring(with: safeSel) : ""
+
+            let leadingPrefix = Self.computeLeadingSpace(in: ns, beforeLocation: safeSel.location)
+            liveSession = LiveDictationSession(
+                anchorLocation: safeSel.location,
+                leadingPrefix: leadingPrefix,
+                savedSelectionRange: safeSel,
+                savedReplacedText: replacedText,
+                insertedUTF16Length: 0,
+                hasRemovedSavedSelection: false,
+                volatileRange: nil
+            )
+            if !hasFocus {
+                textView.setSelectedRange(safeSel)
+                textView.scrollRangeToVisible(safeSel)
+            }
+        }
+
+        func applyLiveDictationUpdate(_ update: LiveTranscriptUpdate) {
+            guard let textView, var session = liveSession else { return }
+
+            let committed = update.committed.trimmingCharacters(in: .whitespacesAndNewlines)
+            var volatile = update.volatile.trimmingCharacters(in: .whitespacesAndNewlines)
+            if committed.isEmpty && volatile.isEmpty {
+                volatile = update.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+
+            let joinedText: String
+            let volatileUTF16Offset: Int
+            let volatileUTF16Length: Int
+
+            if !committed.isEmpty && !volatile.isEmpty {
+                joinedText = committed + " " + volatile
+                volatileUTF16Offset = (committed as NSString).length + 1
+                volatileUTF16Length = (volatile as NSString).length
+            } else if !committed.isEmpty {
+                joinedText = committed
+                volatileUTF16Offset = 0
+                volatileUTF16Length = 0
+            } else {
+                joinedText = volatile
+                volatileUTF16Offset = 0
+                volatileUTF16Length = (volatile as NSString).length
+            }
+
+            let displayString = joinedText.isEmpty ? "" : (session.leadingPrefix + joinedText)
+            let prefixLen = joinedText.isEmpty ? 0 : (session.leadingPrefix as NSString).length
+
+            isProgrammaticUpdate = true
+            textView.undoManager?.disableUndoRegistration()
+            defer {
+                textView.undoManager?.enableUndoRegistration()
+                isProgrammaticUpdate = false
+            }
+
+            let ns = textView.string as NSString
+            let replaceRange: NSRange
+            if !session.hasRemovedSavedSelection {
+                replaceRange = NSRange(
+                    location: min(session.anchorLocation, ns.length),
+                    length: min(session.savedSelectionRange.length, max(0, ns.length - min(session.anchorLocation, ns.length)))
+                )
+                session.hasRemovedSavedSelection = true
+            } else {
+                let start = min(session.anchorLocation, ns.length)
+                let len = min(session.insertedUTF16Length, max(0, ns.length - start))
+                replaceRange = NSRange(location: start, length: len)
+            }
+
+            textView.textStorage?.replaceCharacters(in: replaceRange, with: displayString)
+            let newInsertedLen = (displayString as NSString).length
+            session.insertedUTF16Length = newInsertedLen
+            if volatileUTF16Length > 0 {
+                session.volatileRange = NSRange(
+                    location: replaceRange.location + prefixLen + volatileUTF16Offset,
+                    length: volatileUTF16Length
+                )
+            } else {
+                session.volatileRange = nil
+            }
+            liveSession = session
+
+            restyleTextStorage()
+
+            let caretLoc = min(replaceRange.location + newInsertedLen, (textView.string as NSString).length)
+            textView.setSelectedRange(NSRange(location: caretLoc, length: 0))
+            textView.scrollRangeToVisible(NSRange(location: caretLoc, length: 0))
+        }
+
+        func commitLiveDictation(_ finalText: String) -> NSRange? {
+            guard let textView else { return nil }
+            let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            guard let session = liveSession else {
+                guard !trimmed.isEmpty else { return nil }
+                let ns = textView.string as NSString
+                let sel = textView.selectedRange()
+                let prefix = Self.computeLeadingSpace(in: ns, beforeLocation: sel.location)
+                let insertion = prefix + trimmed
+                let insertedTextRange = NSRange(
+                    location: sel.location + (prefix as NSString).length,
+                    length: (trimmed as NSString).length
+                )
+                replaceUndoably(
+                    in: sel,
+                    with: insertion,
+                    actionName: String(localized: "Dictate", comment: "Undo action name for voice dictation inserted into a Quill note."),
+                    newSelection: NSRange(location: sel.location + (insertion as NSString).length, length: 0)
+                )
+                return insertedTextRange
+            }
+
+            // First restore the pre-dictation buffer without recording undo, so the final commit
+            // becomes a single clean atomic Undo action.
+            restorePreDictationBuffer(in: textView, session: session)
+            liveSession = nil
+
+            guard !trimmed.isEmpty else {
+                restyleTextStorage()
+                return nil
+            }
+
+            let ns = textView.string as NSString
+            let safeLoc = min(session.savedSelectionRange.location, ns.length)
+            let safeLen = min(session.savedSelectionRange.length, max(0, ns.length - safeLoc))
+            let targetRange = NSRange(location: safeLoc, length: safeLen)
+            let insertion = session.leadingPrefix + trimmed
+            let textRange = NSRange(
+                location: safeLoc + (session.leadingPrefix as NSString).length,
+                length: (trimmed as NSString).length
+            )
+
+            replaceUndoably(
+                in: targetRange,
+                with: insertion,
+                actionName: String(localized: "Dictate", comment: "Undo action name for voice dictation inserted into a Quill note."),
+                newSelection: NSRange(location: safeLoc + (insertion as NSString).length, length: 0)
+            )
+            return textRange
+        }
+
+        func cancelLiveDictation() {
+            guard let textView, let session = liveSession else {
+                liveSession = nil
+                return
+            }
+            restorePreDictationBuffer(in: textView, session: session)
+            liveSession = nil
+            restyleTextStorage()
+            controller?.updateSelectionLength(textView.selectedRange().length)
+        }
+
+        private func restorePreDictationBuffer(in textView: QuillMarkdownTextView, session: LiveDictationSession) {
+            guard session.hasRemovedSavedSelection else { return }
+            isProgrammaticUpdate = true
+            textView.undoManager?.disableUndoRegistration()
+            defer {
+                textView.undoManager?.enableUndoRegistration()
+                isProgrammaticUpdate = false
+            }
+            let ns = textView.string as NSString
+            let start = min(session.anchorLocation, ns.length)
+            let len = min(session.insertedUTF16Length, max(0, ns.length - start))
+            textView.textStorage?.replaceCharacters(in: NSRange(location: start, length: len), with: session.savedReplacedText)
+            let restoredMax = (textView.string as NSString).length
+            let selLoc = min(session.savedSelectionRange.location, restoredMax)
+            let selLen = min(session.savedSelectionRange.length, max(0, restoredMax - selLoc))
+            textView.setSelectedRange(NSRange(location: selLoc, length: selLen))
+        }
+
+        private static func computeLeadingSpace(in text: NSString, beforeLocation location: Int) -> String {
+            guard location > 0, location <= text.length else { return "" }
+            let codeUnit = text.character(at: location - 1)
+            guard let scalar = UnicodeScalar(codeUnit) else { return " " }
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                return ""
+            }
+            let noSpaceAfter: Set<UnicodeScalar> = ["(", "[", "{", "\"", "'", "“", "‘", "/", "-"]
+            if noSpaceAfter.contains(scalar) {
+                return ""
+            }
+            return " "
+        }
+    }
+}

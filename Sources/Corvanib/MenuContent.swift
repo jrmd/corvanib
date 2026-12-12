@@ -36,6 +36,7 @@ struct MenuContent: View {
             }
             MurderModeMenuSection(controller: controller, murderMode: controller.murderMode)
             TalonMenuRow(controller: controller)
+            QuillMenuRow(controller: controller, quill: controller.quill)
             Rule()
             MenuToggleRow(symbol: "sparkles", title: "Clean-up", isOn: $controller.cleanupEnabled)
                 .disabled(!controller.modelsReady).opacity(controller.modelsReady ? 1 : 0.45)
@@ -335,6 +336,72 @@ private struct TalonMenuRow: View {
             .padding(.trailing, 4)
             .help("Choose Talon capture mode")
             .accessibilityLabel("Talon capture mode")
+        }
+        .background(hovering ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onHover { hovering = $0 }
+    }
+}
+
+private struct QuillMenuRow: View {
+    @ObservedObject var controller: AppController
+    @ObservedObject var quill: QuillController
+    @State private var hovering = false
+    @State private var hoveringVoiceButton = false
+
+    private var shortcutHint: String? {
+        controller.quillHotkey.isEmpty ? nil : ShortcutLabel.name(of: controller.quillHotkey)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button {
+                controller.openQuill()
+            } label: {
+                HStack(alignment: .center, spacing: 10) {
+                    PixelQuillIcon(size: 34)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Quill…")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(quill.isDictating ? MurderUI.crimson : .primary)
+                        Text(quill.isDictating ? "Dictating into note…" : "Voice-ready Markdown notes")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    Spacer(minLength: 8)
+                    if let shortcutHint {
+                        Text(shortcutHint)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, 4)
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                controller.openQuillAndStartVoiceNote()
+            } label: {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(hoveringVoiceButton ? QuillUI.emerald : .secondary)
+                    .frame(width: 24, height: 24)
+                    .background(
+                        hoveringVoiceButton ? QuillUI.emeraldFill : .clear,
+                        in: Circle()
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hoveringVoiceButton = $0 }
+            .padding(.trailing, 4)
+            .help("New Voice Note in Quill")
+            .accessibilityLabel("New Voice Note in Quill")
         }
         .background(hovering ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }

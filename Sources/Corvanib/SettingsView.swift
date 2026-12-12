@@ -117,7 +117,7 @@ private func openPane(_ pane: String) {
 // MARK: - General
 
 private struct GeneralSettings: View {
-    private enum CaptureTarget { case primary, alternate, paste, pasteRaw, rewrite, murderMode, screenshot }
+    private enum CaptureTarget { case primary, alternate, paste, pasteRaw, rewrite, murderMode, screenshot, quill }
 
     @ObservedObject var controller: AppController
     @State private var capturing: CaptureTarget?
@@ -268,6 +268,22 @@ private struct GeneralSettings: View {
                     )
                 }
                 ModifierSideRow(shortcut: $controller.screenshotHotkey)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        ShortcutField(controller: controller, capturing: captureBinding(.quill), shortcut: $controller.quillHotkey)
+                        ResetShortcutButton(title: "Clear Quill shortcut", symbol: "xmark") {
+                            if capturing == .quill { capturing = nil }
+                            controller.quillHotkey = Shortcut()
+                        }
+                        .disabled(controller.quillHotkey.isEmpty)
+                    }
+                } label: {
+                    SettingLabel(
+                        title: "Quill",
+                        subtitle: "Optional. Opens or focuses the standalone Quill Markdown notes window."
+                    )
+                }
+                ModifierSideRow(shortcut: $controller.quillHotkey)
             } header: { Text("Shortcut") } footer: {
                 Text("Changes save automatically. Corvanib listens for the shortcut even when it’s in the background.")
             }
