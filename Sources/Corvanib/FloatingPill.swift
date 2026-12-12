@@ -505,7 +505,7 @@ final class FloatingPillController: NSObject {
     private var screenObserver: NSObjectProtocol?
     private var activeSpaceObserver: NSObjectProtocol?
     private var mouseMonitors: [Any] = []
-    private var isMousePressedInPanel = false
+    private var dragState = FloaterDragStateMachine(dragThreshold: 6)
     private var keepAppActiveAfterMenu = false
 
     var onDismissTimerPauseChange: ((Bool) -> Void)?
@@ -548,7 +548,9 @@ final class FloatingPillController: NSObject {
         hoverCollapseTask?.cancel()
         hoverCollapseTask = nil
         pasteCelebrationTask?.cancel()
-        isMousePressedInPanel = false
+        _ = dragState.cancel()
+        currentDragBadgeOrigin = nil
+        model.suppressNextClick = false
         model.isHovered = false
         model.isDragging = false
         model.isContextMenuOpen = false
@@ -647,29 +649,44 @@ final class FloatingPillController: NSObject {
 
     // MARK: Drag & Snap
 
-    func dragChanged() {
-        guard let panel else { return }
-        let mouse = NSEvent.mouseLocation
-        if !model.isDragging {
-            hoverCollapseTask?.cancel()
-            hoverCollapseTask = nil
-            model.isDragging = true
-            model.suppressNextClick = true
-            panel.ignoresMouseEvents = false
-            onDismissTimerPauseChange?(true)
-
-            let badgeRect = FloaterModel.restingBadgeRectInPanel(badgeSize: model.badgeSize, horizontal: model.horizontalAnchor, vertical: model.verticalAnchor)
-            let badgeOrigin = NSPoint(x: panel.frame.origin.x + badgeRect.origin.x, y: panel.frame.origin.y + badgeRect.origin.y)
-            if model.phase == .hidden {
-                // Center the crow under the pointer so tucking it into any edge or corner is effortless.
-                dragBadgeOffset = CGPoint(x: -model.badgeSize / 2, y: -model.badgeSize / 2)
-            } else {
-                dragBadgeOffset = CGPoint(x: badgeOrigin.x - mouse.x, y: badgeOrigin.y - mouse.y)
+    private func applyDragActions(_ actions: [FloaterDragStateMachine.Action]) {
+        for action in actions {
+            switch action {
+            case .beginDrag(let startPoint, let currentPoint):
+                beginDrag(startPoint: startPoint, currentPoint: currentPoint)
+            case .updateDrag(let currentPoint):
+                updateDrag(at: currentPoint)
+            case .endDrag:
+                endDrag()
             }
         }
+    }
 
-        let proposedBadge = NSPoint(x: mouse.x + dragBadgeOffset.x, y: mouse.y + dragBadgeOffset.y)
-        let screen = screenContaining(point: mouse) ?? panel.screen ?? targetFallbackScreen()
+    private func beginDrag(startPoint: CGPoint, currentPoint: CGPoint) {
+        guard let panel else { return }
+        hoverCollapseTask?.cancel()
+        hoverCollapseTask = nil
+        model.isDragging = true
+        model.suppressNextClick = true
+        panel.ignoresMouseEvents = false
+        onDismissTimerPauseChange?(true)
+
+        let badgeRect = FloaterModel.restingBadgeRectInPanel(badgeSize: model.badgeSize, horizontal: model.horizontalAnchor, vertical: model.verticalAnchor)
+        let badgeOrigin = NSPoint(x: panel.frame.origin.x + badgeRect.origin.x, y: panel.frame.origin.y + badgeRect.origin.y)
+        if model.phase == .hidden {
+            // Center the crow under the pointer so tucking it into any edge or corner is effortless.
+            dragBadgeOffset = CGPoint(x: -model.badgeSize / 2, y: -model.badgeSize / 2)
+        } else {
+            dragBadgeOffset = CGPoint(x: badgeOrigin.x - startPoint.x, y: badgeOrigin.y - startPoint.y)
+        }
+
+        updateDrag(at: currentPoint)
+    }
+
+    private func updateDrag(at screenPoint: CGPoint) {
+        guard let panel else { return }
+        let proposedBadge = NSPoint(x: screenPoint.x + dragBadgeOffset.x, y: screenPoint.y + dragBadgeOffset.y)
+        let screen = screenContaining(point: screenPoint) ?? panel.screen ?? targetFallbackScreen()
         let clampedBadge: NSPoint
         if let screen {
             clampedBadge = FloaterPosition.clampBadgeOrigin(proposedBadge, badgeSize: model.badgeSize, on: screen)
@@ -681,7 +698,7 @@ final class FloatingPillController: NSObject {
         panel.setFrameOrigin(panelOrigin(for: clampedBadge, horizontal: model.horizontalAnchor, vertical: model.verticalAnchor))
     }
 
-    func dragEnded() {
+    private func endDrag() {
         guard model.isDragging, let panel else { return }
         model.isDragging = false
         let currentBadge = currentDragBadgeOrigin ?? {
@@ -721,7 +738,6 @@ final class FloatingPillController: NSObject {
         }
 
         // Release click suppression on the next run-loop turn so any button receiving this same mouseUp ignores it.
-        isMousePressedInPanel = false
         DispatchQueue.main.async { [weak self] in
             self?.model.suppressNextClick = false
             guard let self else { return }
@@ -737,7 +753,7 @@ final class FloatingPillController: NSObject {
     private func installMouseMonitors() {
         guard mouseMonitors.isEmpty else { return }
         let globalMask: NSEvent.EventTypeMask = [
-            .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+            .mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
             .leftMouseUp, .rightMouseUp, .otherMouseUp
         ]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: globalMask, handler: { [weak self] event in
@@ -766,25 +782,38 @@ final class FloatingPillController: NSObject {
     private func handleMouseEvent(_ event: NSEvent, isLocal: Bool) {
         switch event.type {
         case .leftMouseDown:
-            if isLocal, event.window === panel, model.containsHitPoint(event.locationInWindow) {
-                isMousePressedInPanel = true
-            }
-            syncMouseInteraction()
-        case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            let inHitRect = isLocal
+                && event.window === panel
+                && !event.modifierFlags.contains(.control)
+                && model.containsHitPoint(event.locationInWindow)
+            applyDragActions(dragState.leftMouseDown(inHitRect: inHitRect, screenPoint: NSEvent.mouseLocation))
+            let buttons = NSEvent.pressedMouseButtons | (inHitRect ? 1 : 0)
+            syncMouseInteraction(pressedMouseButtons: buttons)
+        case .leftMouseDragged:
+            applyDragActions(dragState.leftMouseDragged(screenPoint: NSEvent.mouseLocation))
+            let buttons = NSEvent.pressedMouseButtons | (dragState.isPressedInPanel ? 1 : 0)
+            syncMouseInteraction(pressedMouseButtons: buttons)
+        case .leftMouseUp:
+            applyDragActions(dragState.leftMouseUp(screenPoint: NSEvent.mouseLocation))
+            let mask = (event.buttonNumber >= 0 && event.buttonNumber < Int.bitWidth) ? (1 << event.buttonNumber) : 1
+            let remainingButtons = NSEvent.pressedMouseButtons & ~mask
+            syncMouseInteraction(pressedMouseButtons: remainingButtons)
+        case .rightMouseUp, .otherMouseUp:
             let mask = (event.buttonNumber >= 0 && event.buttonNumber < Int.bitWidth) ? (1 << event.buttonNumber) : 0
             let remainingButtons = NSEvent.pressedMouseButtons & ~mask
-            if remainingButtons == 0 || event.type == .leftMouseUp {
-                isMousePressedInPanel = false
-            }
             syncMouseInteraction(pressedMouseButtons: remainingButtons)
         case .mouseMoved:
+            if dragState.isPressedInPanel {
+                let leftPressed = (NSEvent.pressedMouseButtons & 1) != 0
+                applyDragActions(dragState.mouseMoved(leftButtonPressed: leftPressed))
+            }
             // Ultra-fast resting exit: 99%+ of global pointer moves are far outside the panel while idle.
             if let panel,
                panel.ignoresMouseEvents,
                !model.isHovered,
                !model.isDragging,
                !model.isContextMenuOpen,
-               !isMousePressedInPanel,
+               !dragState.isPressedInPanel,
                !panel.frame.contains(NSEvent.mouseLocation) {
                 return
             }
@@ -802,9 +831,6 @@ final class FloatingPillController: NSObject {
         pressedMouseButtons: Int = NSEvent.pressedMouseButtons
     ) {
         guard let panel, panel.isVisible else { return }
-        if pressedMouseButtons == 0 {
-            isMousePressedInPanel = false
-        }
 
         let frame = panel.frame
         let insidePanel = frame.contains(screenPoint)
@@ -812,8 +838,11 @@ final class FloatingPillController: NSObject {
         let insideHit = insidePanel && model.containsHitPoint(localPoint)
         let insideTracking = insidePanel && model.containsTrackingPoint(localPoint)
 
-        let externalButtonHeld = pressedMouseButtons != 0 && !isMousePressedInPanel && !model.isDragging
-        let shouldCaptureMouse = model.isDragging || model.isContextMenuOpen || isMousePressedInPanel || (insideHit && !externalButtonHeld)
+        let shouldCaptureMouse = dragState.shouldCaptureMouse(
+            insideHit: insideHit,
+            isContextMenuOpen: model.isContextMenuOpen,
+            pressedMouseButtons: pressedMouseButtons
+        )
         let desiredIgnores = !shouldCaptureMouse
 
         if panel.ignoresMouseEvents != desiredIgnores {
@@ -821,7 +850,13 @@ final class FloatingPillController: NSObject {
         }
 
         if !model.isDragging && !model.isContextMenuOpen {
-            handleHoverChange(insideTracking && !externalButtonHeld)
+            handleHoverChange(
+                dragState.shouldShowHover(
+                    insideTracking: insideTracking,
+                    isContextMenuOpen: model.isContextMenuOpen,
+                    pressedMouseButtons: pressedMouseButtons
+                )
+            )
         }
     }
 
@@ -862,9 +897,7 @@ final class FloatingPillController: NSObject {
 
         let rootView = FloatingPillView(
             model: model,
-            controller: controller,
-            onDragChanged: { [weak self] in self?.dragChanged() },
-            onDragEnded: { [weak self] in self?.dragEnded() }
+            controller: controller
         )
         let host = FloaterHostingView(rootView: rootView)
         host.frame = NSRect(origin: .zero, size: size)
@@ -896,7 +929,11 @@ final class FloatingPillController: NSObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.syncMouseInteraction()
+                guard let self else { return }
+                if self.dragState.isPressedInPanel && (NSEvent.pressedMouseButtons & 1) == 0 {
+                    self.applyDragActions(self.dragState.mouseMoved(leftButtonPressed: false))
+                }
+                self.syncMouseInteraction()
             }
         }
     }
@@ -929,10 +966,9 @@ final class FloatingPillController: NSObject {
 
     private func handleContextMenuOpen(_ open: Bool) {
         model.isContextMenuOpen = open
+        applyDragActions(dragState.cancel())
         if open {
             keepAppActiveAfterMenu = false
-        } else {
-            isMousePressedInPanel = false
         }
         syncMouseInteraction()
         onDismissTimerPauseChange?(open || model.isHovered || model.isDragging)
@@ -1004,8 +1040,9 @@ final class FloatingPillController: NSObject {
             panel.animator().setFrame(targetFrame, display: true)
         } completionHandler: { [weak self] in
             Task { @MainActor in
-                self?.hostingView?.refreshTrackingArea()
-                self?.syncMouseInteraction()
+                guard let self, !self.model.isDragging else { return }
+                self.hostingView?.refreshTrackingArea()
+                self.syncMouseInteraction()
             }
         }
     }
@@ -1307,8 +1344,6 @@ final class FloatingPillController: NSObject {
 struct FloatingPillView: View {
     @ObservedObject var model: FloaterModel
     @ObservedObject var controller: AppController
-    let onDragChanged: () -> Void
-    let onDragEnded: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var animation: Animation {
@@ -1377,7 +1412,7 @@ struct FloatingPillView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(FloaterPressButtonStyle())
+        .buttonStyle(FloaterPressButtonStyle(isDragging: model.isDragging))
         .frame(width: crowRect.width, height: crowRect.height)
         .overlay {
             MeteredCrowPizazzOverlay(
@@ -1393,11 +1428,6 @@ struct FloatingPillView: View {
             .allowsHitTesting(false)
         }
         .scaleEffect(model.isDragging && isResting ? 1.05 : 1.0)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 6)
-                .onChanged { _ in onDragChanged() }
-                .onEnded { _ in onDragEnded() }
-        )
         .position(swiftUICenter(for: crowRect))
         .help(String(localized: "Click to dictate. Drag to move to any edge or corner, or right-click for options.", comment: "Tooltip on the resting floating pixel crow."))
         .accessibilityLabel(String(localized: "Start Dictation", comment: "Accessibility label for the resting floating Corvanib logo."))
@@ -1445,11 +1475,6 @@ struct FloatingPillView: View {
         }
         .frame(width: barRect.width, height: barRect.height)
         .contentShape(shape)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 6)
-                .onChanged { _ in onDragChanged() }
-                .onEnded { _ in onDragEnded() }
-        )
         .position(swiftUICenter(for: barRect))
         .transition(.opacity.combined(with: .scale(scale: 0.96)))
     }
@@ -1683,10 +1708,13 @@ private struct FloaterCircleButton: View {
 }
 
 private struct FloaterPressButtonStyle: ButtonStyle {
+    var isDragging: Bool = false
+
     func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed && !isDragging
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            .scaleEffect(pressed ? 0.94 : 1)
+            .opacity(pressed ? 0.85 : 1)
+            .animation(.easeOut(duration: 0.1), value: pressed)
     }
 }

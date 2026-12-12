@@ -343,26 +343,42 @@ struct SyncSettingsSections: View {
                 )
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                LabeledContent("Remote URL") {
-                    TextField("git@github.com:you/notes.git or https://…", text: $remoteURLDraft)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.callout, design: .monospaced))
-                        .frame(maxWidth: 340)
-                }
+            LabeledContent {
+                TextField(
+                    "",
+                    text: $remoteURLDraft,
+                    prompt: Text(verbatim: "git@github.com:you/notes.git or https://…")
+                )
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(.callout, design: .monospaced))
+                .frame(width: 340)
+                .accessibilityLabel("Remote URL")
+            } label: {
                 if trimmedRemoteDraft.isEmpty {
-                    Text("Optional. Leave empty to keep local Git version history without a remote.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingLabel(
+                        title: "Remote URL",
+                        subtitle: "Optional. Leave empty to keep local Git version history without a remote."
+                    )
+                } else {
+                    Text("Remote URL")
                 }
             }
 
             LabeledContent("Branch") {
                 HStack(spacing: 8) {
-                    TextField("main", text: $branchDraft)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.callout, design: .monospaced))
-                        .frame(width: 140)
+                    TextField(
+                        "",
+                        text: $branchDraft,
+                        prompt: Text(verbatim: "main")
+                    )
+                    .labelsHidden()
+                    .multilineTextAlignment(.leading)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.callout, design: .monospaced))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Branch")
 
                     Button {
                         Task {
@@ -377,9 +393,10 @@ struct SyncSettingsSections: View {
                             Text("Test Connection")
                         }
                     }
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .disabled(trimmedRemoteDraft.isEmpty || gitSync.isTestingConnection || !gitSync.isGitAvailable)
                 }
+                .frame(width: 340)
             }
 
             if let result = gitSync.connectionTestResult {
@@ -389,13 +406,20 @@ struct SyncSettingsSections: View {
             DisclosureGroup(isExpanded: $isTokenExpanded) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        SecureField("Personal access token", text: $tokenDraft)
-                            .textFieldStyle(.roundedBorder)
+                        SecureField(
+                            "",
+                            text: $tokenDraft,
+                            prompt: Text("Personal access token")
+                        )
+                        .labelsHidden()
+                        .multilineTextAlignment(.leading)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Personal access token")
 
                         Button("Save") {
                             saveTokenDraft()
                         }
-                        .controlSize(.small)
+                        .controlSize(.regular)
                         .disabled(tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
 
