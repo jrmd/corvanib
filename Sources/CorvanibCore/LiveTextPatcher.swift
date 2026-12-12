@@ -91,12 +91,21 @@ public enum LiveTextPatcher {
     /// Computes the minimal UTF-16 range replacement from `previousText` to `nextText`
     /// using grapheme-cluster-aligned LCP + LCS with exact UTF-16 unit matching.
     public static func axPatch(from previousText: String, to nextText: String) -> LiveTextAXPatch {
-        let prevTokens = graphemeTokens(previousText)
-        let nextTokens = graphemeTokens(nextText)
-        let nextUTF16Total = nextTokens.reduce(0) { $0 + $1.utf16Units.count }
+        let nextUTF16Total = nextText.utf16.count
+        var pStart = previousText.startIndex
+        var nStart = nextText.startIndex
+        var location = 0
 
-        let lcp = longestCommonPrefixCount(prevTokens, nextTokens)
-        if lcp == prevTokens.count && lcp == nextTokens.count {
+        while pStart < previousText.endIndex && nStart < nextText.endIndex {
+            let pNext = previousText.index(after: pStart)
+            let nNext = nextText.index(after: nStart)
+            guard previousText.utf16[pStart..<pNext].elementsEqual(nextText.utf16[nStart..<nNext]) else { break }
+            location += previousText.utf16.distance(from: pStart, to: pNext)
+            pStart = pNext
+            nStart = nNext
+        }
+
+        if pStart == previousText.endIndex && nStart == nextText.endIndex {
             return LiveTextAXPatch(
                 location: nextUTF16Total,
                 length: 0,
@@ -105,18 +114,18 @@ public enum LiveTextPatcher {
             )
         }
 
-        let maxSuffix = min(prevTokens.count - lcp, nextTokens.count - lcp)
-        var lcs = 0
-        while lcs < maxSuffix {
-            let prevIdx = prevTokens.count - 1 - lcs
-            let nextIdx = nextTokens.count - 1 - lcs
-            guard prevTokens[prevIdx].utf16Units == nextTokens[nextIdx].utf16Units else { break }
-            lcs += 1
+        var pEnd = previousText.endIndex
+        var nEnd = nextText.endIndex
+        while pEnd > pStart && nEnd > nStart {
+            let pPrev = previousText.index(before: pEnd)
+            let nPrev = nextText.index(before: nEnd)
+            guard previousText.utf16[pPrev..<pEnd].elementsEqual(nextText.utf16[nPrev..<nEnd]) else { break }
+            pEnd = pPrev
+            nEnd = nPrev
         }
 
-        let location = prevTokens[0..<lcp].reduce(0) { $0 + $1.utf16Units.count }
-        let replacedLength = prevTokens[lcp..<(prevTokens.count - lcs)].reduce(0) { $0 + $1.utf16Units.count }
-        let replacement = String(nextTokens[lcp..<(nextTokens.count - lcs)].map(\.character))
+        let replacedLength = previousText.utf16.distance(from: pStart, to: pEnd)
+        let replacement = String(nextText[nStart..<nEnd])
 
         return LiveTextAXPatch(
             location: location,
@@ -142,14 +151,18 @@ public enum LiveTextPatcher {
         allowTailContinuation: Bool = false
     ) -> LiveTextKeystrokePatch {
         let targetText = sanitizeNewlines ? sanitizeForLiveKeystrokes(nextText) : nextText
-        let prevTokens = graphemeTokens(previousText)
-        let nextTokens = graphemeTokens(targetText)
 
-        let lcp = longestCommonPrefixCount(prevTokens, nextTokens)
-        let removed = prevTokens[lcp...]
-        let added = nextTokens[lcp...]
+        var pLCP = previousText.startIndex
+        var nLCP = targetText.startIndex
+        while pLCP < previousText.endIndex && nLCP < targetText.endIndex {
+            let pNext = previousText.index(after: pLCP)
+            let nNext = targetText.index(after: nLCP)
+            guard previousText.utf16[pLCP..<pNext].elementsEqual(targetText.utf16[nLCP..<nNext]) else { break }
+            pLCP = pNext
+            nLCP = nNext
+        }
 
-        if removed.isEmpty && added.isEmpty {
+        if pLCP == previousText.endIndex && nLCP == targetText.endIndex {
             return LiveTextKeystrokePatch(
                 backspaceCount: 0,
                 insertedText: "",
@@ -159,25 +172,40 @@ public enum LiveTextPatcher {
         }
 
         let cap = max(0, maxBackspaces)
-        let editableStart = safeEditableTailStart(in: prevTokens, maxBackspaces: cap)
+        var editableStartIndex = previousText.endIndex
+        var safeSteps = 0
+        while editableStartIndex > previousText.startIndex && safeSteps < cap {
+            let prev = previousText.index(before: editableStartIndex)
+            if isUnsafeToBackspace(previousText[prev]) {
+                break
+            }
+            editableStartIndex = prev
+            safeSteps += 1
+        }
 
-        if lcp >= editableStart {
+        if pLCP >= editableStartIndex {
+            let removedCount = previousText.distance(from: pLCP, to: previousText.endIndex)
             return LiveTextKeystrokePatch(
-                backspaceCount: removed.count,
-                insertedText: String(added.map(\.character)),
+                backspaceCount: removedCount,
+                insertedText: String(targetText[nLCP...]),
                 sanitizedFullText: targetText,
                 exceededSafetyCap: false
             )
         }
 
-        if allowTailContinuation,
-           let continuation = tailAnchoredPatch(
-               prevTokens: prevTokens,
-               nextTokens: nextTokens,
-               editableStart: editableStart,
-               previousText: previousText
-           ) {
-            return continuation
+        if allowTailContinuation {
+            let prevTokens = graphemeSlices(previousText)
+            let nextTokens = graphemeSlices(targetText)
+            let editableStart = max(0, prevTokens.count - safeSteps)
+            if let continuation = tailAnchoredPatch(
+                prevText: previousText,
+                prevTokens: prevTokens,
+                nextText: targetText,
+                nextTokens: nextTokens,
+                editableStart: editableStart
+            ) {
+                return continuation
+            }
         }
 
         return LiveTextKeystrokePatch(
@@ -188,28 +216,14 @@ public enum LiveTextPatcher {
         )
     }
 
-    /// Earliest index in `prevTokens` reachable by safely backspacing at most `maxBackspaces`
-    /// single-scalar non-newline graphemes from the end.
-    private static func safeEditableTailStart(in prevTokens: [GraphemeToken], maxBackspaces: Int) -> Int {
-        var idx = prevTokens.count
-        var steps = 0
-        while idx > 0 && steps < maxBackspaces {
-            if isUnsafeToBackspace(prevTokens[idx - 1].character) {
-                break
-            }
-            idx -= 1
-            steps += 1
-        }
-        return idx
-    }
-
     /// Aligns the tail of `prevTokens` against `nextTokens` without touching `prevTokens[0..<editableStart]`,
     /// allowing live streaming to continue appending/reworking the tail even after an earlier prefix edit.
     private static func tailAnchoredPatch(
-        prevTokens: [GraphemeToken],
-        nextTokens: [GraphemeToken],
-        editableStart: Int,
-        previousText: String
+        prevText: String,
+        prevTokens: [Range<String.Index>],
+        nextText: String,
+        nextTokens: [Range<String.Index>],
+        editableStart: Int
     ) -> LiveTextKeystrokePatch? {
         let minAnchorLength = 6
         guard prevTokens.count >= minAnchorLength, nextTokens.count >= minAnchorLength else {
@@ -223,19 +237,27 @@ public enum LiveTextPatcher {
                 let anchorLen = min(targetLen, anchorEnd)
                 guard anchorLen >= minAnchorLength else { continue }
                 let anchorStart = anchorEnd - anchorLen
-                if targetLen < 10 && !hasWordBoundary(in: prevTokens, start: anchorStart, end: anchorEnd) {
+                if targetLen < 10 && !hasWordBoundary(in: prevText, tokens: prevTokens, start: anchorStart, end: anchorEnd) {
                     continue
                 }
                 if let matchEnd = findBestAnchorMatchEnd(
+                    prevText: prevText,
                     anchor: prevTokens[anchorStart..<anchorEnd],
-                    in: nextTokens,
+                    nextText: nextText,
+                    nextTokens: nextTokens,
                     preferredEnd: anchorEnd
                 ) {
                     let backspaceCount = prevTokens.count - anchorEnd
-                    let inserted = String(nextTokens[matchEnd...].map(\.character))
-                    let lockedPrefix = anchorEnd == prevTokens.count
-                        ? previousText
-                        : String(prevTokens[0..<anchorEnd].map(\.character))
+                    let insertStart = matchEnd < nextTokens.count ? nextTokens[matchEnd].lowerBound : nextText.endIndex
+                    let inserted = String(nextText[insertStart...])
+                    let lockedPrefix: String
+                    if anchorEnd == prevTokens.count {
+                        lockedPrefix = prevText
+                    } else if anchorEnd == 0 {
+                        lockedPrefix = ""
+                    } else {
+                        lockedPrefix = String(prevText[..<prevTokens[anchorEnd - 1].upperBound])
+                    }
                     return LiveTextKeystrokePatch(
                         backspaceCount: backspaceCount,
                         insertedText: inserted,
@@ -249,10 +271,10 @@ public enum LiveTextPatcher {
         return nil
     }
 
-    private static func hasWordBoundary(in tokens: [GraphemeToken], start: Int, end: Int) -> Bool {
-        if start == 0 || tokens[start - 1].character.isWhitespace { return true }
+    private static func hasWordBoundary(in text: String, tokens: [Range<String.Index>], start: Int, end: Int) -> Bool {
+        if start == 0 || text[tokens[start - 1].lowerBound].isWhitespace { return true }
         for i in start..<end {
-            let ch = tokens[i].character
+            let ch = text[tokens[i].lowerBound]
             if ch.isWhitespace || isNoSpaceScript(ch) { return true }
         }
         return false
@@ -270,8 +292,10 @@ public enum LiveTextPatcher {
 
     /// Finds the occurrence of `anchor` in `nextTokens` whose end index is closest to `preferredEnd`.
     private static func findBestAnchorMatchEnd(
-        anchor: ArraySlice<GraphemeToken>,
-        in nextTokens: [GraphemeToken],
+        prevText: String,
+        anchor: ArraySlice<Range<String.Index>>,
+        nextText: String,
+        nextTokens: [Range<String.Index>],
         preferredEnd: Int
     ) -> Int? {
         let anchorCount = anchor.count
@@ -284,7 +308,7 @@ public enum LiveTextPatcher {
             var matched = true
             var aIdx = anchor.startIndex
             for offset in 0..<anchorCount {
-                if nextTokens[start + offset].utf16Units != anchor[aIdx].utf16Units {
+                if !nextText.utf16[nextTokens[start + offset]].elementsEqual(prevText.utf16[anchor[aIdx]]) {
                     matched = false
                     break
                 }
@@ -341,27 +365,16 @@ public enum LiveTextPatcher {
 
     // MARK: Private helpers
 
-    private struct GraphemeToken {
-        let character: Character
-        let utf16Units: [UInt16]
-    }
-
-    private static func graphemeTokens(_ text: String) -> [GraphemeToken] {
-        var tokens: [GraphemeToken] = []
-        tokens.reserveCapacity(text.count)
-        for ch in text {
-            tokens.append(GraphemeToken(character: ch, utf16Units: Array(String(ch).utf16)))
+    private static func graphemeSlices(_ text: String) -> [Range<String.Index>] {
+        var slices: [Range<String.Index>] = []
+        slices.reserveCapacity(text.count)
+        var idx = text.startIndex
+        while idx < text.endIndex {
+            let next = text.index(after: idx)
+            slices.append(idx..<next)
+            idx = next
         }
-        return tokens
-    }
-
-    private static func longestCommonPrefixCount(_ lhs: [GraphemeToken], _ rhs: [GraphemeToken]) -> Int {
-        let limit = min(lhs.count, rhs.count)
-        var idx = 0
-        while idx < limit && lhs[idx].utf16Units == rhs[idx].utf16Units {
-            idx += 1
-        }
-        return idx
+        return slices
     }
 }
 

@@ -115,11 +115,17 @@ public enum LanguageRouter {
         }
     }
 
+    private static let recognizerLock = NSLock()
+    private static let sharedRecognizer = NLLanguageRecognizer()
+
     /// Runs Apple's on-device `NLLanguageRecognizer` and returns hypotheses sorted by descending confidence.
     public static func naturalLanguageDetect(_ text: String) -> [(code: String, confidence: Double)] {
-        let recognizer = NLLanguageRecognizer()
-        recognizer.processString(text)
-        return recognizer.languageHypotheses(withMaximum: 5)
+        let hypotheses: [NLLanguage: Double] = recognizerLock.withLock {
+            sharedRecognizer.reset()
+            sharedRecognizer.processString(text)
+            return sharedRecognizer.languageHypotheses(withMaximum: 5)
+        }
+        return hypotheses
             .filter { $0.key != .undetermined }
             .map { (code: $0.key.rawValue, confidence: $0.value) }
             .sorted { lhs, rhs in

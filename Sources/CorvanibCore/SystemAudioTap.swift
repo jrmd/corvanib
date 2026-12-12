@@ -94,6 +94,8 @@ final class SystemAudioConverter {
     private var cachedSampleRate: Double = 0
     private var monoSourceFormat: AVAudioFormat?
     private var resampler: AVAudioConverter?
+    private var cachedInputBuffer: AVAudioPCMBuffer?
+    private var cachedOutputBuffer: AVAudioPCMBuffer?
 
     struct Output {
         let samples: [Float]
@@ -131,12 +133,22 @@ final class SystemAudioConverter {
             cachedSampleRate = sampleRate
             monoSourceFormat = srcFormat
             resampler = converter
+            cachedInputBuffer = nil
         }
 
         guard let srcFormat = monoSourceFormat, let resampler else { return nil }
         let frameCount = AVAudioFrameCount(mono.count)
-        guard let inputBuffer = AVAudioPCMBuffer(pcmFormat: srcFormat, frameCapacity: frameCount),
-              let dst = inputBuffer.floatChannelData?[0] else { return nil }
+        let inputBuffer: AVAudioPCMBuffer
+        if let existing = cachedInputBuffer, existing.frameCapacity >= frameCount {
+            inputBuffer = existing
+        } else {
+            guard let allocated = AVAudioPCMBuffer(pcmFormat: srcFormat, frameCapacity: max(frameCount, 2048)) else {
+                return nil
+            }
+            cachedInputBuffer = allocated
+            inputBuffer = allocated
+        }
+        guard let dst = inputBuffer.floatChannelData?[0] else { return nil }
         inputBuffer.frameLength = frameCount
         mono.withUnsafeBufferPointer { ptr in
             if let base = ptr.baseAddress {
@@ -145,9 +157,17 @@ final class SystemAudioConverter {
         }
 
         let capacity = AVAudioFrameCount(ceil(Double(frameCount) * Self.targetSampleRate / sampleRate)) + 32
-        guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: Self.targetFormat, frameCapacity: capacity) else {
-            return nil
+        let outputBuffer: AVAudioPCMBuffer
+        if let existing = cachedOutputBuffer, existing.frameCapacity >= capacity {
+            outputBuffer = existing
+        } else {
+            guard let allocated = AVAudioPCMBuffer(pcmFormat: Self.targetFormat, frameCapacity: max(capacity, 1024)) else {
+                return nil
+            }
+            cachedOutputBuffer = allocated
+            outputBuffer = allocated
         }
+        outputBuffer.frameLength = 0
 
         var supplied = false
         var error: NSError?

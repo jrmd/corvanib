@@ -21,19 +21,29 @@ public struct DiarizationTimeline: Sendable, Equatable {
     public let numSpeakers: Int
     public let frameSeconds: Double
 
-    /// Row-major `[frameCount * numSpeakers]` quantized to `0...255`.
-    private var quantized: [UInt8] = []
+    /// Paged row-major storage (`framesPerPage * numSpeakers` bytes per page, quantized to `0...255`).
+    /// Paging keeps value-type snapshots (`currentTimelineSnapshot()`) cheap: completed pages remain
+    /// shared immutably across snapshots, so subsequent `append` calls only CoW the active tail page.
+    private static let framesPerPage = 1000
+    private var pages: [[UInt8]] = []
 
     public var coveredDurationSeconds: TimeInterval {
         Double(frameCount) * frameSeconds
     }
 
     /// Raw storage footprint in bytes.
-    public var storageBytes: Int { quantized.count }
+    public var storageBytes: Int { frameCount * numSpeakers }
 
     public init(numSpeakers: Int = 8, frameSeconds: Double = 0.01) {
         self.numSpeakers = max(1, numSpeakers)
         self.frameSeconds = frameSeconds > 0 ? frameSeconds : 0.01
+    }
+
+    @inline(__always)
+    private func byte(frame: Int, speaker: Int) -> UInt8 {
+        let pageIdx = frame / Self.framesPerPage
+        let offset = (frame % Self.framesPerPage) * numSpeakers + speaker
+        return pages[pageIdx][offset]
     }
 
     /// Appends flattened `[frameCount * numSpeakers]` speaker probabilities (`0...1`) to the timeline.
@@ -42,12 +52,29 @@ public struct DiarizationTimeline: Sendable, Equatable {
         let usableFrames = min(newFrames, probabilities.count / numSpeakers)
         guard usableFrames > 0 else { return }
 
-        let sampleCount = usableFrames * numSpeakers
-        quantized.reserveCapacity(quantized.count + sampleCount)
-        for i in 0..<sampleCount {
-            let p = probabilities[i]
-            let byte: UInt8 = p.isFinite ? UInt8((min(1, max(0, p)) * 255.0).rounded()) : 0
-            quantized.append(byte)
+        let pageByteCapacity = Self.framesPerPage * numSpeakers
+        var srcIndex = 0
+        var remainingFrames = usableFrames
+
+        while remainingFrames > 0 {
+            if pages.isEmpty || pages[pages.count - 1].count >= pageByteCapacity {
+                var newPage: [UInt8] = []
+                newPage.reserveCapacity(pageByteCapacity)
+                pages.append(newPage)
+            }
+            let pageIdx = pages.count - 1
+            let framesInPage = pages[pageIdx].count / numSpeakers
+            let takeFrames = min(remainingFrames, Self.framesPerPage - framesInPage)
+            let takeBytes = takeFrames * numSpeakers
+
+            pages[pageIdx].reserveCapacity(pages[pageIdx].count + takeBytes)
+            for _ in 0..<takeBytes {
+                let p = probabilities[srcIndex]
+                srcIndex += 1
+                let byte: UInt8 = p.isFinite ? UInt8((min(1, max(0, p)) * 255.0).rounded()) : 0
+                pages[pageIdx].append(byte)
+            }
+            remainingFrames -= takeFrames
         }
         frameCount += usableFrames
     }
@@ -55,7 +82,7 @@ public struct DiarizationTimeline: Sendable, Equatable {
     /// Returns the dequantized probability (`0...1`) for `speaker` at `frame`, or `0` if out of bounds.
     public func probability(frame: Int, speaker: Int) -> Float {
         guard frame >= 0, frame < frameCount, speaker >= 0, speaker < numSpeakers else { return 0 }
-        return Float(quantized[frame * numSpeakers + speaker]) / 255.0
+        return Float(byte(frame: frame, speaker: speaker)) / 255.0
     }
 
     /// Returns the speaker slot with the highest mean probability over `[startSeconds, endSeconds]`
@@ -69,10 +96,19 @@ public struct DiarizationTimeline: Sendable, Equatable {
         let spanFrames = range.count
         var sums = [Int](repeating: 0, count: numSpeakers)
 
-        for frame in range {
-            let base = frame * numSpeakers
-            for spk in 0..<numSpeakers {
-                sums[spk] += Int(quantized[base + spk])
+        var frame = range.lowerBound
+        while frame < range.upperBound {
+            let pageIdx = frame / Self.framesPerPage
+            let page = pages[pageIdx]
+            let pageStartFrame = pageIdx * Self.framesPerPage
+            let pageEnd = min(range.upperBound, pageStartFrame + Self.framesPerPage)
+            var base = (frame - pageStartFrame) * numSpeakers
+            while frame < pageEnd {
+                for spk in 0..<numSpeakers {
+                    sums[spk] += Int(page[base + spk])
+                }
+                base += numSpeakers
+                frame += 1
             }
         }
 
@@ -119,11 +155,12 @@ public struct DiarizationTimeline: Sendable, Equatable {
             }
             guard dist <= maxDistance + 1e-9 else { continue }
 
-            let base = frame * numSpeakers
+            let page = pages[frame / Self.framesPerPage]
+            let base = (frame % Self.framesPerPage) * numSpeakers
             var frameBestProb: Float = -1
             var frameBestSpeaker: Int?
             for spk in 0..<numSpeakers {
-                let prob = Float(quantized[base + spk]) / 255.0
+                let prob = Float(page[base + spk]) / 255.0
                 if prob >= threshold && prob > frameBestProb {
                     frameBestProb = prob
                     frameBestSpeaker = spk
@@ -157,7 +194,7 @@ public struct DiarizationTimeline: Sendable, Equatable {
             var rawRuns: [(start: Int, end: Int)] = []
             var runStart: Int?
             for frame in lo...hi {
-                let active = frame < hi && (Float(quantized[frame * numSpeakers + spk]) / 255.0) >= threshold
+                let active = frame < hi && (Float(byte(frame: frame, speaker: spk)) / 255.0) >= threshold
                 if active, runStart == nil {
                     runStart = frame
                 } else if !active, let start = runStart {
@@ -328,6 +365,11 @@ public actor Nemotron3DiarizationEngine {
     /// Returns a value-type snapshot of the speaker timeline decoded so far.
     public func currentTimelineSnapshot() -> DiarizationTimeline {
         timeline
+    }
+
+    /// Releases the accumulated speaker timeline once the caller has finished aligning a meeting.
+    public func clearTimeline() {
+        timeline = DiarizationTimeline(numSpeakers: timeline.numSpeakers, frameSeconds: timeline.frameSeconds)
     }
 
     /// Releases loaded Core ML models, streaming state, and timeline storage.

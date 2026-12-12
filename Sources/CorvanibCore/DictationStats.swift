@@ -318,7 +318,19 @@ public struct DictationStats: Codable, Equatable, Sendable {
     }
 
     public static func isValidDayKey(_ key: String) -> Bool {
-        date(fromDayKey: key, in: utcCalendar) != nil
+        guard let parts = parseDayKeyComponents(key) else { return false }
+        let daysInMonth: Int
+        switch parts.month {
+        case 1, 3, 5, 7, 8, 10, 12: daysInMonth = 31
+        case 4, 6, 9, 11: daysInMonth = 30
+        case 2:
+            let y = parts.year
+            let isLeap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
+            daysInMonth = isLeap ? 29 : 28
+        default:
+            return false
+        }
+        return parts.day <= daysInMonth
     }
 
     private static let utcCalendar: Calendar = gregorianCalendar(timeZone: TimeZone(secondsFromGMT: 0)!)

@@ -165,7 +165,7 @@ extension DictationPipeline {
         setState(.tidying)
         do {
             let selectedStore = dictionary
-            let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
+            let entries = await MainActor.run { (selectedStore ?? DictionaryStore(watchFile: false)).entries }
             let corrected = DictionaryReplacer.apply(rawText, entries: entries, fuzzyMatching: fuzzyDictionaryMatching)
             DiagnosticLog.log(.cleanup, "reclean begin · model \(model.shortName) · \(corrected.count) characters · dictionary \(entries.count) entries (fuzzy \(fuzzyDictionaryMatching ? "on" : "off"))")
 

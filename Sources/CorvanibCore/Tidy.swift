@@ -599,18 +599,25 @@ final class LlamaRuntime: @unchecked Sendable {
         defer { llama_sampler_free(sampler) }
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy())
         var bytes = [UInt8](), ended = false
+        var piece = [CChar](repeating: 0, count: 256)
         let budget = maxOutputTokens ?? TidyPrompt.Limits.outputBudget(promptTokens: prompt.count)
-        for _ in 0..<budget {
+        for step in 0..<budget {
             if cancelFlag.isCancelled { cachedPrefixTokens = []; throw CancellationError() }
             var token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { ended = true; break }
-            var piece = [CChar](repeating: 0, count: 256)
             var n = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false)
-            if n < 0 { piece = [CChar](repeating: 0, count: Int(-n)); n = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false) }
+            if n < 0 {
+                piece = [CChar](repeating: 0, count: Int(-n))
+                n = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false)
+            }
             guard n >= 0 else { discardContext(); throw CoreError.message("\(shortName) token decoding failed.") }
-            bytes.append(contentsOf: piece.prefix(Int(n)).map { UInt8(bitPattern: $0) })
+            if n > 0 {
+                piece.withUnsafeBytes { raw in
+                    bytes.append(contentsOf: raw.prefix(Int(n)))
+                }
+            }
             // A model that starts repeating a phrase consecutively is looping; fail cleanly so the raw transcript survives.
-            if TidyPrompt.isRepeating(bytes) {
+            if bytes.count >= 72 && (step & 3) == 0 && TidyPrompt.isRepeating(bytes) {
                 throw CoreError.message("\(shortName) started repeating itself.")
             }
             guard llama_decode(context, llama_batch_get_one(&token, 1)) == 0 else {
@@ -618,6 +625,9 @@ final class LlamaRuntime: @unchecked Sendable {
                 discardContext()
                 throw CoreError.message("\(shortName) generation failed.")
             }
+        }
+        if bytes.count >= 72 && TidyPrompt.isRepeating(bytes) {
+            throw CoreError.message("\(shortName) started repeating itself.")
         }
         var output = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         if stripThinking ?? (cleanupModel == .custom) { output = TidyPrompt.strippingThinking(output) }

@@ -52,31 +52,12 @@ enum TaggerVocab {
             base = text
             baseOffsets = utf16Offsets
         }
-        var seen = Set<String>()
-        let terms = dictionary
-            .filter { $0.enabled && !$0.isSnippet && !$0.replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            .map { $0.replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .sorted { $0.count > $1.count }
-            .filter { seen.insert($0.lowercased()).inserted }
-
-        guard !terms.isEmpty else { return (base, [], baseOffsets) }
-
-        var exactByNorm: [String: String] = [:]
-        var phonByKey: [String: [(norm: String, canon: String)]] = [:]
-        var termNorms: [(norm: String, canon: String)] = []
-        var protected = Set<String>()
-
-        for t in terms {
-            protected.insert(t.lowercased())
-            for w in t.split(whereSeparator: \.isWhitespace) {
-                protected.insert(w.lowercased())
-            }
-            let nk = normKey(t)
-            if nk.count >= 2 && exactByNorm[nk] == nil { exactByNorm[nk] = t }
-            let pk = phoneticKey(t)
-            if pk.count >= 4 { phonByKey[pk, default: []].append((nk, t)) }
-            if nk.count >= 5 { termNorms.append((nk, t)) }
-        }
+        let table = cachedVocabTable(for: dictionary)
+        guard !table.isEmpty else { return (base, [], baseOffsets) }
+        let exactByNorm = table.exactByNorm
+        let phonByKey = table.phonByKey
+        let termNorms = table.termNorms
+        let protected = table.protected
 
         struct Token {
             let lead: String
@@ -203,18 +184,22 @@ enum TaggerVocab {
                     if spanLen == 1 && commonGuard.contains(cores[0].lowercased()) { continue }
                     if spanLen > 1 && cores.allSatisfy({ commonGuard.contains($0.lowercased()) }) && nk.count < 6 { continue }
                     var candCanon: String?
-                    let pk = phoneticKey(rawJoined)
+                    let pk = phoneticKeyFromNorm(nk)
                     if pk.count >= 4, let bucket = phonByKey[pk] {
                         for item in bucket {
-                            if abs(item.norm.count - nk.count) <= 2 && editDistance(item.norm, nk) <= 3 {
+                            if abs(item.norm.count - nk.count) <= 2 && editDistance(item.norm, nk, maxDist: 3) <= 3 {
                                 candCanon = item.canon
                                 break
                             }
                         }
                     }
                     if candCanon == nil && nk.count >= 5 {
+                        let nkFirst = nk.first
+                        let nkCount = nk.count
                         for item in termNorms {
-                            if editDistance(item.norm, nk) == 1 && (item.norm.first == nk.first || spanLen > 1) {
+                            if abs(item.norm.count - nkCount) <= 1,
+                               (spanLen > 1 || item.norm.first == nkFirst),
+                               editDistance(item.norm, nk, maxDist: 1) == 1 {
                                 candCanon = item.canon
                                 break
                             }
@@ -248,9 +233,90 @@ enum TaggerVocab {
         return (out, protected, mappedOffsets)
     }
 
+    private struct VocabTable {
+        let isEmpty: Bool
+        let exactByNorm: [String: String]
+        let phonByKey: [String: [(norm: String, canon: String)]]
+        let termNorms: [(norm: String, canon: String)]
+        let protected: Set<String>
+    }
+
+    private static let vocabCacheLock = NSLock()
+    private static var cachedDictKey: [DictionaryEntry] = []
+    private static var cachedTable: VocabTable?
+
+    private static func cachedVocabTable(for dictionary: [DictionaryEntry]) -> VocabTable {
+        vocabCacheLock.lock()
+        if let existing = cachedTable, cachedDictKey == dictionary {
+            vocabCacheLock.unlock()
+            return existing
+        }
+        vocabCacheLock.unlock()
+
+        var seen = Set<String>()
+        let terms = dictionary
+            .filter { $0.enabled && !$0.isSnippet && !$0.replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map { $0.replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .sorted { $0.count > $1.count }
+            .filter { seen.insert($0.lowercased()).inserted }
+
+        guard !terms.isEmpty else {
+            let empty = VocabTable(isEmpty: true, exactByNorm: [:], phonByKey: [:], termNorms: [], protected: [])
+            vocabCacheLock.lock()
+            cachedDictKey = dictionary
+            cachedTable = empty
+            vocabCacheLock.unlock()
+            return empty
+        }
+
+        var exactByNorm: [String: String] = [:]
+        var phonByKey: [String: [(norm: String, canon: String)]] = [:]
+        var termNorms: [(norm: String, canon: String)] = []
+        var protected = Set<String>()
+
+        for t in terms {
+            protected.insert(t.lowercased())
+            for w in t.split(whereSeparator: \.isWhitespace) {
+                protected.insert(w.lowercased())
+            }
+            let nk = normKey(t)
+            if nk.count >= 2 && exactByNorm[nk] == nil { exactByNorm[nk] = t }
+            let pk = phoneticKeyFromNorm(nk)
+            if pk.count >= 4 { phonByKey[pk, default: []].append((nk, t)) }
+            if nk.count >= 5 { termNorms.append((nk, t)) }
+        }
+
+        let built = VocabTable(
+            isEmpty: false,
+            exactByNorm: exactByNorm,
+            phonByKey: phonByKey,
+            termNorms: termNorms,
+            protected: protected
+        )
+        vocabCacheLock.lock()
+        cachedDictKey = dictionary
+        cachedTable = built
+        vocabCacheLock.unlock()
+        return built
+    }
+
+    private static let drRegex = try! NSRegularExpression(pattern: #"\bdr\.?\b"#)
+    private static let phoneticReplacements: [(String, String)] = [
+        ("wr", "r"), ("kn", "n"), ("pt", "t"), ("ps", "s"), ("gh", ""),
+        ("ph", "f"), ("ck", "k"), ("qu", "kw"), ("x", "ks"), ("c", "k"),
+        ("z", "s"), ("v", "f"), ("y", "i"), ("ou", "o"), ("ea", "e"),
+        ("ee", "e"), ("oo", "u"), ("ai", "e"), ("ay", "e"), ("ie", "e"),
+    ]
+
     private static func normKey(_ s: String) -> String {
-        var lowered = s.lowercased().replacingOccurrences(of: "&", with: " and ")
-        lowered = lowered.replacingOccurrences(of: #"\bdr\.?\b"#, with: "doctor", options: .regularExpression)
+        var lowered = s.lowercased()
+        if lowered.contains("&") {
+            lowered = lowered.replacingOccurrences(of: "&", with: " and ")
+        }
+        if lowered.contains("dr") {
+            let range = NSRange(location: 0, length: (lowered as NSString).length)
+            lowered = drRegex.stringByReplacingMatches(in: lowered, range: range, withTemplate: "doctor")
+        }
         var out = ""
         out.reserveCapacity(lowered.count)
         for ch in lowered where ch.isASCII && (ch.isLetter || ch.isNumber) {
@@ -259,36 +325,41 @@ enum TaggerVocab {
         return out
     }
 
-    private static func phoneticKey(_ s: String) -> String {
-        var k = normKey(s)
-        guard !k.isEmpty else { return "" }
-        let reps: [(String, String)] = [
-            ("wr", "r"), ("kn", "n"), ("pt", "t"), ("ps", "s"), ("gh", ""),
-            ("ph", "f"), ("ck", "k"), ("qu", "kw"), ("x", "ks"), ("c", "k"),
-            ("z", "s"), ("v", "f"), ("y", "i"), ("ou", "o"), ("ea", "e"),
-            ("ee", "e"), ("oo", "u"), ("ai", "e"), ("ay", "e"), ("ie", "e"),
-        ]
-        for (a, b) in reps { k = k.replacingOccurrences(of: a, with: b) }
+    private static func phoneticKeyFromNorm(_ nk: String) -> String {
+        guard !nk.isEmpty else { return "" }
+        var k = nk
+        for (a, b) in phoneticReplacements where k.contains(a) {
+            k = k.replacingOccurrences(of: a, with: b)
+        }
         var collapsed = ""
+        collapsed.reserveCapacity(k.count)
         for ch in k where collapsed.last != ch { collapsed.append(ch) }
         if collapsed.count > 3 && collapsed.hasSuffix("h") { collapsed.removeLast() }
         return collapsed
     }
 
-    private static func editDistance(_ a: String, _ b: String) -> Int {
+    private static func editDistance(_ a: String, _ b: String, maxDist: Int = 3) -> Int {
         if a == b { return 0 }
-        let ca = Array(a), cb = Array(b)
-        if abs(ca.count - cb.count) > 3 { return 4 }
-        var prev = Array(0...cb.count)
-        for i in 1...ca.count {
-            var cur = [Int](repeating: 0, count: cb.count + 1)
+        let ca = Array(a.utf8), cb = Array(b.utf8)
+        let m = ca.count, n = cb.count
+        if abs(m - n) > maxDist { return maxDist + 1 }
+        if m == 0 { return n }
+        if n == 0 { return m }
+        var prev = Array(0...n)
+        var cur = [Int](repeating: 0, count: n + 1)
+        for i in 1...m {
             cur[0] = i
-            for j in 1...cb.count {
-                let cost = ca[i - 1] == cb[j - 1] ? 0 : 1
-                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            var rowMin = i
+            let ai = ca[i - 1]
+            for j in 1...n {
+                let cost = ai == cb[j - 1] ? 0 : 1
+                let val = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+                cur[j] = val
+                if val < rowMin { rowMin = val }
             }
-            prev = cur
+            if rowMin > maxDist { return maxDist + 1 }
+            swap(&prev, &cur)
         }
-        return prev[cb.count]
+        return prev[n]
     }
 }

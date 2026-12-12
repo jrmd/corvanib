@@ -430,6 +430,54 @@ public enum NoteLinkIndex {
         })
     }
 
+    /// Prebuilt O(1) lookup table mirroring `resolve(target:in:)` priority rules.
+    public struct ResolutionLookup: Sendable {
+        private let byExactDisplayTitle: [String: NoteSummary]
+        private let byLowerTitle: [String: NoteSummary]
+        private let byLowerStem: [String: NoteSummary]
+
+        public init(notes: [NoteSummary]) {
+            var exact: [String: NoteSummary] = [:]
+            var lowerTitle: [String: NoteSummary] = [:]
+            var lowerStem: [String: NoteSummary] = [:]
+            exact.reserveCapacity(notes.count)
+            lowerTitle.reserveCapacity(notes.count * 2)
+            lowerStem.reserveCapacity(notes.count)
+
+            for note in notes {
+                if exact[note.displayTitle] == nil {
+                    exact[note.displayTitle] = note
+                }
+                let lowerDisplay = note.displayTitle.lowercased()
+                if lowerTitle[lowerDisplay] == nil {
+                    lowerTitle[lowerDisplay] = note
+                }
+                let trimmedRaw = note.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !trimmedRaw.isEmpty, lowerTitle[trimmedRaw] == nil {
+                    lowerTitle[trimmedRaw] = note
+                }
+                let stem = note.fileURL.deletingPathExtension().lastPathComponent
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                if !stem.isEmpty, lowerStem[stem] == nil {
+                    lowerStem[stem] = note
+                }
+            }
+            self.byExactDisplayTitle = exact
+            self.byLowerTitle = lowerTitle
+            self.byLowerStem = lowerStem
+        }
+
+        public func resolve(target: String) -> NoteSummary? {
+            let normalizedTarget = target.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !normalizedTarget.isEmpty else { return nil }
+            if let exact = byExactDisplayTitle[normalizedTarget] { return exact }
+            let lowered = normalizedTarget.lowercased()
+            if let byTitle = byLowerTitle[lowered] { return byTitle }
+            return byLowerStem[lowered]
+        }
+    }
+
     /// Finds all other notes (excluding `targetNote.id`) whose body contains a wikilink resolving to `targetNote`.
     /// Returns one `NoteBacklink` per referencing note with a concise single-line context snippet around the first reference,
     /// sorted by `source.updatedAt` descending.
@@ -441,13 +489,14 @@ public enum NoteLinkIndex {
         let resolutionPool: [NoteSummary] = summaries.contains(where: { $0.id == targetNote.id })
             ? summaries
             : summaries + [targetNote]
+        let lookup = ResolutionLookup(notes: resolutionPool)
 
         var results: [NoteBacklink] = []
         for source in summaries where source.id != targetNote.id {
-            guard let body = fullTextByID[source.id], !body.isEmpty else { continue }
+            guard let body = fullTextByID[source.id], !body.isEmpty, body.contains("[[") else { continue }
             let links = NoteLinkParser.extractLinks(in: body)
             guard let firstMatch = links.first(where: {
-                resolve(target: $0.target, in: resolutionPool)?.id == targetNote.id
+                lookup.resolve(target: $0.target)?.id == targetNote.id
             }) else {
                 continue
             }
@@ -477,8 +526,12 @@ public enum NoteLinkIndex {
         in body: String,
         notes: [NoteSummary]
     ) -> [(link: NoteWikilink, resolved: NoteSummary?)] {
-        NoteLinkParser.extractLinks(in: body).map { link in
-            (link: link, resolved: resolve(target: link.target, in: notes))
+        guard body.contains("[[") else { return [] }
+        let links = NoteLinkParser.extractLinks(in: body)
+        guard !links.isEmpty else { return [] }
+        let lookup = ResolutionLookup(notes: notes)
+        return links.map { link in
+            (link: link, resolved: lookup.resolve(target: link.target))
         }
     }
 

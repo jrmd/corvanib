@@ -60,9 +60,18 @@ public struct DictationLogEntry: Codable, Equatable, Sendable {
 public final class DictationLogStore: @unchecked Sendable {
     public let fileURL: URL
 
+    private struct CachedStats {
+        let inode: UInt64
+        let size: Int64
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let entryCount: Int
+    }
+
     private let lock = NSLock()
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
+    private var cachedStats: CachedStats?
 
     public init(fileURL: URL = AppStorage.shared.dictationLogURL()) {
         self.fileURL = fileURL
@@ -121,6 +130,17 @@ public final class DictationLogStore: @unchecked Sendable {
                 remaining -= written
             }
         }
+        if let prev = cachedStats, let st = statLocked(), st.inode == prev.inode && st.size == prev.size + Int64(line.count) {
+            cachedStats = CachedStats(
+                inode: st.inode,
+                size: st.size,
+                mtimeSec: st.mtimeSec,
+                mtimeNsec: st.mtimeNsec,
+                entryCount: prev.entryCount + 1
+            )
+        } else {
+            cachedStats = nil
+        }
     }
 
     /// Reads all valid entries from `fileURL`, skipping blank or corrupt lines.
@@ -147,6 +167,7 @@ public final class DictationLogStore: @unchecked Sendable {
 
         if kept.isEmpty {
             try FileManager.default.removeItem(at: fileURL)
+            cachedStats = nil
             return
         }
         if kept.count == parsed.entries.count && kept.count == parsed.nonEmptyLineCount {
@@ -161,6 +182,17 @@ public final class DictationLogStore: @unchecked Sendable {
         }
         try output.write(to: fileURL, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        if let st = statLocked() {
+            cachedStats = CachedStats(
+                inode: st.inode,
+                size: st.size,
+                mtimeSec: st.mtimeSec,
+                mtimeNsec: st.mtimeNsec,
+                entryCount: kept.count
+            )
+        } else {
+            cachedStats = nil
+        }
     }
 
     /// Removes the log file if it exists.
@@ -168,6 +200,7 @@ public final class DictationLogStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
+        cachedStats = nil
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         try FileManager.default.removeItem(at: fileURL)
     }
@@ -177,8 +210,44 @@ public final class DictationLogStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        guard let data = try? Data(contentsOf: fileURL) else { return (0, 0) }
-        return (parseEntriesLocked(from: data).entries.count, Int64(data.count))
+        guard let st = statLocked() else {
+            cachedStats = nil
+            return (0, 0)
+        }
+        if let cached = cachedStats,
+           cached.inode == st.inode,
+           cached.size == st.size,
+           cached.mtimeSec == st.mtimeSec,
+           cached.mtimeNsec == st.mtimeNsec {
+            return (cached.entryCount, cached.size)
+        }
+        guard let data = try? Data(contentsOf: fileURL) else {
+            cachedStats = nil
+            return (0, 0)
+        }
+        let count = parseEntriesLocked(from: data).entries.count
+        let byteCount = Int64(data.count)
+        if let fresh = statLocked(), fresh.size == byteCount {
+            cachedStats = CachedStats(
+                inode: fresh.inode,
+                size: fresh.size,
+                mtimeSec: fresh.mtimeSec,
+                mtimeNsec: fresh.mtimeNsec,
+                entryCount: count
+            )
+        }
+        return (count, byteCount)
+    }
+
+    private func statLocked() -> (inode: UInt64, size: Int64, mtimeSec: Int, mtimeNsec: Int)? {
+        var st = Darwin.stat()
+        guard stat(fileURL.path, &st) == 0 else { return nil }
+        return (
+            inode: UInt64(st.st_ino),
+            size: Int64(st.st_size),
+            mtimeSec: st.st_mtimespec.tv_sec,
+            mtimeNsec: st.st_mtimespec.tv_nsec
+        )
     }
 
     private func parseEntriesLocked(from data: Data) -> (entries: [DictationLogEntry], nonEmptyLineCount: Int) {

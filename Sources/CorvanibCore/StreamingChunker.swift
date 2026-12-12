@@ -164,19 +164,23 @@ public struct StreamingChunker: Sendable {
     public private(set) var noiseFloorRMS: Float
 
     private var pendingSamples: [Float] = []
+    private var sampleHead = 0
     private var frameEnergies: [Float] = []
+    private var frameHead = 0
     private var analyzedUpTo = 0
     private var pendingStartOffset = 0
     private var hasSpeechInPending = false
     private var trailingSilenceSamples = 0
     private var nextChunkIndex = 0
 
-    public var bufferedSampleCount: Int { pendingSamples.count }
+    public var bufferedSampleCount: Int { pendingSamples.count - sampleHead }
     public var hasSpeechBuffered: Bool { hasSpeechInPending }
     public var speechBufferedSampleCount: Int { hasSpeechInPending ? max(0, analyzedUpTo - trailingSilenceSamples) : 0 }
     public var trailingSilenceSampleCount: Int { trailingSilenceSamples }
-    public func snapshotPendingSamples() -> [Float] { pendingSamples }
-    internal var hasAlignedFrameEnergies: Bool { analyzedUpTo == frameEnergies.count * config.frameSamples }
+    public func snapshotPendingSamples() -> [Float] {
+        sampleHead == 0 ? pendingSamples : Array(pendingSamples[sampleHead...])
+    }
+    internal var hasAlignedFrameEnergies: Bool { analyzedUpTo == (frameEnergies.count - frameHead) * config.frameSamples }
 
     public init(config: Config = .default) {
         self.config = config
@@ -190,7 +194,9 @@ public struct StreamingChunker: Sendable {
         isSpeechActive = false
         noiseFloorRMS = min(config.maxNoiseFloorRMS, max(config.minNoiseFloorRMS, config.initialNoiseFloorRMS))
         pendingSamples.removeAll(keepingCapacity: false)
+        sampleHead = 0
         frameEnergies.removeAll(keepingCapacity: false)
+        frameHead = 0
         analyzedUpTo = 0
         pendingStartOffset = 0
         hasSpeechInPending = false
@@ -207,8 +213,8 @@ public struct StreamingChunker: Sendable {
         var emitted: [AudioChunk] = []
         let frameSize = config.frameSamples
 
-        while analyzedUpTo + frameSize <= pendingSamples.count {
-            let (rms, zcr) = Self.analyzeFrame(pendingSamples, start: analyzedUpTo, count: frameSize)
+        while analyzedUpTo + frameSize <= bufferedSampleCount {
+            let (rms, zcr) = Self.analyzeFrame(pendingSamples, start: sampleHead + analyzedUpTo, count: frameSize)
             analyzedUpTo += frameSize
             frameEnergies.append(rms)
 
@@ -277,30 +283,61 @@ public struct StreamingChunker: Sendable {
     public mutating func finish() -> AudioChunk? {
         defer {
             pendingSamples.removeAll(keepingCapacity: false)
+            sampleHead = 0
             frameEnergies.removeAll(keepingCapacity: false)
+            frameHead = 0
             analyzedUpTo = 0
             hasSpeechInPending = false
             trailingSilenceSamples = 0
             isSpeechActive = false
         }
-        guard pendingSamples.count >= config.minimumFinalSamples else { return nil }
+        let count = bufferedSampleCount
+        guard count >= config.minimumFinalSamples else { return nil }
         if emittedChunkCount > 0 && !hasSpeechInPending {
-            let tailRMS = WhisperGainNormalizer.rms(of: pendingSamples)
+            let tailRMS = pendingSamples.withUnsafeBufferPointer { buf -> Float in
+                guard let base = buf.baseAddress else { return 0 }
+                let slice = UnsafeBufferPointer(start: base.advanced(by: sampleHead), count: count)
+                return Self.rms(of: slice)
+            }
             if tailRMS < config.minSpeechRMS * 0.6 {
                 return nil
             }
         }
+        let samples = sampleHead == 0 ? pendingSamples : Array(pendingSamples[sampleHead...])
         let chunk = AudioChunk(
             index: nextChunkIndex,
-            samples: pendingSamples,
+            samples: samples,
             startSampleOffset: pendingStartOffset,
             isFinal: true,
             splitReason: .final
         )
         nextChunkIndex += 1
         emittedChunkCount += 1
-        pendingStartOffset += pendingSamples.count
+        pendingStartOffset += count
         return chunk
+    }
+
+    private mutating func dropPendingPrefix(samples dropSamples: Int, frames dropFrames: Int) {
+        sampleHead = min(pendingSamples.count, sampleHead + dropSamples)
+        frameHead = min(frameEnergies.count, frameHead + dropFrames)
+        compactBuffersIfNeeded()
+    }
+
+    private mutating func compactBuffersIfNeeded() {
+        if sampleHead == pendingSamples.count {
+            pendingSamples.removeAll(keepingCapacity: true)
+            sampleHead = 0
+        } else if sampleHead >= 16_000 && sampleHead * 2 >= pendingSamples.count {
+            pendingSamples.removeFirst(sampleHead)
+            sampleHead = 0
+        }
+        if frameHead == frameEnergies.count {
+            frameEnergies.removeAll(keepingCapacity: true)
+            frameHead = 0
+        } else if frameHead >= 64 && frameHead * 2 >= frameEnergies.count {
+            frameEnergies.removeFirst(frameHead)
+            frameHead = 0
+        }
     }
 
     private mutating func trimExcessLeadingSilenceOnSpeechStart(currentFrameSize: Int) {
@@ -309,8 +346,7 @@ public struct StreamingChunker: Sendable {
         let dropFrames = (silenceBeforeSpeech - config.preSpeechSamples) / config.frameSamples
         guard dropFrames > 0 else { return }
         let dropSamples = dropFrames * config.frameSamples
-        pendingSamples.removeFirst(dropSamples)
-        frameEnergies.removeFirst(min(dropFrames, frameEnergies.count))
+        dropPendingPrefix(samples: dropSamples, frames: dropFrames)
         analyzedUpTo -= dropSamples
         pendingStartOffset += dropSamples
     }
@@ -322,22 +358,22 @@ public struct StreamingChunker: Sendable {
         let dropFrames = (analyzedUpTo - targetKeep) / config.frameSamples
         guard dropFrames > 0 else { return }
         let dropSamples = dropFrames * config.frameSamples
-        pendingSamples.removeFirst(dropSamples)
-        frameEnergies.removeFirst(min(dropFrames, frameEnergies.count))
+        dropPendingPrefix(samples: dropSamples, frames: dropFrames)
         analyzedUpTo -= dropSamples
         pendingStartOffset += dropSamples
     }
 
     private func chooseQuietSplitIndex() -> Int {
-        let totalFrames = frameEnergies.count
+        let totalFrames = frameEnergies.count - frameHead
         let searchFrames = min(totalFrames / 4, max(1, (2 * config.sampleRate) / config.frameSamples))
         let minFrame = max(config.minChunkSamples / config.frameSamples, totalFrames - searchFrames)
         guard minFrame < totalFrames else { return analyzedUpTo }
         var bestFrame = totalFrames - 1
         var lowestEnergy = Float.greatestFiniteMagnitude
         for i in minFrame..<totalFrames {
-            if frameEnergies[i] < lowestEnergy {
-                lowestEnergy = frameEnergies[i]
+            let energy = frameEnergies[frameHead + i]
+            if energy < lowestEnergy {
+                lowestEnergy = energy
                 bestFrame = i
             }
         }
@@ -357,11 +393,11 @@ public struct StreamingChunker: Sendable {
         let discardFrames = min(analyzedFrames, max(emitFrames, discardEnd / frameSize))
         let clampedEmit = emitFrames * frameSize
         let clampedDiscard = discardFrames * frameSize
-        guard clampedEmit >= config.minimumFinalSamples, clampedEmit <= pendingSamples.count else { return nil }
+        guard clampedEmit >= config.minimumFinalSamples, clampedEmit <= bufferedSampleCount else { return nil }
 
         let chunk = AudioChunk(
             index: nextChunkIndex,
-            samples: Array(pendingSamples[0..<clampedEmit]),
+            samples: Array(pendingSamples[sampleHead..<(sampleHead + clampedEmit)]),
             startSampleOffset: pendingStartOffset,
             isFinal: isFinal,
             splitReason: splitReason
@@ -369,19 +405,27 @@ public struct StreamingChunker: Sendable {
         nextChunkIndex += 1
         emittedChunkCount += 1
 
-        pendingSamples.removeFirst(clampedDiscard)
-        frameEnergies.removeFirst(min(frameEnergies.count, discardFrames))
+        dropPendingPrefix(samples: clampedDiscard, frames: discardFrames)
         analyzedUpTo = max(0, analyzedUpTo - clampedDiscard)
         pendingStartOffset += clampedDiscard
         trailingSilenceSamples = 0
 
         if preserveSpeechState {
             let speechOff = max(config.minSpeechRMS * 0.65, noiseFloorRMS * config.silenceThresholdMultiplier)
-            hasSpeechInPending = frameEnergies.contains { $0 >= speechOff }
+            hasSpeechInPending = frameEnergies[frameHead...].contains { $0 >= speechOff }
         } else {
             hasSpeechInPending = false
         }
         return chunk
+    }
+
+    private static func rms(of samples: UnsafeBufferPointer<Float>) -> Float {
+        guard !samples.isEmpty else { return 0 }
+        var sumSq: Float = 0
+        for sample in samples {
+            sumSq += sample * sample
+        }
+        return sqrt(sumSq / Float(samples.count))
     }
 
     static func analyzeFrame(_ samples: [Float], start: Int, count: Int) -> (rms: Float, zcr: Float) {
@@ -592,9 +636,9 @@ public enum TranscriptStitcher {
         guard let prev = beforePeriod.last, prev != ".", prev != "。" else { return false }
         if last == "。" { return true }
 
-        let lastToken = text.split(whereSeparator: \.isWhitespace).last.map(String.init) ?? text
-        var body = String(lastToken.dropLast())
-        while let first = body.first, leadingWrappers.contains(first) { body.removeFirst() }
+        let lastToken = lastWhitespaceSeparatedToken(of: text)
+        var body = lastToken.dropLast()
+        while let first = body.first, leadingWrappers.contains(first) { body = body.dropFirst() }
         guard !body.isEmpty else { return false }
 
         // Dotted abbreviations like `e.g.`, `i.e.`, `U.S.`, `a.m.`, `Ph.D.` end with a letter after an inner `.`.
@@ -609,10 +653,26 @@ public enum TranscriptStitcher {
 
     private static func endsWithDanglingContinuationWord(_ text: String) -> Bool {
         guard text.last == "." else { return false }
-        let lastToken = text.split(whereSeparator: \.isWhitespace).last.map(String.init) ?? text
-        var body = String(lastToken.dropLast())
-        while let first = body.first, leadingWrappers.contains(first) { body.removeFirst() }
+        let lastToken = lastWhitespaceSeparatedToken(of: text)
+        var body = lastToken.dropLast()
+        while let first = body.first, leadingWrappers.contains(first) { body = body.dropFirst() }
         return danglingContinuationWords.contains(body.lowercased())
+    }
+
+    private static func lastWhitespaceSeparatedToken(of text: String) -> Substring {
+        var end = text.endIndex
+        while end > text.startIndex {
+            let prev = text.index(before: end)
+            if !text[prev].isWhitespace { break }
+            end = prev
+        }
+        var start = end
+        while start > text.startIndex {
+            let prev = text.index(before: start)
+            if text[prev].isWhitespace { break }
+            start = prev
+        }
+        return start == end ? text[...] : text[start..<end]
     }
 
     private static func endsWithSentenceBreak(_ text: String) -> Bool {

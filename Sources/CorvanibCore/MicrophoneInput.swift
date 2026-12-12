@@ -87,6 +87,40 @@ public enum MicrophoneInput {
         return .softGainFallback(reason)
     }
     #elseif os(iOS)
+    /// Configures and activates `AVAudioSession` before creating `AVAudioEngine` so iOS does not emit
+    /// a spurious `AVAudioEngineConfigurationChange` restart during engine startup.
+    public static func prepareSession(
+        preferredDeviceUID: String? = nil,
+        voiceIsolation: Bool = false
+    ) throws {
+        let session = AVAudioSession.sharedInstance()
+        let options: AVAudioSession.CategoryOptions = [
+            .defaultToSpeaker,
+            .allowBluetoothHFP,
+            .allowBluetoothA2DP,
+        ]
+        let mode: AVAudioSession.Mode = voiceIsolation ? .default : .measurement
+        if session.category != .playAndRecord || session.mode != mode || session.categoryOptions != options {
+            try session.setCategory(.playAndRecord, mode: mode, options: options)
+        }
+
+        if let preferredDeviceUID {
+            if let matchingPort = session.availableInputs?.first(where: { $0.uid == preferredDeviceUID }) {
+                if session.preferredInput?.uid != matchingPort.uid {
+                    do {
+                        try session.setPreferredInput(matchingPort)
+                    } catch {
+                        DiagnosticLog.log(.audio, "iOS preferred input could not be set; using system default")
+                    }
+                }
+            } else {
+                DiagnosticLog.log(.audio, "iOS preferred input unavailable; using system default")
+            }
+        }
+
+        try session.setActive(true, options: [])
+    }
+
     /// Configures `AVAudioSession` for recording, installs an `AVAudioEngine` input tap resampled to 16 kHz mono
     /// Float32 PCM, and starts the engine.
     @discardableResult
@@ -95,32 +129,14 @@ public enum MicrophoneInput {
         bufferSize: AVAudioFrameCount,
         preferredDeviceUID: String? = nil,
         voiceIsolation: Bool = false,
+        sessionAlreadyPrepared: Bool = false,
         onLevel: (@Sendable (Float) -> Void)? = nil,
         tap: @escaping AVAudioNodeTapBlock
     ) throws -> VoiceIsolationStatus {
         let session = AVAudioSession.sharedInstance()
-        let options: AVAudioSession.CategoryOptions = [
-            .defaultToSpeaker,
-            .allowBluetoothHFP,
-            .allowBluetoothA2DP,
-        ]
-        let mode: AVAudioSession.Mode = voiceIsolation ? .default : .measurement
-        try session.setCategory(.playAndRecord, mode: mode, options: options)
-        try? session.setPreferredSampleRate(16_000)
-
-        if let preferredDeviceUID {
-            if let matchingPort = session.availableInputs?.first(where: { $0.uid == preferredDeviceUID }) {
-                do {
-                    try session.setPreferredInput(matchingPort)
-                } catch {
-                    DiagnosticLog.log(.audio, "iOS preferred input could not be set; using system default")
-                }
-            } else {
-                DiagnosticLog.log(.audio, "iOS preferred input unavailable; using system default")
-            }
+        if !sessionAlreadyPrepared {
+            try prepareSession(preferredDeviceUID: preferredDeviceUID, voiceIsolation: voiceIsolation)
         }
-
-        try session.setActive(true, options: [])
 
         let inputNode = engine.inputNode
         let transport = currentInputTransport(session: session)
@@ -156,6 +172,7 @@ public enum MicrophoneInput {
 
         var converter: AVAudioConverter?
         var lastSourceFormat: AVAudioFormat?
+        var cachedResampledBuffer: AVAudioPCMBuffer?
 
         inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: nil) { buffer, time in
             let source = buffer.format
@@ -183,7 +200,15 @@ public enum MicrophoneInput {
                 }
                 guard let converter else { return }
                 let capacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * 16_000.0 / inputFormat.sampleRate)) + 32
-                guard let resampled = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
+                let resampled: AVAudioPCMBuffer
+                if let existing = cachedResampledBuffer, existing.frameCapacity >= capacity {
+                    resampled = existing
+                } else {
+                    guard let allocated = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: max(capacity, 2048)) else { return }
+                    cachedResampledBuffer = allocated
+                    resampled = allocated
+                }
+                resampled.frameLength = 0
                 var supplied = false
                 var convertError: NSError?
                 let status = converter.convert(to: resampled, error: &convertError) { _, inputStatus in
@@ -200,8 +225,7 @@ public enum MicrophoneInput {
             }
 
             if let onLevel, let channel = delivered.floatChannelData?[0] {
-                let samples = Array(UnsafeBufferPointer(start: channel, count: Int(delivered.frameLength)))
-                let rms = WhisperGainNormalizer.rms(of: samples)
+                let rms = WhisperGainNormalizer.rms(of: UnsafeBufferPointer(start: channel, count: Int(delivered.frameLength)))
                 onLevel(min(1, rms * 5))
             }
 

@@ -103,6 +103,8 @@ public final class MeetingAudioSpool: @unchecked Sendable {
     private static let wavHeaderSize = 44
     /// Patch the 44-byte RIFF/data sizes roughly every 2 seconds of audio so an abrupt crash leaves readable WAVs.
     private static let headerPatchIntervalSamples = 32_000
+    /// Buffer up to 0.5 s (32 KB) per channel before issuing `Darwin.write` to avoid 150 syscalls/sec.
+    private static let writeBatchThresholdSamples = 8_000
 
     public let directory: URL
     public let sampleRate: Int
@@ -122,6 +124,8 @@ public final class MeetingAudioSpool: @unchecked Sendable {
     private var remoteWrittenBytes: UInt64 = 0
     private var micSamplesSincePatch = 0
     private var remoteSamplesSincePatch = 0
+    private var micWriteBuffer: [UInt32] = []
+    private var remoteWriteBuffer: [UInt32] = []
 
     public var micSampleCount: Int { stateLock.withLock { _micSampleCount } }
     public var remoteSampleCount: Int { stateLock.withLock { _remoteSampleCount } }
@@ -163,7 +167,7 @@ public final class MeetingAudioSpool: @unchecked Sendable {
         }
         guard accepted else { return }
         ioQueue.async { [self] in
-            appendLocked(samples, fd: micFD, writtenBytes: &micWrittenBytes, sincePatch: &micSamplesSincePatch)
+            appendLocked(samples, fd: micFD, buffer: &micWriteBuffer, writtenBytes: &micWrittenBytes, sincePatch: &micSamplesSincePatch)
         }
     }
 
@@ -176,13 +180,15 @@ public final class MeetingAudioSpool: @unchecked Sendable {
         }
         guard accepted else { return }
         ioQueue.async { [self] in
-            appendLocked(samples, fd: remoteFD, writtenBytes: &remoteWrittenBytes, sincePatch: &remoteSamplesSincePatch)
+            appendLocked(samples, fd: remoteFD, buffer: &remoteWriteBuffer, writtenBytes: &remoteWrittenBytes, sincePatch: &remoteSamplesSincePatch)
         }
     }
 
     /// Waits for all queued writes to hit disk and updates both WAV headers without closing the spool.
     public func flush() {
         runOnIOQueue {
+            flushBufferLocked(fd: micFD, buffer: &micWriteBuffer, writtenBytes: &micWrittenBytes, sincePatch: &micSamplesSincePatch)
+            flushBufferLocked(fd: remoteFD, buffer: &remoteWriteBuffer, writtenBytes: &remoteWrittenBytes, sincePatch: &remoteSamplesSincePatch)
             patchHeaderLocked(fd: micFD, dataBytes: micWrittenBytes)
             patchHeaderLocked(fd: remoteFD, dataBytes: remoteWrittenBytes)
             micSamplesSincePatch = 0
@@ -204,15 +210,19 @@ public final class MeetingAudioSpool: @unchecked Sendable {
         }
         runOnIOQueue {
             if micFD >= 0 {
+                flushBufferLocked(fd: micFD, buffer: &micWriteBuffer, writtenBytes: &micWrittenBytes, sincePatch: &micSamplesSincePatch)
                 patchHeaderLocked(fd: micFD, dataBytes: micWrittenBytes)
                 Darwin.close(micFD)
                 micFD = -1
             }
             if remoteFD >= 0 {
+                flushBufferLocked(fd: remoteFD, buffer: &remoteWriteBuffer, writtenBytes: &remoteWrittenBytes, sincePatch: &remoteSamplesSincePatch)
                 patchHeaderLocked(fd: remoteFD, dataBytes: remoteWrittenBytes)
                 Darwin.close(remoteFD)
                 remoteFD = -1
             }
+            micWriteBuffer.removeAll(keepingCapacity: false)
+            remoteWriteBuffer.removeAll(keepingCapacity: false)
         }
     }
 
@@ -231,28 +241,44 @@ public final class MeetingAudioSpool: @unchecked Sendable {
     private func appendLocked(
         _ samples: [Float],
         fd: Int32,
+        buffer: inout [UInt32],
         writtenBytes: inout UInt64,
         sincePatch: inout Int
     ) {
         guard fd >= 0 else { return }
-        var littleEndian = [UInt32]()
-        littleEndian.reserveCapacity(samples.count)
+        if buffer.capacity < Self.writeBatchThresholdSamples {
+            buffer.reserveCapacity(Self.writeBatchThresholdSamples + samples.count)
+        }
         for sample in samples {
             let finite = sample.isFinite ? sample : 0
-            littleEndian.append(finite.bitPattern.littleEndian)
+            buffer.append(finite.bitPattern.littleEndian)
         }
-        let byteCount = littleEndian.count * MemoryLayout<UInt32>.size
-        let wrote = littleEndian.withUnsafeBytes { raw -> Int in
-            guard let base = raw.baseAddress else { return 0 }
-            return Self.writeAll(fd: fd, base: base, count: byteCount)
-        }
-        if wrote > 0 {
-            writtenBytes += UInt64(wrote)
-            sincePatch += samples.count
+        if buffer.count >= Self.writeBatchThresholdSamples {
+            flushBufferLocked(fd: fd, buffer: &buffer, writtenBytes: &writtenBytes, sincePatch: &sincePatch)
             if sincePatch >= Self.headerPatchIntervalSamples {
                 patchHeaderLocked(fd: fd, dataBytes: writtenBytes)
                 sincePatch = 0
             }
+        }
+    }
+
+    private func flushBufferLocked(
+        fd: Int32,
+        buffer: inout [UInt32],
+        writtenBytes: inout UInt64,
+        sincePatch: inout Int
+    ) {
+        guard fd >= 0, !buffer.isEmpty else { return }
+        let sampleCount = buffer.count
+        let byteCount = sampleCount * MemoryLayout<UInt32>.size
+        let wrote = buffer.withUnsafeBytes { raw -> Int in
+            guard let base = raw.baseAddress else { return 0 }
+            return Self.writeAll(fd: fd, base: base, count: byteCount)
+        }
+        buffer.removeAll(keepingCapacity: true)
+        if wrote > 0 {
+            writtenBytes += UInt64(wrote)
+            sincePatch += sampleCount
         }
     }
 
@@ -613,7 +639,9 @@ public final class MeetingAudioCapture: @unchecked Sendable {
     private var paused = false
     private var micMuted = false
     private var clock = MeetingAudioClock()
+    // Owned exclusively by `micDeliveryQueue` so real-time CoreAudio IO callbacks never block on EchoGate DSP.
     private var echoGate: EchoGate
+    private let echoGateLeadSamples: Int
     private var micNormalizer: WhisperGainNormalizer?
     private var remoteRingBuffer = TimestampedRemoteAudioBuffer(
         sampleRate: MeetingAudioConstants.sampleRate,
@@ -635,7 +663,9 @@ public final class MeetingAudioCapture: @unchecked Sendable {
         let queue = DispatchQueue(label: "corvanib.meeting.capture.control")
         queue.setSpecific(key: Self.controlQueueKey, value: 1)
         self.control = queue
-        self.echoGate = EchoGate(config: echoGateConfig)
+        let gate = EchoGate(config: echoGateConfig)
+        self.echoGate = gate
+        self.echoGateLeadSamples = gate.requiredRemoteLeadSamples
         self.micAlignmentBuffer = MicEchoAlignmentBuffer(
             frameSize: echoGateConfig.frameSize,
             sampleRate: MeetingAudioConstants.sampleRate,
@@ -691,12 +721,12 @@ public final class MeetingAudioCapture: @unchecked Sendable {
             clock.pause()
             remoteRingBuffer.reset(keepingCapacity: true)
             micAlignmentBuffer.reset(keepingCapacity: true)
-            echoGate.reset()
             latestMicLevel = 0
             latestRemoteLevel = 0
             return (true, onLevels)
         }
         guard result.didPause else { return }
+        micDeliveryQueue.async { [self] in echoGate.reset() }
         systemTap.setPaused(true)
         result.callback?(.zero)
         DiagnosticLog.log(.audio, "meeting capture paused")
@@ -709,10 +739,10 @@ public final class MeetingAudioCapture: @unchecked Sendable {
             clock.resume()
             remoteRingBuffer.reset(keepingCapacity: true)
             micAlignmentBuffer.reset(keepingCapacity: true)
-            echoGate.reset()
             return true
         }
         guard resumed else { return }
+        micDeliveryQueue.async { [self] in echoGate.reset() }
         systemTap.setPaused(false)
         DiagnosticLog.log(.audio, "meeting capture resumed")
     }
@@ -785,9 +815,9 @@ public final class MeetingAudioCapture: @unchecked Sendable {
 
         let newSpool = try scratchDirectory.map { try MeetingAudioSpool(directory: $0) }
 
+        micDeliveryQueue.sync { self.echoGate.reset() }
         stateLock.withLock {
             self.clock = MeetingAudioClock()
-            self.echoGate.reset()
             self.micNormalizer = nil
             self.remoteRingBuffer.reset(keepingCapacity: true)
             self.micAlignmentBuffer.reset(keepingCapacity: true)
@@ -849,14 +879,15 @@ public final class MeetingAudioCapture: @unchecked Sendable {
             onLevels = nil
             remoteRingBuffer.reset(keepingCapacity: false)
             micAlignmentBuffer.reset(keepingCapacity: false)
-            echoGate.reset()
             return (was, seconds, cb, spool)
         }
 
         systemTap.stop()
         tearDownMicEngineLocked()
         // Wait for any already-enqueued mic deliveries (including the final stop flush) before closing WAV spool.
-        micDeliveryQueue.sync {}
+        micDeliveryQueue.sync {
+            self.echoGate.reset()
+        }
         activeSpool?.finish()
 
         if wasRunning {
@@ -1066,31 +1097,18 @@ public final class MeetingAudioCapture: @unchecked Sendable {
         levelsHandler?(levels)
     }
 
-    /// Must be called while holding `stateLock`. Enqueues drained mic chunks onto the serial `micDeliveryQueue`
-    /// before releasing `stateLock` so delivery to `spool` and `onMicChunk` stays strictly FIFO across threads.
+    /// Must be called while holding `stateLock`. Slices aligned remote windows under lock, then offloads
+    /// EchoGate DSP, RMS calculation, and delivery onto serial `micDeliveryQueue` so CoreAudio IO threads
+    /// never block each other on echo cancellation.
     private func drainAndEnqueueMicFramesLocked(nowSeconds: TimeInterval, flushAll: Bool) {
         let ready = flushAll
             ? micAlignmentBuffer.flushAll(nowSeconds: nowSeconds)
             : micAlignmentBuffer.drainReady(nowSeconds: nowSeconds, latestRemoteEnd: remoteRingBuffer.latestEndSeconds)
         guard !ready.isEmpty else { return }
 
-        let leadSamples = echoGate.requiredRemoteLeadSamples
-        let rate = Double(MeetingAudioConstants.sampleRate)
-        var chunks: [MeetingAudioChunk] = []
-
-        var batchSamples: [Float] = []
-        var batchStart: TimeInterval?
-        var batchExpectedNextStart: TimeInterval = 0
-
-        func flushBatch() {
-            guard !batchSamples.isEmpty, let start = batchStart else { return }
-            let rms = WhisperGainNormalizer.rms(of: batchSamples)
-            latestMicLevel = min(1, rms * 5)
-            chunks.append(MeetingAudioChunk(samples: batchSamples, startSeconds: start, rms: rms))
-            batchSamples.removeAll(keepingCapacity: true)
-            batchStart = nil
-        }
-
+        let leadSamples = echoGateLeadSamples
+        var workItems: [(frame: MicEchoAlignmentBuffer.PendingFrame, alignedRemote: [Float])] = []
+        workItems.reserveCapacity(ready.count)
         for frame in ready {
             let targetRemoteEnd = frame.endSeconds + Self.remoteFutureMarginSeconds
             let neededRemoteSamples = frame.samples.count + leadSamples
@@ -1098,25 +1116,50 @@ public final class MeetingAudioCapture: @unchecked Sendable {
                 endingAt: targetRemoteEnd,
                 sampleCount: neededRemoteSamples
             )
-            let gated = echoGate.processMicSamples(frame.samples, remoteHistory: alignedRemote)
-
-            if batchStart != nil, abs(frame.startSeconds - batchExpectedNextStart) > 0.02 {
-                flushBatch()
-            }
-            if batchStart == nil {
-                batchStart = frame.startSeconds
-            }
-            batchSamples.append(contentsOf: gated)
-            batchExpectedNextStart = frame.startSeconds + Double(gated.count) / rate
+            workItems.append((frame, alignedRemote))
         }
-        flushBatch()
 
-        guard !chunks.isEmpty else { return }
         let micHandler = onMicChunk
         let levelsHandler = onLevels
         let activeSpool = spool
-        let levels = MeetingAudioLevels(mic: latestMicLevel, remote: latestRemoteLevel)
-        micDeliveryQueue.async {
+        let rate = Double(MeetingAudioConstants.sampleRate)
+
+        micDeliveryQueue.async { [self] in
+            var chunks: [MeetingAudioChunk] = []
+            var batchSamples: [Float] = []
+            var batchStart: TimeInterval?
+            var batchExpectedNextStart: TimeInterval = 0
+            var newestMicLevel: Float?
+
+            func flushBatch() {
+                guard !batchSamples.isEmpty, let start = batchStart else { return }
+                let rms = WhisperGainNormalizer.rms(of: batchSamples)
+                newestMicLevel = min(1, rms * 5)
+                chunks.append(MeetingAudioChunk(samples: batchSamples, startSeconds: start, rms: rms))
+                batchSamples.removeAll(keepingCapacity: true)
+                batchStart = nil
+            }
+
+            for item in workItems {
+                let gated = echoGate.processMicSamples(item.frame.samples, remoteHistory: item.alignedRemote)
+                if batchStart != nil, abs(item.frame.startSeconds - batchExpectedNextStart) > 0.02 {
+                    flushBatch()
+                }
+                if batchStart == nil {
+                    batchStart = item.frame.startSeconds
+                }
+                batchSamples.append(contentsOf: gated)
+                batchExpectedNextStart = item.frame.startSeconds + Double(gated.count) / rate
+            }
+            flushBatch()
+
+            guard !chunks.isEmpty else { return }
+            let levels: MeetingAudioLevels = stateLock.withLock {
+                if let newestMicLevel {
+                    latestMicLevel = newestMicLevel
+                }
+                return MeetingAudioLevels(mic: latestMicLevel, remote: latestRemoteLevel)
+            }
             for chunk in chunks {
                 activeSpool?.appendMic(chunk.samples)
                 micHandler?(chunk)

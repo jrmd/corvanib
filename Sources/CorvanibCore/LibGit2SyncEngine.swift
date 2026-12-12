@@ -914,49 +914,75 @@ public actor LibGit2SyncEngine {
         statusOpts.flags = GIT_STATUS_OPT_INCLUDE_UNTRACKED.rawValue
             | GIT_STATUS_OPT_RECURSE_UNTRACKED_DIRS.rawValue
 
-        var statusListPtr: OpaquePointer?
-        let statusCode = git_status_list_new(&statusListPtr, repo, &statusOpts)
-        guard statusCode == 0, let statusList = statusListPtr else {
-            throw classifyLibGit2Error(operation: "git status", code: statusCode)
-        }
-        defer { git_status_list_free(statusList) }
-
-        let count = git_status_list_entrycount(statusList)
-        for idx in 0..<count {
-            guard let entry = git_status_byindex(statusList, idx)?.pointee else { continue }
-            let flags = entry.status.rawValue
-            if flags == GIT_STATUS_CURRENT.rawValue || (flags & GIT_STATUS_IGNORED.rawValue) != 0 {
-                continue
+        var didMutateIndex = false
+        var hasIndexChanges = false
+        let pathspecList = headHasGitignore ? ["notes"] : ["notes", ".gitignore"]
+        try withGitStrArray(pathspecList) { pathspec in
+            statusOpts.pathspec = pathspec.pointee
+            var statusListPtr: OpaquePointer?
+            let statusCode = git_status_list_new(&statusListPtr, repo, &statusOpts)
+            guard statusCode == 0, let statusList = statusListPtr else {
+                throw classifyLibGit2Error(operation: "git status", code: statusCode)
             }
-            guard let path = statusEntryPath(entry) else { continue }
+            defer { git_status_list_free(statusList) }
 
-            // Strictly stage only `notes/` — and `.gitignore` ONLY if we bootstrapped a brand-new repo
-            // that doesn't already track `.gitignore`. Never touch `meetings/`.
-            let isEligibleNotes = isNotesPath(path)
-            let isInitialGitignore = (path == ".gitignore") && !headHasGitignore && (flags & GIT_STATUS_WT_NEW.rawValue) != 0
-            guard isEligibleNotes || isInitialGitignore else { continue }
+            let indexFlagsMask = GIT_STATUS_INDEX_NEW.rawValue
+                | GIT_STATUS_INDEX_MODIFIED.rawValue
+                | GIT_STATUS_INDEX_DELETED.rawValue
+                | GIT_STATUS_INDEX_RENAMED.rawValue
+                | GIT_STATUS_INDEX_TYPECHANGE.rawValue
 
-            if (flags & GIT_STATUS_WT_DELETED.rawValue) != 0 {
-                let rmCode = path.withCString { git_index_remove_bypath(index, $0) }
-                if rmCode != 0 && rmCode != GIT_ENOTFOUND.rawValue {
-                    throw classifyLibGit2Error(operation: "git rm", code: rmCode)
+            let count = git_status_list_entrycount(statusList)
+            for idx in 0..<count {
+                guard let entry = git_status_byindex(statusList, idx)?.pointee else { continue }
+                let flags = entry.status.rawValue
+                if flags == GIT_STATUS_CURRENT.rawValue || (flags & GIT_STATUS_IGNORED.rawValue) != 0 {
+                    continue
                 }
-            } else if (flags & (
-                GIT_STATUS_WT_NEW.rawValue
-                | GIT_STATUS_WT_MODIFIED.rawValue
-                | GIT_STATUS_WT_TYPECHANGE.rawValue
-                | GIT_STATUS_WT_RENAMED.rawValue
-            )) != 0 {
-                let addCode = path.withCString { git_index_add_bypath(index, $0) }
-                guard addCode == 0 else {
-                    throw classifyLibGit2Error(operation: "git add", code: addCode)
+                guard let path = statusEntryPath(entry) else { continue }
+
+                // Strictly stage only `notes/` — and `.gitignore` ONLY if we bootstrapped a brand-new repo
+                // that doesn't already track `.gitignore`. Never touch `meetings/`.
+                let isEligibleNotes = isNotesPath(path)
+                let isInitialGitignore = (path == ".gitignore") && !headHasGitignore && (flags & GIT_STATUS_WT_NEW.rawValue) != 0
+                guard isEligibleNotes || isInitialGitignore else { continue }
+
+                if (flags & indexFlagsMask) != 0 {
+                    hasIndexChanges = true
+                }
+
+                if (flags & GIT_STATUS_WT_DELETED.rawValue) != 0 {
+                    let rmCode = path.withCString { git_index_remove_bypath(index, $0) }
+                    if rmCode != 0 && rmCode != GIT_ENOTFOUND.rawValue {
+                        throw classifyLibGit2Error(operation: "git rm", code: rmCode)
+                    }
+                    didMutateIndex = true
+                } else if (flags & (
+                    GIT_STATUS_WT_NEW.rawValue
+                    | GIT_STATUS_WT_MODIFIED.rawValue
+                    | GIT_STATUS_WT_TYPECHANGE.rawValue
+                    | GIT_STATUS_WT_RENAMED.rawValue
+                )) != 0 {
+                    let addCode = path.withCString { git_index_add_bypath(index, $0) }
+                    guard addCode == 0 else {
+                        throw classifyLibGit2Error(operation: "git add", code: addCode)
+                    }
+                    didMutateIndex = true
                 }
             }
         }
 
-        let writeIndexCode = git_index_write(index)
-        guard writeIndexCode == 0 else {
-            throw classifyLibGit2Error(operation: "git index-write", code: writeIndexCode)
+        // Fast-path: when HEAD exists and nothing under notes/ (or initial .gitignore) changed in workdir or index,
+        // avoid rewriting `.git/index` and rebuilding the tree on every idle sync poll.
+        if headCommitOID != nil && !didMutateIndex && !hasIndexChanges {
+            return false
+        }
+
+        if didMutateIndex {
+            let writeIndexCode = git_index_write(index)
+            guard writeIndexCode == 0 else {
+                throw classifyLibGit2Error(operation: "git index-write", code: writeIndexCode)
+            }
         }
 
         // If HEAD is unborn and nothing is staged, nothing to commit.

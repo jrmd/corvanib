@@ -73,29 +73,50 @@ public enum SnippetExpander {
         return output
     }
 
+    private struct FormatterKey: Hashable {
+        let token: Token
+        let localeID: String
+        let timeZoneID: String
+    }
+
+    private static let formatterLock = NSLock()
+    private static var formatterCache: [FormatterKey: DateFormatter] = [:]
+
     public static func resolve(
         _ token: Token,
         date: Date = Date(),
         locale: Locale = .current,
         timeZone: TimeZone = .current
     ) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        switch token {
-        case .date:
-            formatter.dateStyle = .medium
-            formatter.timeStyle = .none
-        case .time:
-            formatter.dateStyle = .none
-            formatter.timeStyle = .short
-        case .datetime:
-            formatter.dateStyle = .medium
-            formatter.timeStyle = .short
-        case .weekday:
-            formatter.setLocalizedDateFormatFromTemplate("EEEE")
+        let key = FormatterKey(token: token, localeID: locale.identifier, timeZoneID: timeZone.identifier)
+        let formatted: String = formatterLock.withLock {
+            let formatter: DateFormatter
+            if let cached = formatterCache[key] {
+                formatter = cached
+            } else {
+                let created = DateFormatter()
+                created.locale = locale
+                created.timeZone = timeZone
+                switch token {
+                case .date:
+                    created.dateStyle = .medium
+                    created.timeStyle = .none
+                case .time:
+                    created.dateStyle = .none
+                    created.timeStyle = .short
+                case .datetime:
+                    created.dateStyle = .medium
+                    created.timeStyle = .short
+                case .weekday:
+                    created.setLocalizedDateFormatFromTemplate("EEEE")
+                }
+                if formatterCache.count >= 64 { formatterCache.removeAll(keepingCapacity: true) }
+                formatterCache[key] = created
+                formatter = created
+            }
+            return formatter.string(from: date)
         }
-        return normalizeSpaces(formatter.string(from: date))
+        return normalizeSpaces(formatted)
     }
 
     /// Normalizes ICU non-breaking/narrow spaces (e.g. before AM/PM on modern macOS) to regular spaces

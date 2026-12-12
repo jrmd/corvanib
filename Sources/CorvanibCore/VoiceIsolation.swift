@@ -1,4 +1,5 @@
 import Foundation
+import Accelerate
 
 /// Pure decision rules for enabling Apple's hardware voice processing (`AVAudioInputNode.setVoiceProcessingEnabled`)
 /// without crashing or losing audio on Bluetooth, virtual, or multi-channel external inputs.
@@ -159,9 +160,14 @@ public struct WhisperGainNormalizer: Sendable {
 
     public static func rms(of samples: [Float]) -> Float {
         guard !samples.isEmpty else { return 0 }
-        var sumSq: Float = 0
-        for s in samples { sumSq += s * s }
-        return sqrt(sumSq / Float(samples.count))
+        return samples.withUnsafeBufferPointer { rms(of: $0) }
+    }
+
+    public static func rms(of samples: UnsafeBufferPointer<Float>) -> Float {
+        guard let base = samples.baseAddress, !samples.isEmpty else { return 0 }
+        var result: Float = 0
+        vDSP_rmsqv(base, 1, &result, vDSP_Length(samples.count))
+        return result
     }
 
     /// Linear passthrough below `knee`, smooth `tanh` compression above `knee` capped below 0.98.

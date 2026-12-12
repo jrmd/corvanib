@@ -222,16 +222,21 @@ private final class TaggerCoreMLRuntime: @unchecked Sendable {
             ids.append(tokenizer.sepID)
 
             let out = try runWindow(ids, model: model)
+            let actReader = RowReader(out.action)
+            let leftReader = RowReader(out.leftProj)
+            let rightReader = RowReader(out.rightProj)
+            let caseReader = RowReader(out.caseLogits)
+            let spanReader = RowReader(out.spanLogits)
             let wEnd = i - 1
             for (atomIdx, tokPos) in firstPos {
                 let margin = min(atomIdx - start, wEnd - atomIdx)
                 if margin > bestMargin[atomIdx] {
                     bestMargin[atomIdx] = margin
-                    actE[atomIdx] = readRow(out.action, tokPos: tokPos, width: TaggerSchema.numActions)
-                    leftP[atomIdx] = readRow(out.leftProj, tokPos: tokPos, width: TaggerSchema.punctProjDim)
-                    rightP[atomIdx] = readRow(out.rightProj, tokPos: tokPos, width: TaggerSchema.punctProjDim)
-                    caseE[atomIdx] = readRow(out.caseLogits, tokPos: tokPos, width: TaggerSchema.numCases)
-                    spanE[atomIdx] = readRow(out.spanLogits, tokPos: tokPos, width: TaggerSchema.numSpans)
+                    actE[atomIdx] = actReader.readRow(tokPos: tokPos, width: TaggerSchema.numActions)
+                    leftP[atomIdx] = leftReader.readRow(tokPos: tokPos, width: TaggerSchema.punctProjDim)
+                    rightP[atomIdx] = rightReader.readRow(tokPos: tokPos, width: TaggerSchema.punctProjDim)
+                    caseE[atomIdx] = caseReader.readRow(tokPos: tokPos, width: TaggerSchema.numCases)
+                    spanE[atomIdx] = spanReader.readRow(tokPos: tokPos, width: TaggerSchema.numSpans)
                 }
             }
             if i >= N { break }
@@ -274,27 +279,38 @@ private final class TaggerCoreMLRuntime: @unchecked Sendable {
         return WindowOutputs(action: action, leftProj: left, rightProj: right, caseLogits: cases, spanLogits: spans)
     }
 
-    private func readRow(_ array: MLMultiArray, tokPos: Int, width: Int) -> [Double] {
-        var row = [Double](repeating: 0.0, count: width)
-        let strides = array.strides.map(\.intValue)
-        let baseOffset = tokPos * strides[1]
-        let elemStride = strides[2]
-        switch array.dataType {
-        case .float32:
-            let ptr = array.dataPointer.bindMemory(to: Float.self, capacity: array.count)
-            for c in 0..<width { row[c] = Double(ptr[baseOffset + c * elemStride]) }
-        #if arch(arm64)
-        case .float16:
-            let ptr = array.dataPointer.bindMemory(to: Float16.self, capacity: array.count)
-            for c in 0..<width { row[c] = Double(ptr[baseOffset + c * elemStride]) }
-        #endif
-        case .double:
-            let ptr = array.dataPointer.bindMemory(to: Double.self, capacity: array.count)
-            for c in 0..<width { row[c] = ptr[baseOffset + c * elemStride] }
-        default:
-            for c in 0..<width { row[c] = array[[0, NSNumber(value: tokPos), NSNumber(value: c)]].doubleValue }
+    private struct RowReader {
+        let array: MLMultiArray
+        let tokStride: Int
+        let elemStride: Int
+
+        init(_ array: MLMultiArray) {
+            self.array = array
+            let strides = array.strides
+            self.tokStride = strides[1].intValue
+            self.elemStride = strides[2].intValue
         }
-        return row
+
+        func readRow(tokPos: Int, width: Int) -> [Double] {
+            var row = [Double](repeating: 0.0, count: width)
+            let baseOffset = tokPos * tokStride
+            switch array.dataType {
+            case .float32:
+                let ptr = array.dataPointer.bindMemory(to: Float.self, capacity: array.count)
+                for c in 0..<width { row[c] = Double(ptr[baseOffset + c * elemStride]) }
+            #if arch(arm64)
+            case .float16:
+                let ptr = array.dataPointer.bindMemory(to: Float16.self, capacity: array.count)
+                for c in 0..<width { row[c] = Double(ptr[baseOffset + c * elemStride]) }
+            #endif
+            case .double:
+                let ptr = array.dataPointer.bindMemory(to: Double.self, capacity: array.count)
+                for c in 0..<width { row[c] = ptr[baseOffset + c * elemStride] }
+            default:
+                for c in 0..<width { row[c] = array[[0, NSNumber(value: tokPos), NSNumber(value: c)]].doubleValue }
+            }
+            return row
+        }
     }
 }
 

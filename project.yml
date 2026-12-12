@@ -95,6 +95,11 @@ targets:
           PRODUCT_NAME: "Corvanib (dev)"
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          GCC_OPTIMIZATION_LEVEL: s
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
   ConspiracyHelper:
     type: application
     platform: macOS
@@ -123,6 +128,10 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.conspiracy.dev
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
   TalonHelper:
     type: application
     platform: macOS
@@ -151,6 +160,10 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.talon.dev
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
   QuillHelper:
     type: application
     platform: macOS
@@ -179,6 +192,10 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.quill.dev
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
   CorvanibIOS:
     type: application
     platform: iOS
@@ -209,6 +226,9 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.corvanib.ios.dev
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          GCC_OPTIMIZATION_LEVEL: s
 schemes:
   Corvanib:
     build:

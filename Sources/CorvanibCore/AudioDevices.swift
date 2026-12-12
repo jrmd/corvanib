@@ -88,10 +88,11 @@ public enum AudioDevices {
     static func value<T>(of object: AudioObjectID, _ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope) -> T? {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
         var size = UInt32(MemoryLayout<T>.size)
-        let result = UnsafeMutablePointer<T>.allocate(capacity: 1)
-        defer { result.deallocate() }
-        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, result) == noErr else { return nil }
-        return result.pointee
+        return withUnsafeTemporaryAllocation(of: T.self, capacity: 1) { buffer in
+            guard let base = buffer.baseAddress,
+                  AudioObjectGetPropertyData(object, &address, 0, nil, &size, base) == noErr else { return nil }
+            return base.pointee
+        }
     }
 
     private static func transportName(_ type: UInt32) -> String {
@@ -110,8 +111,14 @@ public enum AudioDevices {
     }
 
     private static func fourCC(_ value: UInt32) -> String {
-        let bytes = [24, 16, 8, 0].map { UInt8((value >> UInt32($0)) & 0xFF) }
-        return bytes.allSatisfy({ $0 >= 32 && $0 < 127 }) ? String(decoding: bytes, as: UTF8.self) : String(value)
+        let b0 = UInt8((value >> 24) & 0xFF)
+        let b1 = UInt8((value >> 16) & 0xFF)
+        let b2 = UInt8((value >> 8) & 0xFF)
+        let b3 = UInt8(value & 0xFF)
+        guard b0 >= 32 && b0 < 127 && b1 >= 32 && b1 < 127 && b2 >= 32 && b2 < 127 && b3 >= 32 && b3 < 127 else {
+            return String(value)
+        }
+        return String(decoding: [b0, b1, b2, b3], as: UTF8.self)
     }
 }
 

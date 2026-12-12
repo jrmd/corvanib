@@ -76,7 +76,9 @@ public final class DiagnosticLog: @unchecked Sendable {
     // MARK: Writing
 
     public func log(_ category: Category, _ message: @autoclosure () -> String) {
-        guard isActive else { return }
+        lock.lock()
+        guard fd >= 0 else { lock.unlock(); return }
+        lock.unlock()
         let text = message()
         lock.lock(); defer { lock.unlock() }
         write(category.rawValue, text)
@@ -230,16 +232,23 @@ public struct Scrubber: Sendable {
     #endif
 
     public func scrub(_ text: String) -> String {
-        var result = home.count > 1 ? text.replacingOccurrences(of: home, with: "~") : text
+        var result = (home.count > 1 && text.contains(home)) ? text.replacingOccurrences(of: home, with: "~") : text
         // Emails first: a name pass would otherwise leave "<user>@example.com" behind.
-        result = Self.email.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "<email>")
+        if result.contains("@") {
+            result = Self.email.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "<email>")
+        }
         guard let names else { return result }
         return names.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "<user>")
     }
 
     /// One scrubbed line: newlines folded away so a message can never forge a second log entry, and a bounded length.
     public func oneLine(_ text: String) -> String {
-        let flat = scrub(text).replacingOccurrences(of: "\r\n", with: " ¶ ").replacingOccurrences(of: "\n", with: " ¶ ").replacingOccurrences(of: "\r", with: " ¶ ")
+        var flat = scrub(text)
+        if flat.contains("\n") || flat.contains("\r") {
+            flat = flat.replacingOccurrences(of: "\r\n", with: " ¶ ")
+                .replacingOccurrences(of: "\n", with: " ¶ ")
+                .replacingOccurrences(of: "\r", with: " ¶ ")
+        }
         return flat.count > Self.maxLineLength ? String(flat.prefix(Self.maxLineLength)) + "…" : flat
     }
 }

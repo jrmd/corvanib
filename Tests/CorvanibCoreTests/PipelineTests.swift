@@ -382,6 +382,55 @@ final class PipelineTests: XCTestCase {
         let clippedCheck = try XCTUnwrap(AudioDownmixer.mixToMono(stereoBuf))
         XCTAssertEqual(clippedCheck.floatChannelData![0][0], 1.0, accuracy: 0.0001)
     }
+    func testPrepareLoadsSpeechAndCleanupInParallelAndShortCircuitsWhenAlreadyPrepared() async throws {
+        actor OverlapProbe {
+            private var inFlight = 0
+            private(set) var maxConcurrent = 0
+            func enter() {
+                inFlight += 1
+                if inFlight > maxConcurrent { maxConcurrent = inFlight }
+            }
+            func leave() { inFlight -= 1 }
+        }
+        actor SlowTidier: TextTidying {
+            let probe: OverlapProbe
+            private(set) var prepareCount = 0
+            init(probe: OverlapProbe) { self.probe = probe }
+            func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
+                prepareCount += 1
+                await probe.enter()
+                try await Task.sleep(for: .milliseconds(80))
+                await probe.leave()
+            }
+            func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String { text }
+        }
+
+        let probe = OverlapProbe()
+        let tidier = SlowTidier(probe: probe)
+        let speech = SpeechLoaderSpy()
+        let pipeline = DictationPipeline(tidier: tidier, cleanupEnabled: true) { model in
+            await speech.record(model)
+            await probe.enter()
+            try await Task.sleep(for: .milliseconds(80))
+            await probe.leave()
+        }
+
+        let initiallyPrepared = await pipeline.isPrepared
+        XCTAssertFalse(initiallyPrepared)
+
+        try await pipeline.prepare()
+        let maxConcurrent = await probe.maxConcurrent
+        XCTAssertEqual(maxConcurrent, 2, "speech and clean-up preparation should overlap when both are ready locally")
+        let preparedNow = await pipeline.isPrepared
+        XCTAssertTrue(preparedNow)
+
+        // Calling prepare() again while already prepared must short-circuit without reloading.
+        try await pipeline.prepare()
+        let speechLoads = await speech.loadedModels.count
+        let tidierPrepares = await tidier.prepareCount
+        XCTAssertEqual(speechLoads, 1)
+        XCTAssertEqual(tidierPrepares, 1)
+    }
     private func latestState(of pipeline: DictationPipeline) async -> DictationState? {
         let stream = await pipeline.state
         var iterator = stream.makeAsyncIterator()

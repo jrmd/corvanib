@@ -4,10 +4,20 @@ import Foundation
 public final class MeetingStore: @unchecked Sendable {
     public static let folderDefaultsKey = "murderModeMeetingsFolder"
 
+    private struct CachedMeetingEntry {
+        let inode: UInt64
+        let size: Int64
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let summary: MeetingSummary
+        let searchableText: String
+    }
+
     private let lock = NSLock()
     private let defaultDirectory: URL?
     private let userDefaults: UserDefaults
     private let fileManager: FileManager
+    private var fileCache: [String: CachedMeetingEntry] = [:]
 
     public init(
         defaultDirectory: URL? = nil,
@@ -58,8 +68,16 @@ public final class MeetingStore: @unchecked Sendable {
 
     /// Lists all `.md` files in the meetings folder sorted newest-first. Returns `[]` if the folder does not exist yet.
     public func listMeetings() throws -> [MeetingSummary] {
+        try listMeetingsWithFullText().summaries
+    }
+
+    /// Loads meeting summaries and lowercased full-text search strings in a single pass with `(inode, size, mtime)` caching.
+    public func listMeetingsWithFullText() throws -> (summaries: [MeetingSummary], fullTextByID: [UUID: String]) {
         let dir = directory
-        guard fileManager.fileExists(atPath: dir.path) else { return [] }
+        guard fileManager.fileExists(atPath: dir.path) else {
+            lock.withLock { fileCache.removeAll(keepingCapacity: false) }
+            return ([], [:])
+        }
         let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey]
         let items = try fileManager.contentsOfDirectory(
             at: dir,
@@ -67,14 +85,39 @@ public final class MeetingStore: @unchecked Sendable {
             options: [.skipsHiddenFiles]
         )
 
+        let existingCache = lock.withLock { fileCache }
+        var nextCache: [String: CachedMeetingEntry] = [:]
+        nextCache.reserveCapacity(items.count)
+
         var summaries: [MeetingSummary] = []
+        var fullTextByID: [UUID: String] = [:]
+        summaries.reserveCapacity(items.count)
+        fullTextByID.reserveCapacity(items.count)
+
         for url in items where url.pathExtension.lowercased() == "md" {
-            let values = try? url.resourceValues(forKeys: Set(keys))
-            guard values?.isRegularFile == true else { continue }
+            let path = url.path
+            var st = Darwin.stat()
+            guard stat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { continue }
+            let inode = UInt64(st.st_ino)
+            let size = Int64(st.st_size)
+            let mtimeSec = st.st_mtimespec.tv_sec
+            let mtimeNsec = st.st_mtimespec.tv_nsec
+
+            if let cached = existingCache[path],
+               cached.inode == inode,
+               cached.size == size,
+               cached.mtimeSec == mtimeSec,
+               cached.mtimeNsec == mtimeNsec {
+                nextCache[path] = cached
+                summaries.append(cached.summary)
+                fullTextByID[cached.summary.id] = cached.searchableText
+                continue
+            }
+
             guard let markdown = try? String(contentsOf: url, encoding: .utf8) else { continue }
             let doc = MeetingMarkdownCodec.decode(markdown, fileURL: url)
-            let modifiedAt = values?.contentModificationDate ?? doc.date
-            summaries.append(MeetingSummary(
+            let modifiedAt = Date(timeIntervalSince1970: Double(mtimeSec) + Double(mtimeNsec) / 1_000_000_000.0)
+            let summary = MeetingSummary(
                 id: doc.id,
                 fileURL: url,
                 title: doc.title,
@@ -84,15 +127,28 @@ public final class MeetingStore: @unchecked Sendable {
                 participantNames: doc.participants.map(\.name),
                 previewText: Self.makePreview(from: doc),
                 modifiedAt: modifiedAt
-            ))
+            )
+            let searchable = markdown.lowercased()
+            let entry = CachedMeetingEntry(
+                inode: inode,
+                size: size,
+                mtimeSec: mtimeSec,
+                mtimeNsec: mtimeNsec,
+                summary: summary,
+                searchableText: searchable
+            )
+            nextCache[path] = entry
+            summaries.append(summary)
+            fullTextByID[doc.id] = searchable
         }
 
+        lock.withLock { fileCache = nextCache }
         summaries.sort { lhs, rhs in
             if lhs.date != rhs.date { return lhs.date > rhs.date }
             if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt > rhs.modifiedAt }
             return lhs.fileURL.lastPathComponent > rhs.fileURL.lastPathComponent
         }
-        return summaries
+        return (summaries, fullTextByID)
     }
 
     public func load(at url: URL) throws -> MeetingDocument {

@@ -295,6 +295,12 @@ private final class Capture: @unchecked Sendable {
             throw DictationError(.other, "Could not create the transcription audio format.")
         }
         tearDownEngine()
+        let tryVoiceIsolation = voiceIsolationEnabled && !hardwareVoiceIsolationDisabled
+        #if os(iOS)
+        // Activate AVAudioSession before allocating AVAudioEngine and observing route changes
+        // so initial session activation does not trigger a spurious engine restart.
+        try MicrophoneInput.prepareSession(preferredDeviceUID: preferredDeviceUID, voiceIsolation: tryVoiceIsolation)
+        #endif
         let engine = AVAudioEngine()
         self.engine = engine
         let obs = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self, weak engine] _ in
@@ -312,15 +318,9 @@ private final class Capture: @unchecked Sendable {
         lock.lock(); observer = obs; lock.unlock()
         var converter: AVAudioConverter?
         var lastFormat: AVAudioFormat?
-        let tryVoiceIsolation = voiceIsolationEnabled && !hardwareVoiceIsolationDisabled
+        var cachedResampledBuffer: AVAudioPCMBuffer?
         let isolationStatus: VoiceIsolationStatus
-        do {
-            isolationStatus = try MicrophoneInput.start(
-                engine,
-                bufferSize: onSamples != nil ? 1024 : 4096,
-                preferredDeviceUID: preferredDeviceUID,
-                voiceIsolation: tryVoiceIsolation
-            ) { [weak self] buffer, _ in
+        let tapBlock: AVAudioNodeTapBlock = { [weak self] buffer, _ in
                 guard let self else { return }
                 let source = buffer.format
                 // Route changes can briefly deliver 0-frame or 0 Hz buffers before the new format settles.
@@ -358,7 +358,15 @@ private final class Capture: @unchecked Sendable {
                         return
                     }
                     let capacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * 16000 / inputFormat.sampleRate)) + 32
-                    guard let resampled = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
+                    let resampled: AVAudioPCMBuffer
+                    if let existing = cachedResampledBuffer, existing.frameCapacity >= capacity {
+                        resampled = existing
+                    } else {
+                        guard let allocated = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: max(capacity, 2048)) else { return }
+                        cachedResampledBuffer = allocated
+                        resampled = allocated
+                    }
+                    resampled.frameLength = 0
                     var supplied = false, error: NSError?
                     let status = converter.convert(to: resampled, error: &error) { _, inputStatus in
                         if supplied { inputStatus.pointee = .noDataNow; return nil }
@@ -382,8 +390,11 @@ private final class Capture: @unchecked Sendable {
                     self.lock.unlock()
                     return
                 }
+                let normalizedRMS: Float?
                 if self.normalizer != nil {
-                    self.normalizer?.process(&data)
+                    normalizedRMS = self.normalizer?.process(&data)
+                } else {
+                    normalizedRMS = nil
                 }
                 let room = self.sampleCap - self.totalSamplesCaptured
                 if room > 0 {
@@ -410,10 +421,29 @@ private final class Capture: @unchecked Sendable {
                 let reachedLimit = self.totalSamplesCaptured >= self.sampleCap && !self.limitSent
                 if reachedLimit { self.limitSent = true }
                 self.lock.unlock()
-                let rms = WhisperGainNormalizer.rms(of: data)
+                let rms = normalizedRMS ?? WhisperGainNormalizer.rms(of: data)
                 if reachedLimit { self.onLimit() }
                 self.levels.send(min(1, rms * 5))
             }
+        do {
+            #if os(iOS)
+            isolationStatus = try MicrophoneInput.start(
+                engine,
+                bufferSize: onSamples != nil ? 1024 : 4096,
+                preferredDeviceUID: preferredDeviceUID,
+                voiceIsolation: tryVoiceIsolation,
+                sessionAlreadyPrepared: true,
+                tap: tapBlock
+            )
+            #else
+            isolationStatus = try MicrophoneInput.start(
+                engine,
+                bufferSize: onSamples != nil ? 1024 : 4096,
+                preferredDeviceUID: preferredDeviceUID,
+                voiceIsolation: tryVoiceIsolation,
+                tap: tapBlock
+            )
+            #endif
         } catch where tryVoiceIsolation && MicrophoneInput.isVoiceProcessingStartFailure(error) {
             DiagnosticLog.log(.audio, "voice processing start failed; retrying cleanly with soft gain fallback")
             hardwareVoiceIsolationDisabled = true
@@ -732,6 +762,8 @@ public actor DictationPipeline {
     }
     /// Whether the speech model is loaded, which is what `start()` needs.
     public var isLoaded: Bool { speechEngine != nil || speechReady }
+    /// Whether both speech and any enabled clean-up model are already prepared in memory.
+    public var isPrepared: Bool { speechReady && (!cleanupEnabled || tidierPrepared) }
     public var progress: AsyncStream<PrepareProgress> { progressEvents.stream() }
     public var audioLevel: AsyncStream<Float> { levelEvents.stream() }
     public var state: AsyncStream<DictationState> { stateEvents.stream() }
@@ -753,60 +785,83 @@ public actor DictationPipeline {
     }
     public func prepare() async throws {
         guard currentState == .idle || isError else { throw DictationError(.busy, "Dictation is busy.") }
+        let needsSpeech = !speechReady
+        let needsCleanup = cleanupEnabled && !tidierPrepared
+        if !needsSpeech && !needsCleanup {
+            if isError { setState(.idle) }
+            return
+        }
         let generation = modelGeneration
         setState(.preparing)
         let began = Date()
         func took() -> String { String(format: "%.1f s", Date().timeIntervalSince(began)) }
-        DiagnosticLog.log(.models, "prepare begin · speech \(speechModel.shortName) (installed: \(speechModel.isInstalled)) · clean-up \(cleanupEnabled ? cleanupModel.shortName : "off") · \(DiagnosticLog.memory())")
+        let speechInstalled = speechModel.isInstalled
+        let cleanupInstalled = cleanupModel.isInstalled
+        DiagnosticLog.log(.models, "prepare begin · speech \(speechModel.shortName) (installed: \(speechInstalled)) · clean-up \(cleanupEnabled ? cleanupModel.shortName : "off") · \(DiagnosticLog.memory())")
         do {
             let events = progressEvents
-            if !speechReady {
+            // When both speech and clean-up models are already on disk (or speech is overridden in tests),
+            // load them concurrently so Core ML ANE speech load and CPU tagger load overlap instead of serializing.
+            let canLoadInParallel = needsSpeech && needsCleanup && (loadSpeechOverride != nil || (speechInstalled && cleanupInstalled))
+            if canLoadInParallel {
                 let speech = speechModel
                 let speechName = speech.shortName
-                progressEvents.send(.init(phase: "Preparing \(speechName)", target: .speech(speech), stage: .preparing))
-                if let loadSpeechOverride {
-                    try await loadSpeechOverride(speech)
-                    try ensureCurrent(generation)
-                    speechReady = true
-                } else if let asrVersion = speech.asrVersion {
-                    let models = try await AsrModels.downloadAndLoad(version: asrVersion, progressHandler: { p in
-                        events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: p.fractionCompleted, target: .speech(speech), stage: .preparing))
-                    })
-                    try ensureCurrent(generation)
-                    DiagnosticLog.log(.models, "speech model files ready after \(took()) · \(DiagnosticLog.memory())")
-                    let manager = AsrManager(config: .default); try await manager.loadModels(models)
-                    try ensureCurrent(generation)
-                    self.speechEngine = .parakeet(manager, models)
-                    speechReady = true
-                    DiagnosticLog.log(.models, "speech model loaded after \(took()) · \(DiagnosticLog.memory())")
-                } else if let cohereModel = speech.cohereModel {
-                    let dir = speech.directory
-                    if !speech.isInstalled {
-                        try await ModelHub.download(cohereModel.repo, to: ModelStorage.speechFolder, progressHandler: { p in
-                            events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: PipelineRules.cohereDownloadFraction(p.fractionCompleted), target: .speech(speech), stage: .preparing))
-                        })
-                        try ensureCurrent(generation)
-                        try Task.checkCancellation()
-                    }
-                    DiagnosticLog.log(.models, "speech model files ready after \(took()) · \(DiagnosticLog.memory())")
-                    events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: nil, target: .speech(speech), stage: .preparing))
-                    let models = try await CoherePipeline.loadModels(encoderDir: dir, decoderDir: dir, vocabDir: dir, model: cohereModel)
-                    try ensureCurrent(generation)
-                    self.speechEngine = .cohere(CoherePipeline(), models)
-                    speechReady = true
-                    DiagnosticLog.log(.models, "speech model loaded after \(took()) · \(DiagnosticLog.memory())")
-                }
-            }
-            if cleanupEnabled && !tidierPrepared {
                 let cleanup = cleanupModel
                 let cleanupName = cleanup.shortName
-                progressEvents.send(.init(phase: "Loading \(cleanupName)", target: .cleanup(cleanup), stage: .loading))
-                try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading)) })
+                let activeTidier = self.tidier
+                let speechOverride = self.loadSpeechOverride
+
+                progressEvents.send(.init(phase: "Preparing \(speechName)", target: .speech(speech), stage: .preparing))
+                async let loadedSpeechEngine = Self.loadSpeechEngine(
+                    for: speech,
+                    loadSpeechOverride: speechOverride,
+                    events: events,
+                    began: began
+                )
+                async let cleanupLoad: Void = activeTidier.prepare(progress: {
+                    events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading))
+                })
+
+                let engine = try await loadedSpeechEngine
+                try await cleanupLoad
                 try ensureCurrent(generation)
+                if let engine {
+                    self.speechEngine = engine
+                }
+                speechReady = true
                 if cleanupEnabled {
                     tidierPrepared = true
                 } else {
                     await tidier.unload()
+                }
+            } else {
+                if needsSpeech {
+                    let speech = speechModel
+                    let speechName = speech.shortName
+                    progressEvents.send(.init(phase: "Preparing \(speechName)", target: .speech(speech), stage: .preparing))
+                    let engine = try await Self.loadSpeechEngine(
+                        for: speech,
+                        loadSpeechOverride: loadSpeechOverride,
+                        events: events,
+                        began: began
+                    )
+                    try ensureCurrent(generation)
+                    if let engine {
+                        self.speechEngine = engine
+                    }
+                    speechReady = true
+                }
+                if needsCleanup && cleanupEnabled && !tidierPrepared {
+                    let cleanup = cleanupModel
+                    let cleanupName = cleanup.shortName
+                    progressEvents.send(.init(phase: "Loading \(cleanupName)", target: .cleanup(cleanup), stage: .loading))
+                    try await tidier.prepare(progress: { events.send(.init(phase: "Downloading \(cleanupName)", fractionCompleted: $0, target: .cleanup(cleanup), stage: .downloading)) })
+                    try ensureCurrent(generation)
+                    if cleanupEnabled {
+                        tidierPrepared = true
+                    } else {
+                        await tidier.unload()
+                    }
                 }
             }
             DiagnosticLog.log(.models, "prepare done after \(took()) · \(DiagnosticLog.memory())")
@@ -825,6 +880,46 @@ public actor DictationPipeline {
             guard generation == modelGeneration else { setState(.idle); throw DictationError(.modelChanged, "The model changed while it was loading.") }
             setState(.error(Self.published(error))); throw error
         }
+    }
+
+    private static func loadSpeechEngine(
+        for speech: SpeechModel,
+        loadSpeechOverride: (@Sendable (SpeechModel) async throws -> Void)?,
+        events: Broadcast<PrepareProgress>,
+        began: Date
+    ) async throws -> SpeechEngine? {
+        func took() -> String { String(format: "%.1f s", Date().timeIntervalSince(began)) }
+        let speechName = speech.shortName
+        if let loadSpeechOverride {
+            try await loadSpeechOverride(speech)
+            return nil
+        } else if let asrVersion = speech.asrVersion {
+            let models = try await AsrModels.downloadAndLoad(version: asrVersion, progressHandler: { p in
+                events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: p.fractionCompleted, target: .speech(speech), stage: .preparing))
+            })
+            try Task.checkCancellation()
+            DiagnosticLog.log(.models, "speech model files ready after \(took()) · \(DiagnosticLog.memory())")
+            let manager = AsrManager(config: .default)
+            try await manager.loadModels(models)
+            try Task.checkCancellation()
+            DiagnosticLog.log(.models, "speech model loaded after \(took()) · \(DiagnosticLog.memory())")
+            return .parakeet(manager, models)
+        } else if let cohereModel = speech.cohereModel {
+            let dir = speech.directory
+            if !speech.isInstalled {
+                try await ModelHub.download(cohereModel.repo, to: ModelStorage.speechFolder, progressHandler: { p in
+                    events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: PipelineRules.cohereDownloadFraction(p.fractionCompleted), target: .speech(speech), stage: .preparing))
+                })
+                try Task.checkCancellation()
+            }
+            DiagnosticLog.log(.models, "speech model files ready after \(took()) · \(DiagnosticLog.memory())")
+            events.send(.init(phase: "Preparing \(speechName)", fractionCompleted: nil, target: .speech(speech), stage: .preparing))
+            let models = try await CoherePipeline.loadModels(encoderDir: dir, decoderDir: dir, vocabDir: dir, model: cohereModel)
+            try Task.checkCancellation()
+            DiagnosticLog.log(.models, "speech model loaded after \(took()) · \(DiagnosticLog.memory())")
+            return .cohere(CoherePipeline(), models)
+        }
+        return nil
     }
     /// Downloads and verifies the active clean-up model on disk without loading it into GPU memory when clean-up is off.
     public func downloadCleanupModel() async throws {
@@ -1024,7 +1119,7 @@ public actor DictationPipeline {
             guard let (transcribedRaw, chunks, effectiveCohereMode) = try await transcribeActiveRecording() else { return Self.emptyResult }
             let selectedStore = dictionary
             // A dictionary file that failed to load must not cost the user their dictation: carry on with what did load.
-            let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
+            let entries = await MainActor.run { (selectedStore ?? DictionaryStore(watchFile: false)).entries }
             let preserveLeadingCase = chunks.count > 1 ? shouldPreserveLeadingCase(for: transcribedRaw) : false
             let raw = chunks.count > 1
                 ? TranscriptStitcher.stitchRaw(chunks, dictionary: entries, preserveLeadingCase: preserveLeadingCase)
@@ -1065,7 +1160,7 @@ public actor DictationPipeline {
         do {
             guard let (rawInstruction, _, _) = try await transcribeActiveRecording() else { return Self.emptyResult }
             let selectedStore = dictionary
-            let entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
+            let entries = await MainActor.run { (selectedStore ?? DictionaryStore(watchFile: false)).entries }
             let instruction = DictionaryReplacer.apply(rawInstruction, entries: entries, fuzzyMatching: fuzzyDictionaryMatching)
             guard !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 DiagnosticLog.log(.pipeline, "voice rewrite skipped: empty instruction")
@@ -1095,7 +1190,7 @@ public actor DictationPipeline {
                 entries = explicitDictionary
             } else {
                 let selectedStore = dictionary
-                entries = await MainActor.run { (selectedStore ?? DictionaryStore()).entries }
+                entries = await MainActor.run { (selectedStore ?? DictionaryStore(watchFile: false)).entries }
             }
             let (rewritten, duration) = try await performRewrite(selectedText, instruction: instruction, entries: entries)
             DiagnosticLog.log(.pipeline, "voice rewrite finished · \(rewritten.count) characters · took \(String(format: "%.2f", duration)) s")

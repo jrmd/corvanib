@@ -1,18 +1,32 @@
 import Darwin
 import Foundation
+#if os(macOS)
+import CoreServices
+#endif
 
-/// Watches a directory vnode and up to 256 `.md` file vnodes inside it so both atomic writes and
-/// in-place edits by external editors or agents fire debounced notifications without leaking file descriptors.
+/// Watches a directory for `.md` file creations, atomic replacements, renames, deletions, and in-place edits
+/// without exhausting the per-process file descriptor limit (`RLIMIT_NOFILE = 256`).
+///
+/// On macOS this uses a single file-level `FSEventStream` (**0 file descriptors**, unlimited files).
+/// On iOS it watches the directory vnode plus a bounded number of the most recently modified files.
 final class MarkdownDirectoryWatcher: @unchecked Sendable {
-    private static let maxWatchedFiles = 256
+    #if os(macOS)
+    private final class FSEventBox {
+        weak var owner: MarkdownDirectoryWatcher?
+        init(_ owner: MarkdownDirectoryWatcher) { self.owner = owner }
+    }
+    private var eventStream: FSEventStreamRef?
+    #else
+    private static let maxWatchedFiles = 16
+    private var dirSource: DispatchSourceFileSystemObject?
+    private var fileSources: [String: DispatchSourceFileSystemObject] = [:]
+    #endif
 
     private let directory: URL
     private let fileExtension: String
     private let debounce: TimeInterval
     private let onChange: @Sendable () -> Void
     private let queue: DispatchQueue
-    private var dirSource: DispatchSourceFileSystemObject?
-    private var fileSources: [String: DispatchSourceFileSystemObject] = [:]
     private var pendingEmit: DispatchWorkItem?
     private var stopped = false
 
@@ -25,9 +39,13 @@ final class MarkdownDirectoryWatcher: @unchecked Sendable {
     ) {
         self.directory = directory
         self.fileExtension = fileExtension.lowercased()
-        self.queue = DispatchQueue(label: queueLabel)
+        self.queue = DispatchQueue(label: queueLabel, qos: .utility)
         self.debounce = max(0.01, debounce)
         self.onChange = onChange
+    }
+
+    deinit {
+        stop()
     }
 
     func start() {
@@ -37,11 +55,107 @@ final class MarkdownDirectoryWatcher: @unchecked Sendable {
     }
 
     func stop() {
+        #if os(macOS)
+        if DispatchQueue.getSpecific(key: Self.queueKey) != nil {
+            stopOnQueue()
+            return
+        }
+        queue.sync {
+            self.stopOnQueue()
+        }
+        #else
         queue.async { [weak self] in
             self?.stopOnQueue()
         }
+        #endif
     }
 
+    #if os(macOS)
+    private static let queueKey = DispatchSpecificKey<UInt8>()
+
+    private func startOnQueue() {
+        guard !stopped, eventStream == nil else { return }
+        queue.setSpecific(key: Self.queueKey, value: 1)
+
+        let canonicalPath = directory.resolvingSymlinksInPath().path
+        let box = FSEventBox(self)
+        var context = FSEventStreamContext(
+            version: 0,
+            info: Unmanaged.passRetained(box).toOpaque(),
+            retain: { ptr in
+                guard let ptr else { return nil }
+                _ = Unmanaged<FSEventBox>.fromOpaque(ptr).retain()
+                return ptr
+            },
+            release: { ptr in
+                guard let ptr else { return }
+                Unmanaged<FSEventBox>.fromOpaque(ptr).release()
+            },
+            copyDescription: nil
+        )
+
+        let callback: FSEventStreamCallback = { _, info, numEvents, eventPaths, _, _ in
+            guard let info else { return }
+            let box = Unmanaged<FSEventBox>.fromOpaque(info).takeUnretainedValue()
+            guard let watcher = box.owner, !watcher.stopped else { return }
+            let cfArray = Unmanaged<CFArray>.fromOpaque(eventPaths).takeUnretainedValue()
+            let ext = watcher.fileExtension
+            let count = min(numEvents, CFArrayGetCount(cfArray))
+            var relevant = count == 0
+            for i in 0..<count {
+                if let raw = CFArrayGetValueAtIndex(cfArray, i) {
+                    let path = Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+                    let url = URL(fileURLWithPath: path)
+                    if url.pathExtension.lowercased() == ext || url.resolvingSymlinksInPath().path == watcher.directory.resolvingSymlinksInPath().path {
+                        relevant = true
+                        break
+                    }
+                }
+            }
+            if relevant {
+                watcher.scheduleEmitOnQueue()
+            }
+        }
+
+        let flags = FSEventStreamCreateFlags(
+            kFSEventStreamCreateFlagFileEvents
+                | kFSEventStreamCreateFlagNoDefer
+                | kFSEventStreamCreateFlagUseCFTypes
+        )
+        let paths = [canonicalPath] as CFArray
+        guard let stream = FSEventStreamCreate(
+            nil,
+            callback,
+            &context,
+            paths,
+            FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+            min(0.05, debounce),
+            flags
+        ) else {
+            Unmanaged<FSEventBox>.fromOpaque(context.info!).release()
+            return
+        }
+        // Release our initial passRetained; FSEventStreamCreate retained `context.info` via `retain`.
+        Unmanaged<FSEventBox>.fromOpaque(context.info!).release()
+
+        FSEventStreamSetDispatchQueue(stream, queue)
+        FSEventStreamStart(stream)
+        eventStream = stream
+    }
+
+    private func stopOnQueue() {
+        guard !stopped else { return }
+        stopped = true
+        pendingEmit?.cancel()
+        pendingEmit = nil
+        if let stream = eventStream {
+            eventStream = nil
+            FSEventStreamStop(stream)
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+        }
+    }
+    #else
     private func startOnQueue() {
         guard !stopped else { return }
         let fd = open(directory.path, O_EVTONLY)
@@ -87,14 +201,16 @@ final class MarkdownDirectoryWatcher: @unchecked Sendable {
             options: [.skipsHiddenFiles]
         )) ?? []
 
-        let matchedFiles = entries
-            .filter { $0.pathExtension.lowercased() == fileExtension }
-            .sorted { lhs, rhs in
-                let lDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let rDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return lDate > rDate
-            }
+        // Pre-fetch modification dates once rather than querying resourceValues inside the sort comparator.
+        let dated: [(url: URL, modDate: Date)] = entries.compactMap { url in
+            guard url.pathExtension.lowercased() == fileExtension else { return nil }
+            let mod = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return (url, mod)
+        }
+        let matchedFiles = dated
+            .sorted { $0.modDate > $1.modDate }
             .prefix(Self.maxWatchedFiles)
+            .map(\.url)
 
         let wantedPaths = Set(matchedFiles.map(\.path))
         for (path, source) in fileSources where !wantedPaths.contains(path) {
@@ -111,8 +227,8 @@ final class MarkdownDirectoryWatcher: @unchecked Sendable {
                 eventMask: [.write, .extend, .rename, .delete, .attrib],
                 queue: queue
             )
-            source.setEventHandler { [weak self] in
-                guard let self, !self.stopped else { return }
+            source.setEventHandler { [weak self, weak source] in
+                guard let self, !self.stopped, let source else { return }
                 let flags = source.data
                 if flags.contains(.delete) || flags.contains(.rename) {
                     self.fileSources.removeValue(forKey: path)?.cancel()
@@ -127,6 +243,7 @@ final class MarkdownDirectoryWatcher: @unchecked Sendable {
             source.resume()
         }
     }
+    #endif
 
     private func scheduleEmitOnQueue() {
         guard !stopped else { return }

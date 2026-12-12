@@ -734,6 +734,34 @@ public actor MeetingPipeline {
         var micMapper = SampleTimelineMapper(sampleRate: chunkerConfig.sampleRate)
         var remoteMapper = SampleTimelineMapper(sampleRate: chunkerConfig.sampleRate)
         var lastCoveredSeconds: TimeInterval = 0
+        // Batch tiny 10 ms remote chunks into ~100 ms slices before actor-hopping to the diarizer (10x fewer hops).
+        let diarizerBatchTarget = max(160, chunkerConfig.sampleRate / 10)
+        var pendingDiarizerSamples: [Float] = []
+        pendingDiarizerSamples.reserveCapacity(diarizerBatchTarget * 2)
+
+        func flushDiarizerBatch() async {
+            guard !pendingDiarizerSamples.isEmpty else { return }
+            let batch = pendingDiarizerSamples
+            pendingDiarizerSamples.removeAll(keepingCapacity: true)
+            do {
+                let covered = try await diarizer.appendRemoteAudio(batch)
+                if covered > lastCoveredSeconds + 1e-9 {
+                    lastCoveredSeconds = covered
+                    let timeline = await diarizer.currentTimelineSnapshot()
+                    if let pipeline {
+                        let readyCohere = await pipeline.handleDiarizerAdvance(
+                            timeline: timeline,
+                            generation: generation
+                        )
+                        for ready in readyCohere {
+                            asrContinuation.yield(.cohereReady(ready, timeline))
+                        }
+                    }
+                }
+            } catch {
+                DiagnosticLog.log(.meeting, "diarizer append failed: \(DiagnosticLog.describe(error))")
+            }
+        }
 
         for await event in stream {
             if Task.isCancelled { break }
@@ -752,28 +780,15 @@ public actor MeetingPipeline {
                     asrContinuation.yield(.remote(tagged))
                 }
 
-                do {
-                    let covered = try await diarizer.appendRemoteAudio(chunk.samples)
-                    if covered > lastCoveredSeconds + 1e-9 {
-                        lastCoveredSeconds = covered
-                        let timeline = await diarizer.currentTimelineSnapshot()
-                        if let pipeline {
-                            let readyCohere = await pipeline.handleDiarizerAdvance(
-                                timeline: timeline,
-                                generation: generation
-                            )
-                            for ready in readyCohere {
-                                asrContinuation.yield(.cohereReady(ready, timeline))
-                            }
-                        }
-                    }
-                } catch {
-                    DiagnosticLog.log(.meeting, "diarizer append failed: \(DiagnosticLog.describe(error))")
+                pendingDiarizerSamples.append(contentsOf: chunk.samples)
+                if pendingDiarizerSamples.count >= diarizerBatchTarget {
+                    await flushDiarizerBatch()
                 }
             }
         }
 
         if !Task.isCancelled {
+            await flushDiarizerBatch()
             if let finalMic = micChunker.finish() {
                 let tagged = makeTaggedChunk(from: finalMic, mapper: micMapper, sampleRate: chunkerConfig.sampleRate)
                 asrContinuation.yield(.mic(tagged))
@@ -887,17 +902,19 @@ public actor MeetingPipeline {
         guard let session = activeSession, session.generation == generation else { return [] }
         session.currentTimeline = timeline
 
-        let entries = await currentDictionaryEntries()
-        guard activeSession?.generation == generation else { return [] }
+        if !session.pendingParakeetChunks.isEmpty {
+            let entries = await currentDictionaryEntries()
+            guard activeSession?.generation == generation else { return [] }
 
-        let resolvedAny = resolvePendingParakeetChunks(
-            in: session,
-            timeline: session.currentTimeline,
-            entries: entries,
-            forceFinalize: false
-        )
-        if resolvedAny {
-            emitSnapshot(for: session)
+            let resolvedAny = resolvePendingParakeetChunks(
+                in: session,
+                timeline: session.currentTimeline,
+                entries: entries,
+                forceFinalize: false
+            )
+            if resolvedAny {
+                emitSnapshot(for: session)
+            }
         }
 
         // Pop any buffered Cohere chunks now covered by the diarizer timeline so ASR can slice and transcribe them.
@@ -921,6 +938,7 @@ public actor MeetingPipeline {
     ) async {
         guard let session = activeSession, session.generation == generation else { return }
 
+        let preRevision = session.remoteEchoCandidatesRevision
         let preStrip = EchoGate.stripEchoedSpans(
             micText: rawText,
             micStart: chunk.sessionStartSeconds,
@@ -939,19 +957,22 @@ public actor MeetingPipeline {
         let entries = await currentDictionaryEntries()
         guard activeSession?.generation == generation else { return }
 
-        let strip = EchoGate.stripEchoedSpans(
-            micText: rawText,
-            micStart: chunk.sessionStartSeconds,
-            micEnd: chunk.sessionEndSeconds,
-            micRMS: chunk.rms,
-            remoteUtterances: session.remoteEchoCandidates
-        )
-        if strip.droppedEntirely {
-            DiagnosticLog.log(
-                .meeting,
-                "dropped echoed mic utterance matched=\(strip.matchedTokenCount)/\(strip.totalTokenCount)"
+        var strip = preStrip
+        if session.remoteEchoCandidatesRevision != preRevision {
+            strip = EchoGate.stripEchoedSpans(
+                micText: rawText,
+                micStart: chunk.sessionStartSeconds,
+                micEnd: chunk.sessionEndSeconds,
+                micRMS: chunk.rms,
+                remoteUtterances: session.remoteEchoCandidates
             )
-            return
+            if strip.droppedEntirely {
+                DiagnosticLog.log(
+                    .meeting,
+                    "dropped echoed mic utterance matched=\(strip.matchedTokenCount)/\(strip.totalTokenCount)"
+                )
+                return
+            }
         }
 
         let effectiveRawText = strip.text
@@ -1291,6 +1312,7 @@ public actor MeetingPipeline {
             rms: rms
         )
         session.remoteEchoCandidates.append(candidate)
+        session.remoteEchoCandidatesRevision &+= 1
 
         // Retroactively drop or monotonically trim recent `.you` turns using each turn's original untrimmed rawText
         // against all overlapping remote candidates so cross-chunk splits (e.g. 4 + 2 words) match contiguously.
@@ -1374,18 +1396,34 @@ public actor MeetingPipeline {
             fileURL: session.draftFileURL
         )
 
-        do {
-            let saved = try store.save(draft)
-            let urlChanged = saved.fileURL != session.draftFileURL
-            session.draftFileURL = saved.fileURL
-            session.hasUnsavedChanges = false
-            DiagnosticLog.log(.meeting, "draft checkpoint saved turns=\(merged.count)")
-            if urlChanged {
-                emitSnapshot(for: session)
+        let store = self.store
+        session.hasUnsavedChanges = false
+        let turnCount = merged.count
+        Task.detached(priority: .utility) { [weak self] in
+            do {
+                let saved = try store.save(draft)
+                await self?.recordDraftCheckpointResult(savedFileURL: saved.fileURL, turnCount: turnCount, generation: generation)
+            } catch {
+                await self?.markDraftCheckpointFailed(generation: generation, error: error)
             }
-        } catch {
-            DiagnosticLog.log(.meeting, "draft checkpoint failed: \(DiagnosticLog.describe(error))")
         }
+    }
+
+    private func recordDraftCheckpointResult(savedFileURL: URL?, turnCount: Int, generation: Int) {
+        guard let session = activeSession, session.generation == generation else { return }
+        let urlChanged = savedFileURL != session.draftFileURL
+        session.draftFileURL = savedFileURL
+        DiagnosticLog.log(.meeting, "draft checkpoint saved turns=\(turnCount)")
+        if urlChanged {
+            emitSnapshot(for: session)
+        }
+    }
+
+    private func markDraftCheckpointFailed(generation: Int, error: Error) {
+        if let session = activeSession, session.generation == generation {
+            session.hasUnsavedChanges = true
+        }
+        DiagnosticLog.log(.meeting, "draft checkpoint failed: \(DiagnosticLog.describe(error))")
     }
 
     // MARK: - Snapshots & Helpers
@@ -1623,6 +1661,7 @@ private final class ActiveSession {
     var pendingParakeetChunks: [PendingRemoteEntry] = []
     var bufferedCohereChunks: [BufferedCohereChunk] = []
     var remoteEchoCandidates: [EchoCandidate] = []
+    var remoteEchoCandidatesRevision: UInt64 = 0
     var recentYouEchoRecords: [YouEchoRecord] = []
     var lastResolvedRemoteSpeaker: Int?
     var participantOrder: [MeetingSpeakerID] = []
@@ -1676,7 +1715,11 @@ private final class ActiveSession {
 
     func pruneEchoHistory(currentTime: TimeInterval) {
         let cutoff = currentTime - 35.0
+        let beforeCount = remoteEchoCandidates.count
         remoteEchoCandidates.removeAll { $0.endSeconds < cutoff }
+        if remoteEchoCandidates.count != beforeCount {
+            remoteEchoCandidatesRevision &+= 1
+        }
         recentYouEchoRecords.removeAll { $0.endSeconds < cutoff }
     }
 }

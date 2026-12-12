@@ -206,6 +206,12 @@ public struct EchoGate: Sendable {
     private var micEnvHistory: [SubbandEnvelope] = []
     private var remoteEnvHistory: [SubbandEnvelope] = []
 
+    // Reusable per-frame scratch buffers to avoid ~3 MB/sec heap churn on the 50 Hz audio path.
+    private var scratchMicCentered: [Float] = []
+    private var scratchPrefixSum: [Double] = []
+    private var scratchPrefixSq: [Double] = []
+    private var scratchDots: [Float] = []
+
     public init(config: Config = .default) {
         self.config = config
         self.nlmsWeights = [Float](repeating: 0, count: config.nlmsFilterLength)
@@ -237,23 +243,69 @@ public struct EchoGate: Sendable {
     /// Pure single-frame waveform correlation analysis against recent remote audio
     /// (whose tail aligns with `lag = 0` at the end of `mic`).
     public func analyzeFrame(mic: [Float], remoteHistory: [Float]) -> FrameAnalysis {
+        var micCentered: [Float] = []
+        var prefixSum: [Double] = []
+        var prefixSq: [Double] = []
+        var dots: [Float] = []
+        return Self.analyzeFrameCore(
+            mic: mic[...],
+            remoteHistory: remoteHistory[...],
+            config: config,
+            estimatedCouplingGain: estimatedCouplingGain,
+            micCentered: &micCentered,
+            prefixSum: &prefixSum,
+            prefixSq: &prefixSq,
+            dots: &dots
+        )
+    }
+
+    private mutating func analyzeFrameMutating(mic: ArraySlice<Float>, remoteHistory: ArraySlice<Float>) -> FrameAnalysis {
+        Self.analyzeFrameCore(
+            mic: mic,
+            remoteHistory: remoteHistory,
+            config: config,
+            estimatedCouplingGain: estimatedCouplingGain,
+            micCentered: &scratchMicCentered,
+            prefixSum: &scratchPrefixSum,
+            prefixSq: &scratchPrefixSq,
+            dots: &scratchDots
+        )
+    }
+
+    private static func analyzeFrameCore(
+        mic: ArraySlice<Float>,
+        remoteHistory: ArraySlice<Float>,
+        config: Config,
+        estimatedCouplingGain: Float,
+        micCentered: inout [Float],
+        prefixSum: inout [Double],
+        prefixSq: inout [Double],
+        dots: inout [Float]
+    ) -> FrameAnalysis {
         let frameCount = mic.count
         guard frameCount > 0 else { return .passthrough(estimatedCouplingGain: estimatedCouplingGain) }
 
-        let micEnergy = Self.energy(of: mic)
+        let micStart = mic.startIndex
+        var micEnergy: Double = 0
+        var micSum: Double = 0
+        for i in 0..<frameCount {
+            let s = Double(mic[micStart + i])
+            micSum += s
+            micEnergy += s * s
+        }
         let micRMS = Float(sqrt(micEnergy / Double(frameCount)))
         guard micEnergy > 1e-12, remoteHistory.count >= frameCount else {
             return .passthrough(micRMS: micRMS, estimatedCouplingGain: estimatedCouplingGain)
         }
 
         // Mean-center mic so any microphone DC offset cannot create spurious cross-correlation.
-        var micSum: Double = 0
-        for s in mic { micSum += Double(s) }
         let micMean = Float(micSum / Double(frameCount))
-        var micCentered = [Float](repeating: 0, count: frameCount)
+        if micCentered.count < frameCount {
+            micCentered = [Float](repeating: 0, count: frameCount)
+        }
         var micCenteredEnergy: Double = 0
         for i in 0..<frameCount {
-            let c = mic[i] - micMean
+            let c = mic[micStart + i] - micMean
             micCentered[i] = c
             micCenteredEnergy += Double(c) * Double(c)
         }
@@ -267,29 +319,40 @@ public struct EchoGate: Sendable {
         let sliceLength = windowCount + frameCount - 1
 
         // Prefix sums in Double avoid cancellation error for sliding-window remote energy and variance.
-        var prefixSum = [Double](repeating: 0, count: sliceLength + 1)
-        var prefixSq = [Double](repeating: 0, count: sliceLength + 1)
+        if prefixSum.count < sliceLength + 1 {
+            prefixSum = [Double](repeating: 0, count: sliceLength + 1)
+            prefixSq = [Double](repeating: 0, count: sliceLength + 1)
+        }
+        prefixSum[0] = 0
+        prefixSq[0] = 0
+        let remoteBaseIdx = remoteHistory.startIndex + startOffset
         for i in 0..<sliceLength {
-            let s = Double(remoteHistory[startOffset + i])
+            let s = Double(remoteHistory[remoteBaseIdx + i])
             prefixSum[i + 1] = prefixSum[i] + s
             prefixSq[i + 1] = prefixSq[i] + s * s
         }
 
-        var dots = [Float](repeating: 0, count: windowCount)
+        if dots.count < windowCount {
+            dots = [Float](repeating: 0, count: windowCount)
+        }
         remoteHistory.withUnsafeBufferPointer { remotePtr in
             micCentered.withUnsafeBufferPointer { micPtr in
-                guard let remoteBase = remotePtr.baseAddress, let micBase = micPtr.baseAddress else { return }
-                // Because micCentered is zero-mean, dot(micCentered, r) == dot(micCentered, r - mean(r)).
-                vDSP_conv(
-                    remoteBase.advanced(by: startOffset),
-                    1,
-                    micBase,
-                    1,
-                    &dots,
-                    1,
-                    vDSP_Length(windowCount),
-                    vDSP_Length(frameCount)
-                )
+                dots.withUnsafeMutableBufferPointer { dotsPtr in
+                    guard let remoteBase = remotePtr.baseAddress,
+                          let micBase = micPtr.baseAddress,
+                          let dotsBase = dotsPtr.baseAddress else { return }
+                    // Because micCentered is zero-mean, dot(micCentered, r) == dot(micCentered, r - mean(r)).
+                    vDSP_conv(
+                        remoteBase.advanced(by: startOffset),
+                        1,
+                        micBase,
+                        1,
+                        dotsBase,
+                        1,
+                        vDSP_Length(windowCount),
+                        vDSP_Length(frameCount)
+                    )
+                }
             }
         }
 
@@ -356,21 +419,36 @@ public struct EchoGate: Sendable {
     /// Processes a single microphone frame (typically 20 ms / 320 samples at 16 kHz) through NLMS echo cancellation,
     /// phase-invariant envelope bleed detection, self-calibrating coupling gain, and reverberation hangover.
     public mutating func processMicFrame(mic: [Float], remoteHistory: [Float]) -> [Float] {
+        var out: [Float] = []
+        if processMicFrameSlice(mic: mic[...], remoteHistory: remoteHistory[...], appendTo: &out, directReturnIfUnmodified: true) {
+            return mic
+        }
+        return out
+    }
+
+    /// Returns `true` when `mic` passed through unmodified (and `directReturnIfUnmodified == true` skipped copying to `output`).
+    @discardableResult
+    private mutating func processMicFrameSlice(
+        mic: ArraySlice<Float>,
+        remoteHistory: ArraySlice<Float>,
+        appendTo output: inout [Float],
+        directReturnIfUnmodified: Bool = false
+    ) -> Bool {
         let frameCount = mic.count
         guard frameCount > 0 else {
             lastAnalysis = .passthrough(estimatedCouplingGain: estimatedCouplingGain)
-            return mic
+            return true
         }
 
-        let base = analyzeFrame(mic: mic, remoteHistory: remoteHistory)
+        let base = analyzeFrameMutating(mic: mic, remoteHistory: remoteHistory)
         let remoteActive = base.remoteRMS >= config.remoteActiveRMS
 
         // Update 5 ms subband envelope ring buffers when remoteHistory covers at least the current frame.
         var envCorr: Float = 0
         var envLagSamples = 0
         if remoteHistory.count >= frameCount {
-            let tailStart = remoteHistory.count - frameCount
-            appendEnvelopes(mic: mic, remoteTail: remoteHistory[tailStart..<remoteHistory.count])
+            let tailStart = remoteHistory.endIndex - frameCount
+            appendEnvelopes(mic: mic, remoteTail: remoteHistory[tailStart..<remoteHistory.endIndex])
             if remoteActive {
                 (envCorr, envLagSamples) = computeEnvelopeCorrelation()
             }
@@ -399,14 +477,16 @@ public struct EchoGate: Sendable {
                         estimatedCouplingGain: estimatedCouplingGain
                     )
                     lastAnalysis = hangoverAnalysis
-                    return Self.scaled(mic, by: config.bleedAttenuation)
+                    Self.appendScaled(mic, by: config.bleedAttenuation, to: &output)
+                    return false
                 } else {
                     // User jumped in immediately after remote stopped -> cancel hangover with zero lag.
                     hangoverRemainingFrames = 0
                 }
             }
             lastAnalysis = base
-            return mic
+            if !directReturnIfUnmodified { output.append(contentsOf: mic) }
+            return true
         }
 
         lastActiveRemoteRMS = base.remoteRMS
@@ -434,7 +514,8 @@ public struct EchoGate: Sendable {
                 nlmsERLE: 0,
                 estimatedCouplingGain: estimatedCouplingGain
             )
-            return mic
+            if !directReturnIfUnmodified { output.append(contentsOf: mic) }
+            return true
         }
 
         // Track lag consistency across consecutive frames to anchor NLMS even under heavy phase distortion.
@@ -525,7 +606,7 @@ public struct EchoGate: Sendable {
            base.micToRemoteRatio <= config.maxBleedEnergyRatio,
            acousticEvidence,
            remoteHistory.count >= frameCount + anchor + config.nlmsFilterLength {
-            _ = adaptNLMS(mic: mic, remoteHistory: remoteHistory, anchorLag: anchor)
+            adaptNLMS(mic: mic, remoteHistory: remoteHistory, anchorLag: anchor)
 
             if priorERLE >= 0.35 {
                 nlmsGoodPriorFrames = min(nlmsGoodPriorFrames + 1, 16)
@@ -610,15 +691,17 @@ public struct EchoGate: Sendable {
         lastAnalysis = finalAnalysis
 
         if isBleed {
-            guard config.bleedAttenuation < 0.999 else { return mic }
-            // Prefer attenuating the out-of-sample NLMS residual when frozen weights reduced echo energy.
-            let source: [Float]
-            if let prior = priorEval, priorERLE >= 0.35, prior.rms < base.micRMS {
-                source = prior.residual
-            } else {
-                source = mic
+            guard config.bleedAttenuation < 0.999 else {
+                if !directReturnIfUnmodified { output.append(contentsOf: mic) }
+                return true
             }
-            return Self.scaled(source, by: config.bleedAttenuation)
+            // Prefer attenuating the out-of-sample NLMS residual when frozen weights reduced echo energy.
+            if let prior = priorEval, priorERLE >= 0.35, prior.rms < base.micRMS {
+                Self.appendScaled(prior.residual[...], by: config.bleedAttenuation, to: &output)
+            } else {
+                Self.appendScaled(mic, by: config.bleedAttenuation, to: &output)
+            }
+            return false
         }
 
         // During double-talk after NLMS has cleanly converged, subtract the learned echo while keeping local voice.
@@ -627,11 +710,13 @@ public struct EchoGate: Sendable {
            let cleanPrior = priorEval,
            cleanPrior.rms < base.micRMS * 0.98,
            cleanPrior.rms >= base.micRMS * 0.25 {
-            return cleanPrior.residual
+            output.append(contentsOf: cleanPrior.residual)
+            return false
         }
 
         // Uncorrelated headphone audio or non-bleed speech passes bit-for-bit untouched.
-        return mic
+        if !directReturnIfUnmodified { output.append(contentsOf: mic) }
+        return true
     }
 
     /// Processes an arbitrary-length microphone chunk by slicing into `config.frameSize` (20 ms) frames aligned
@@ -656,18 +741,25 @@ public struct EchoGate: Sendable {
         var offset = 0
         while offset < totalMic {
             let end = min(offset + step, totalMic)
-            let frame = Array(mic[offset..<end])
-            if frame.count < minAnalyzableSamples {
-                output.append(contentsOf: lastAnalysis.gain < 0.999 ? Self.scaled(frame, by: lastAnalysis.gain) : frame)
+            let frameSlice = mic[offset..<end]
+            if frameSlice.count < minAnalyzableSamples {
+                if lastAnalysis.gain < 0.999 {
+                    Self.appendScaled(frameSlice, by: lastAnalysis.gain, to: &output)
+                } else {
+                    output.append(contentsOf: frameSlice)
+                }
             } else {
                 let trailingMic = totalMic - end
                 let remoteEnd = remoteHistory.count - trailingMic
-                if remoteEnd >= frame.count {
-                    let historyStart = max(0, remoteEnd - frame.count - leadSamples)
-                    let historySlice = Array(remoteHistory[historyStart..<remoteEnd])
-                    output.append(contentsOf: processMicFrame(mic: frame, remoteHistory: historySlice))
+                if remoteEnd >= frameSlice.count {
+                    let historyStart = max(0, remoteEnd - frameSlice.count - leadSamples)
+                    processMicFrameSlice(
+                        mic: frameSlice,
+                        remoteHistory: remoteHistory[historyStart..<remoteEnd],
+                        appendTo: &output
+                    )
                 } else {
-                    output.append(contentsOf: frame)
+                    output.append(contentsOf: frameSlice)
                 }
             }
             offset = end
@@ -715,21 +807,23 @@ public struct EchoGate: Sendable {
     }
 
     private func evaluateNLMSPrior(
-        mic: [Float],
-        remoteHistory: [Float],
+        mic: ArraySlice<Float>,
+        remoteHistory: ArraySlice<Float>,
         anchorLag: Int
     ) -> (residual: [Float], rms: Float, erle: Float) {
         let frameCount = mic.count
         let filterLen = config.nlmsFilterLength
         let baseIdx = remoteHistory.count - frameCount - anchorLag - (filterLen - 1)
         guard baseIdx >= 0 else {
-            let rms = Float(sqrt(Self.energy(of: mic) / Double(frameCount)))
-            return (mic, rms, 0)
+            let micArray = Array(mic)
+            let rms = Float(sqrt(Self.energy(of: micArray) / Double(frameCount)))
+            return (micArray, rms, 0)
         }
 
         var residual = [Float](repeating: 0, count: frameCount)
         var residualSqSum: Double = 0
         var micSqSum: Double = 0
+        let micStart = mic.startIndex
 
         remoteHistory.withUnsafeBufferPointer { remotePtr in
             nlmsWeights.withUnsafeBufferPointer { weightPtr in
@@ -738,7 +832,7 @@ public struct EchoGate: Sendable {
                 for n in 0..<frameCount {
                     var predicted: Float = 0
                     vDSP_dotpr(remoteBase.advanced(by: baseIdx + n), 1, weightBase, 1, &predicted, len)
-                    let m = mic[n]
+                    let m = mic[micStart + n]
                     let e = predicted.isFinite ? (m - predicted) : m
                     residual[n] = e
                     residualSqSum += Double(e) * Double(e)
@@ -753,23 +847,18 @@ public struct EchoGate: Sendable {
     }
 
     private mutating func adaptNLMS(
-        mic: [Float],
-        remoteHistory: [Float],
+        mic: ArraySlice<Float>,
+        remoteHistory: ArraySlice<Float>,
         anchorLag: Int
-    ) -> (residual: [Float], rms: Float, erle: Float) {
+    ) {
         let frameCount = mic.count
         let filterLen = config.nlmsFilterLength
         let baseIdx = remoteHistory.count - frameCount - anchorLag - (filterLen - 1)
-        guard baseIdx >= 0 else {
-            let rms = Float(sqrt(Self.energy(of: mic) / Double(frameCount)))
-            return (mic, rms, 0)
-        }
+        guard baseIdx >= 0 else { return }
 
-        var residual = [Float](repeating: 0, count: frameCount)
-        var residualSqSum: Double = 0
-        var micSqSum: Double = 0
         let mu = config.nlmsStepSize
         let eps = config.nlmsRegularization
+        let micStart = mic.startIndex
         var diverged = false
 
         remoteHistory.withUnsafeBufferPointer { remotePtr in
@@ -789,15 +878,12 @@ public struct EchoGate: Sendable {
 
                     var predicted: Float = 0
                     vDSP_dotpr(refStart, 1, weightBase, 1, &predicted, len)
-                    let m = mic[n]
+                    let m = mic[micStart + n]
                     let e = m - predicted
                     if !e.isFinite {
                         diverged = true
                         break
                     }
-                    residual[n] = e
-                    residualSqSum += Double(e) * Double(e)
-                    micSqSum += Double(m) * Double(m)
 
                     if refEnergy > 1e-7 {
                         var step = mu * e / (refEnergy + eps)
@@ -817,18 +903,14 @@ public struct EchoGate: Sendable {
             nlmsConverged = false
             nlmsGoodPriorFrames = 0
             nlmsWeightNorm = 0
-            let rms = Float(sqrt(Self.energy(of: mic) / Double(frameCount)))
-            return (mic, rms, 0)
+            return
         }
 
         hasNonZeroWeights = weightEnergy > 1e-12
         nlmsWeightNorm = sqrt(max(0, weightEnergy))
-        let rms = Float(sqrt(residualSqSum / Double(frameCount)))
-        let erle: Float = micSqSum > 1e-12 ? Float(max(-1.0, min(1.0, 1.0 - residualSqSum / micSqSum))) : 0
-        return (residual, rms, erle)
     }
 
-    private mutating func appendEnvelopes(mic: [Float], remoteTail: ArraySlice<Float>) {
+    private mutating func appendEnvelopes(mic: ArraySlice<Float>, remoteTail: ArraySlice<Float>) {
         let subLen = max(16, config.sampleRate / 200) // 5 ms = 80 samples at 16 kHz
         let count = min(mic.count, remoteTail.count)
         guard count >= subLen else { return }
@@ -837,9 +919,10 @@ public struct EchoGate: Sendable {
         let maxRemoteHistory = Self.envelopeHistoryCapacity + maxLagSubs
 
         var pos = 0
+        let micBase = mic.startIndex
         let remoteBase = remoteTail.startIndex
         while pos + subLen <= count {
-            micEnvHistory.append(Self.subbandEnvelope(mic[pos..<(pos + subLen)]))
+            micEnvHistory.append(Self.subbandEnvelope(mic[(micBase + pos)..<(micBase + pos + subLen)]))
             remoteEnvHistory.append(Self.subbandEnvelope(remoteTail[(remoteBase + pos)..<(remoteBase + pos + subLen)]))
             pos += subLen
         }
@@ -850,6 +933,48 @@ public struct EchoGate: Sendable {
         if remoteEnvHistory.count > maxRemoteHistory {
             remoteEnvHistory.removeFirst(remoteEnvHistory.count - maxRemoteHistory)
         }
+    }
+
+    private struct BandStats {
+        let mean: Double
+        let variance: Double
+        let valid: Bool
+    }
+
+    private static func computeMicBandStats(
+        mic: [SubbandEnvelope],
+        start: Int,
+        count: Int
+    ) -> (full: BandStats, low: BandStats, high: BandStats) {
+        let invN = 1.0 / Double(count)
+        var sumF = 0.0, sumL = 0.0, sumH = 0.0
+        for i in 0..<count {
+            let e = mic[start + i]
+            sumF += Double(e.full)
+            sumL += Double(e.low)
+            sumH += Double(e.high)
+        }
+        let meanF = sumF * invN
+        let meanL = sumL * invN
+        let meanH = sumH * invN
+        var varF = 0.0, varL = 0.0, varH = 0.0
+        for i in 0..<count {
+            let e = mic[start + i]
+            let df = Double(e.full) - meanF
+            let dl = Double(e.low) - meanL
+            let dh = Double(e.high) - meanH
+            varF += df * df
+            varL += dl * dl
+            varH += dh * dh
+        }
+        let validF = meanF > 1e-5 && sqrt(varF * invN) / meanF >= 0.04
+        let validL = meanL > 1e-5 && sqrt(varL * invN) / meanL >= 0.04
+        let validH = meanH > 1e-5 && sqrt(varH * invN) / meanH >= 0.04
+        return (
+            BandStats(mean: meanF, variance: varF, valid: validF),
+            BandStats(mean: meanL, variance: varL, valid: validL),
+            BandStats(mean: meanH, variance: varH, valid: validH)
+        )
     }
 
     private func computeEnvelopeCorrelation() -> (corr: Float, lagSamples: Int) {
@@ -866,35 +991,61 @@ public struct EchoGate: Sendable {
         let micStart = micEnvHistory.count - windowLen
         let remEnd = remoteEnvHistory.count
 
+        // Precompute lag-invariant mic band means/variances once instead of repeating 25x per frame.
+        let micStats = Self.computeMicBandStats(mic: micEnvHistory, start: micStart, count: windowLen)
+        guard micStats.full.valid || micStats.low.valid || micStats.high.valid else {
+            return (0, 0)
+        }
+
+        let invN = 1.0 / Double(windowLen)
         var bestCorr: Float = 0
         var bestLagSubs = 0
 
         for lag in 0...maxLagSubs {
             let remStart = remEnd - windowLen - lag
-            let fullCorr = Self.positiveEnvelopePearson(
-                mic: micEnvHistory,
-                micStart: micStart,
-                rem: remoteEnvHistory,
-                remStart: remStart,
-                count: windowLen,
-                keyPath: \.full
-            )
-            let lowCorr = Self.positiveEnvelopePearson(
-                mic: micEnvHistory,
-                micStart: micStart,
-                rem: remoteEnvHistory,
-                remStart: remStart,
-                count: windowLen,
-                keyPath: \.low
-            )
-            let highCorr = Self.positiveEnvelopePearson(
-                mic: micEnvHistory,
-                micStart: micStart,
-                rem: remoteEnvHistory,
-                remStart: remStart,
-                count: windowLen,
-                keyPath: \.high
-            )
+            var sumYF = 0.0, sumYL = 0.0, sumYH = 0.0
+            for i in 0..<windowLen {
+                let r = remoteEnvHistory[remStart + i]
+                sumYF += Double(r.full)
+                sumYL += Double(r.low)
+                sumYH += Double(r.high)
+            }
+            let meanYF = sumYF * invN
+            let meanYL = sumYL * invN
+            let meanYH = sumYH * invN
+
+            let evalF = micStats.full.valid && meanYF > 1e-5
+            let evalL = micStats.low.valid && meanYL > 1e-5
+            let evalH = micStats.high.valid && meanYH > 1e-5
+            if !evalF && !evalL && !evalH { continue }
+
+            var covF = 0.0, varYF = 0.0
+            var covL = 0.0, varYL = 0.0
+            var covH = 0.0, varYH = 0.0
+            for i in 0..<windowLen {
+                let m = micEnvHistory[micStart + i]
+                let r = remoteEnvHistory[remStart + i]
+                if evalF {
+                    let dy = Double(r.full) - meanYF
+                    covF += (Double(m.full) - micStats.full.mean) * dy
+                    varYF += dy * dy
+                }
+                if evalL {
+                    let dy = Double(r.low) - meanYL
+                    covL += (Double(m.low) - micStats.low.mean) * dy
+                    varYL += dy * dy
+                }
+                if evalH {
+                    let dy = Double(r.high) - meanYH
+                    covH += (Double(m.high) - micStats.high.mean) * dy
+                    varYH += dy * dy
+                }
+            }
+
+            let fullCorr = evalF ? Self.finishPearson(cov: covF, varX: micStats.full.variance, varY: varYF, meanY: meanYF, invN: invN) : 0
+            let lowCorr = evalL ? Self.finishPearson(cov: covL, varX: micStats.low.variance, varY: varYL, meanY: meanYL, invN: invN) : 0
+            let highCorr = evalH ? Self.finishPearson(cov: covH, varX: micStats.high.variance, varY: varYH, meanY: meanYH, invN: invN) : 0
+
             // Require agreement across full, low, and high bands at the same lag so independent headphone speakers
             // with coincidental broadband loudness never trip the phase-invariant bleed detector.
             let subbandMin = min(lowCorr, highCorr)
@@ -908,6 +1059,16 @@ public struct EchoGate: Sendable {
         }
 
         return (bestCorr, bestLagSubs * subLen)
+    }
+
+    @inline(__always)
+    private static func finishPearson(cov: Double, varX: Double, varY: Double, meanY: Double, invN: Double) -> Float {
+        guard cov > 0 else { return 0 }
+        let stdY = sqrt(varY * invN)
+        guard stdY / meanY >= 0.04 else { return 0 }
+        let denom = sqrt(varX * varY)
+        guard denom > 1e-12 else { return 0 }
+        return Float(min(1.0, max(0.0, cov / denom)))
     }
 
     private static func subbandEnvelope(_ slice: ArraySlice<Float>) -> SubbandEnvelope {
@@ -933,49 +1094,24 @@ public struct EchoGate: Sendable {
         )
     }
 
-    private static func positiveEnvelopePearson(
-        mic: [SubbandEnvelope],
-        micStart: Int,
-        rem: [SubbandEnvelope],
-        remStart: Int,
-        count: Int,
-        keyPath: KeyPath<SubbandEnvelope, Float>
-    ) -> Float {
-        var sumX: Double = 0
-        var sumY: Double = 0
-        for i in 0..<count {
-            sumX += Double(mic[micStart + i][keyPath: keyPath])
-            sumY += Double(rem[remStart + i][keyPath: keyPath])
-        }
-        let invN = 1.0 / Double(count)
-        let meanX = sumX * invN
-        let meanY = sumY * invN
-        guard meanX > 1e-5, meanY > 1e-5 else { return 0 }
-
-        var cov: Double = 0
-        var varX: Double = 0
-        var varY: Double = 0
-        for i in 0..<count {
-            let dx = Double(mic[micStart + i][keyPath: keyPath]) - meanX
-            let dy = Double(rem[remStart + i][keyPath: keyPath]) - meanY
-            cov += dx * dy
-            varX += dx * dx
-            varY += dy * dy
-        }
-        // Require real envelope modulation (coeff of variation >= 4%) so flat noise never correlates spuriously.
-        let stdX = sqrt(varX * invN)
-        let stdY = sqrt(varY * invN)
-        guard stdX / meanX >= 0.04, stdY / meanY >= 0.04, cov > 0 else { return 0 }
-        let denom = sqrt(varX * varY)
-        guard denom > 1e-12 else { return 0 }
-        return Float(min(1.0, max(0.0, cov / denom)))
-    }
-
     private static func scaled(_ samples: [Float], by factor: Float) -> [Float] {
         var output = [Float](repeating: 0, count: samples.count)
         var gain = factor
         vDSP_vsmul(samples, 1, &gain, &output, 1, vDSP_Length(samples.count))
         return output
+    }
+
+    private static func appendScaled(_ slice: ArraySlice<Float>, by factor: Float, to output: inout [Float]) {
+        guard !slice.isEmpty else { return }
+        let startCount = output.count
+        output.append(contentsOf: repeatElement(Float(0), count: slice.count))
+        var gain = factor
+        slice.withUnsafeBufferPointer { srcPtr in
+            output.withUnsafeMutableBufferPointer { dstPtr in
+                guard let srcBase = srcPtr.baseAddress, let dstBase = dstPtr.baseAddress else { return }
+                vDSP_vsmul(srcBase, 1, &gain, dstBase.advanced(by: startCount), 1, vDSP_Length(slice.count))
+            }
+        }
     }
 
     // MARK: - Layer 2: Word-Level Transcript Span Echo Stripping

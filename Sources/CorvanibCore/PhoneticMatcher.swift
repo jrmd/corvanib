@@ -429,20 +429,26 @@ public enum PhoneticMatcher {
         let m = a.count, n = b.count
         if m == 0 { return n }
         if n == 0 { return m }
-        var d = Array(repeating: Array(repeating: 0, count: n + 1), count: m + 1)
-        for i in 0...m { d[i][0] = i }
-        for j in 0...n { d[0][j] = j }
+        var prevPrev = Array(repeating: 0, count: n + 1)
+        var prev = Array(0...n)
+        var curr = Array(repeating: 0, count: n + 1)
         for i in 1...m {
+            curr[0] = i
+            let ai = a[i - 1]
+            let aPrev = i > 1 ? a[i - 2] : ai
             for j in 1...n {
-                let cost = a[i - 1] == b[j - 1] ? 0 : 1
-                var best = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
-                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                    best = min(best, d[i - 2][j - 2] + 1)
+                let bj = b[j - 1]
+                let cost = ai == bj ? 0 : 1
+                var best = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+                if i > 1 && j > 1 && ai == b[j - 2] && aPrev == bj {
+                    best = min(best, prevPrev[j - 2] + 1)
                 }
-                d[i][j] = best
+                curr[j] = best
             }
+            swap(&prevPrev, &prev)
+            swap(&prev, &curr)
         }
-        return d[m][n]
+        return prev[n]
     }
 
     public static func normalizedSimilarity(_ lhs: String, _ rhs: String) -> Double {
@@ -468,7 +474,7 @@ public enum PhoneticMatcher {
         }
 
         // Preserve intentional plurals like "Corvanibs" when the target doesn't end in "s".
-        if t.hasSuffix("s") && !g.hasSuffix("s") && String(t.dropLast()) == g {
+        if t.hasSuffix("s") && !g.hasSuffix("s") && t.dropLast() == g[...] {
             return nil
         }
 
@@ -477,23 +483,45 @@ public enum PhoneticMatcher {
 
         let tCode = doubleMetaphone(t)
         let gCode = doubleMetaphone(g)
+        return matchScoreFromPrecomputed(token: token, foldedToken: t, tokenCode: tCode, target: target, foldedTarget: g, targetCode: gCode)
+    }
+
+    private static func matchScoreFromPrecomputed(
+        token: String,
+        foldedToken t: String,
+        tokenCode tCode: PhoneticCode,
+        target: String,
+        foldedTarget g: String,
+        targetCode gCode: PhoneticCode
+    ) -> Double? {
+        if t == g {
+            return token == target ? nil : 1.0
+        }
+        if t.hasSuffix("s") && !g.hasSuffix("s") && t.dropLast() == g[...] {
+            return nil
+        }
+        let maxLen = max(t.count, g.count)
+        guard abs(t.count - g.count) <= max(2, maxLen / 3) else { return nil }
         guard !tCode.primary.isEmpty, !gCode.primary.isEmpty else { return nil }
 
         let (phoneticDist, phoneticMaxLen, sameInitial) = bestPhoneticPair(tCode, gCode)
         guard sameInitial else { return nil }
 
-        let editDist = damerauLevenshteinDistance(t, g)
-        let charSim = 1.0 - Double(editDist) / Double(maxLen)
-
         if phoneticDist == 0 {
+            let editDist = damerauLevenshteinDistance(t, g)
+            let charSim = 1.0 - Double(editDist) / Double(maxLen)
             let minSim = maxLen <= 4 ? 0.75 : 0.65
             guard charSim >= minSim else { return nil }
             return 0.5 + 0.5 * charSim
         }
 
-        if phoneticDist == 1 && phoneticMaxLen >= 4 && t.count >= 6 && g.count >= 6 && editDist <= 2 {
+        if phoneticDist == 1 && phoneticMaxLen >= 4 && t.count >= 6 && g.count >= 6 {
             let phoneticSim = 1.0 - Double(phoneticDist) / Double(phoneticMaxLen)
-            guard charSim >= 0.75, phoneticSim >= 0.75 else { return nil }
+            guard phoneticSim >= 0.75 else { return nil }
+            let editDist = damerauLevenshteinDistance(t, g)
+            guard editDist <= 2 else { return nil }
+            let charSim = 1.0 - Double(editDist) / Double(maxLen)
+            guard charSim >= 0.75 else { return nil }
             return 0.45 * phoneticSim + 0.55 * charSim
         }
 
@@ -504,6 +532,7 @@ public enum PhoneticMatcher {
 
     private struct WordToken {
         let text: String
+        let folded: String
         let range: NSRange
         let hasValidLetters: Bool
         /// True when separated from the previous token by horizontal spaces only (no punctuation or newline).
@@ -515,8 +544,81 @@ public enum PhoneticMatcher {
     private struct FuzzyTarget {
         let entryIndex: Int
         let words: [String]
+        let foldedWords: [String]
+        let wordCodes: [PhoneticCode]
         let joined: String
+        let joinedCode: PhoneticCode
         let replacement: String
+    }
+
+    private struct CachedTargetIndex {
+        let targets: [FuzzyTarget]
+        let multiWordByCount: [(count: Int, targets: [FuzzyTarget])]
+        let singleWordTargets: [FuzzyTarget]
+        let singleWordByInitial: [Character: [FuzzyTarget]]
+        let compoundByInitial: [Character: [FuzzyTarget]]
+        let exactReplacements: Set<String>
+    }
+
+    private static let indexCacheLock = NSLock()
+    private static var cachedEntriesKey: [DictionaryEntry] = []
+    private static var cachedTargetIndex: CachedTargetIndex?
+
+    private static func targetIndex(for entries: [DictionaryEntry]) -> CachedTargetIndex {
+        indexCacheLock.lock()
+        if let cached = cachedTargetIndex, cachedEntriesKey == entries {
+            indexCacheLock.unlock()
+            return cached
+        }
+        indexCacheLock.unlock()
+
+        let targets = buildTargets(from: entries)
+        let multiWord = targets.filter { $0.words.count >= 2 }
+        let distinctCounts = Array(Set(multiWord.map { $0.words.count })).sorted(by: >)
+        let multiWordByCount = distinctCounts.map { count in
+            (count: count, targets: multiWord.filter { $0.words.count == count })
+        }
+
+        let singleWordTargets = targets.filter { $0.words.count == 1 }
+        var singleByInitial: [Character: [FuzzyTarget]] = [:]
+        var compoundByInitial: [Character: [FuzzyTarget]] = [:]
+        for target in singleWordTargets {
+            let code = target.wordCodes[0]
+            if let p = code.primary.first {
+                singleByInitial[p, default: []].append(target)
+                if target.joined.count >= 6 {
+                    compoundByInitial[p, default: []].append(target)
+                }
+            }
+            if let a = code.alternate.first, a != code.primary.first {
+                singleByInitial[a, default: []].append(target)
+                if target.joined.count >= 6 {
+                    compoundByInitial[a, default: []].append(target)
+                }
+            }
+        }
+
+        let exactReplacements = Set(
+            entries
+                .filter { $0.enabled && !$0.isSnippet }
+                .map { $0.replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        )
+
+        let built = CachedTargetIndex(
+            targets: targets,
+            multiWordByCount: multiWordByCount,
+            singleWordTargets: singleWordTargets,
+            singleWordByInitial: singleByInitial,
+            compoundByInitial: compoundByInitial,
+            exactReplacements: exactReplacements
+        )
+
+        indexCacheLock.lock()
+        cachedEntriesKey = entries
+        cachedTargetIndex = built
+        indexCacheLock.unlock()
+        return built
     }
 
     /// Finds high-confidence phonetic near-matches in `text` that do not overlap `occupied` exact matches.
@@ -529,17 +631,9 @@ public enum PhoneticMatcher {
         let tokens = tokenize(text)
         guard !tokens.isEmpty else { return [] }
 
-        let targets = buildTargets(from: entries)
-        guard !targets.isEmpty else { return [] }
-
-        // Protect any span that already matches an enabled spelling's replacement verbatim so
-        // phonetically similar sibling entries (e.g. "Stefan" vs "Stephan") never overwrite each other.
-        let exactReplacements = Set(
-            entries
-                .filter { $0.enabled && !$0.isSnippet }
-                .map { $0.replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-        )
+        let index = targetIndex(for: entries)
+        guard !index.targets.isEmpty else { return [] }
+        let exactReplacements = index.exactReplacements
 
         var allOccupied = occupied
         var results: [(range: NSRange, replacement: String)] = []
@@ -551,30 +645,25 @@ public enum PhoneticMatcher {
         }
 
         // 1. Multi-word phrase targets (longest word count first).
-        let multiWordTargets = targets.filter { $0.words.count >= 2 }
-        let distinctCounts = Array(Set(multiWordTargets.map { $0.words.count })).sorted(by: >)
-        for count in distinctCounts where tokens.count >= count {
-            let group = multiWordTargets.filter { $0.words.count == count }
+        for (count, group) in index.multiWordByCount where tokens.count >= count {
             for start in 0...(tokens.count - count) {
                 guard windowIsContiguous(tokens, start: start, count: count) else { continue }
                 let span = unionRange(tokens[start].range, tokens[start + count - 1].range)
                 guard !overlaps(allOccupied, span) else { continue }
-                let window = Array(tokens[start..<(start + count)])
+                let window = tokens[start..<(start + count)]
                 let windowText = window.map(\.text).joined(separator: " ")
                 if exactReplacements.contains(windowText) {
                     insert((span, windowText), into: &allOccupied)
                     continue
                 }
-                if let best = bestMultiWordMatch(window: window, targets: group) {
+                if let best = bestMultiWordMatch(window: window, windowText: windowText, targets: group) {
                     claim(span, replacement: best.replacement)
                 }
             }
         }
 
         // 2. Single-word targets matched against 2-word ASR splits (e.g. "corva nip" -> "Corvanib").
-        let singleWordTargets = targets.filter { $0.words.count == 1 }
-        let compoundTargets = singleWordTargets.filter { $0.joined.count >= 6 }
-        if !compoundTargets.isEmpty && tokens.count >= 2 {
+        if !index.compoundByInitial.isEmpty && tokens.count >= 2 {
             for start in 0..<(tokens.count - 1) {
                 let first = tokens[start], second = tokens[start + 1]
                 guard second.spaceAfterPrevious, first.hasValidLetters, second.hasValidLetters else { continue }
@@ -584,29 +673,52 @@ public enum PhoneticMatcher {
                 guard !overlaps(allOccupied, span) else { continue }
                 if exactReplacements.contains(first.text) || exactReplacements.contains(second.text) { continue }
                 // Require at least one half to be non-common so normal English pairs ("tail end", "fast app", "in vision") stay untouched.
-                let firstCommon = isCommonEnglishWord(foldLower(first.text))
-                let secondCommon = isCommonEnglishWord(foldLower(second.text))
+                let firstCommon = isCommonEnglishWord(first.folded)
+                let secondCommon = isCommonEnglishWord(second.folded)
                 guard !(firstCommon && secondCommon) else { continue }
-                let combined = first.text + second.text
-                if let best = bestCompoundMatch(combined: combined, targets: compoundTargets) {
+                let combinedFolded = first.folded + second.folded
+                if let best = bestCompoundMatch(combinedFolded: combinedFolded, targetsByInitial: index.compoundByInitial) {
                     claim(span, replacement: best.replacement)
                 }
             }
         }
 
         // 3. Single-word phonetic matches.
-        if !singleWordTargets.isEmpty {
+        if !index.singleWordByInitial.isEmpty {
             for token in tokens {
                 guard token.hasValidLetters, !token.followedByContractionT else { continue }
-                guard token.text.count >= minimumWordLength else { continue }
+                let t = token.folded
+                guard t.count >= minimumWordLength else { continue }
+                guard !isCommonEnglishWord(t) else { continue }
                 guard !overlaps(allOccupied, token.range) else { continue }
                 guard !exactReplacements.contains(token.text) else { continue }
+
+                let tCode = doubleMetaphone(t)
+                guard let pFirst = tCode.primary.first else { continue }
+
                 var bestMatch: (score: Double, entryIndex: Int, replacement: String)?
-                for target in singleWordTargets {
-                    guard let score = matchScore(token: token.text, target: target.words[0]) else { continue }
-                    if bestMatch == nil || score > bestMatch!.score || (score == bestMatch!.score && target.entryIndex < bestMatch!.entryIndex) {
-                        bestMatch = (score, target.entryIndex, target.replacement)
+                func scan(_ candidates: [FuzzyTarget]) {
+                    for target in candidates {
+                        guard target.foldedWords[0].count >= minimumWordLength else { continue }
+                        guard let score = matchScoreFromPrecomputed(
+                            token: token.text,
+                            foldedToken: t,
+                            tokenCode: tCode,
+                            target: target.words[0],
+                            foldedTarget: target.foldedWords[0],
+                            targetCode: target.wordCodes[0]
+                        ) else { continue }
+                        if bestMatch == nil || score > bestMatch!.score || (score == bestMatch!.score && target.entryIndex < bestMatch!.entryIndex) {
+                            bestMatch = (score, target.entryIndex, target.replacement)
+                        }
                     }
+                }
+
+                if let bucket = index.singleWordByInitial[pFirst] {
+                    scan(bucket)
+                }
+                if let aFirst = tCode.alternate.first, aFirst != pFirst, let bucket = index.singleWordByInitial[aFirst] {
+                    scan(bucket)
                 }
                 if let bestMatch, token.text != bestMatch.replacement {
                     claim(token.range, replacement: bestMatch.replacement)
@@ -635,7 +747,18 @@ public enum PhoneticMatcher {
                 guard foldedWords.allSatisfy({ !$0.isEmpty && isPureLetters($0) }) else { return }
                 let key = foldedWords.joined(separator: " ")
                 guard seen.insert(key).inserted else { return }
-                targets.append(FuzzyTarget(entryIndex: index, words: words, joined: foldedWords.joined(), replacement: replacement))
+                let wordCodes = foldedWords.map { doubleMetaphone($0) }
+                let joined = foldedWords.joined()
+                let joinedCode = words.count == 1 ? wordCodes[0] : doubleMetaphone(joined)
+                targets.append(FuzzyTarget(
+                    entryIndex: index,
+                    words: words,
+                    foldedWords: foldedWords,
+                    wordCodes: wordCodes,
+                    joined: joined,
+                    joinedCode: joinedCode,
+                    replacement: replacement
+                ))
             }
 
             appendTarget(replacement)
@@ -646,10 +769,11 @@ public enum PhoneticMatcher {
         return targets
     }
 
-    private static func bestMultiWordMatch(window: [WordToken], targets: [FuzzyTarget]) -> (score: Double, entryIndex: Int, replacement: String)? {
+    private static func bestMultiWordMatch(window: ArraySlice<WordToken>, windowText: String, targets: [FuzzyTarget]) -> (score: Double, entryIndex: Int, replacement: String)? {
         guard window.allSatisfy({ $0.hasValidLetters && !$0.followedByContractionT }) else { return nil }
-        let windowText = window.map(\.text).joined(separator: " ")
         var best: (score: Double, entryIndex: Int, replacement: String)?
+        var windowCodes: [PhoneticCode?]? = nil
+        var windowCommon: [Bool]? = nil
 
         for target in targets {
             guard target.words.count == window.count else { continue }
@@ -659,19 +783,52 @@ public enum PhoneticMatcher {
             var matchedAll = true
             var changedAnyWord = false
 
-            for (tok, tgt) in zip(window, target.words) {
-                let tFold = foldLower(tok.text)
-                let gFold = foldLower(tgt)
-                if tFold == gFold {
+            var idx = 0
+            for tok in window {
+                let gFold = target.foldedWords[idx]
+                let tgt = target.words[idx]
+                if tok.folded == gFold {
                     totalScore += 1.0
                     if tok.text != tgt { changedAnyWord = true }
-                } else if let score = matchScore(token: tok.text, target: tgt) {
-                    totalScore += score
-                    changedAnyWord = true
                 } else {
-                    matchedAll = false
-                    break
+                    guard tok.folded.count >= minimumWordLength, gFold.count >= minimumWordLength else {
+                        matchedAll = false
+                        break
+                    }
+                    if windowCommon == nil {
+                        windowCommon = window.map { isCommonEnglishWord($0.folded) }
+                    }
+                    guard !(windowCommon![idx]) else {
+                        matchedAll = false
+                        break
+                    }
+                    if windowCodes == nil {
+                        windowCodes = Array(repeating: nil, count: window.count)
+                    }
+                    let tCode: PhoneticCode
+                    if let existing = windowCodes![idx] {
+                        tCode = existing
+                    } else {
+                        let computed = doubleMetaphone(tok.folded)
+                        windowCodes![idx] = computed
+                        tCode = computed
+                    }
+                    if let score = matchScoreFromPrecomputed(
+                        token: tok.text,
+                        foldedToken: tok.folded,
+                        tokenCode: tCode,
+                        target: tgt,
+                        foldedTarget: gFold,
+                        targetCode: target.wordCodes[idx]
+                    ) {
+                        totalScore += score
+                        changedAnyWord = true
+                    } else {
+                        matchedAll = false
+                        break
+                    }
                 }
+                idx += 1
             }
             guard matchedAll, changedAnyWord else { continue }
             let avg = totalScore / Double(window.count)
@@ -682,27 +839,33 @@ public enum PhoneticMatcher {
         return best
     }
 
-    private static func bestCompoundMatch(combined: String, targets: [FuzzyTarget]) -> (score: Double, entryIndex: Int, replacement: String)? {
-        let t = foldLower(combined)
+    private static func bestCompoundMatch(combinedFolded t: String, targetsByInitial: [Character: [FuzzyTarget]]) -> (score: Double, entryIndex: Int, replacement: String)? {
         guard t.count >= 6, isPureLetters(t), !isCommonEnglishWord(t) else { return nil }
         let tCode = doubleMetaphone(t)
-        guard !tCode.primary.isEmpty else { return nil }
+        guard let pFirst = tCode.primary.first else { return nil }
 
         var best: (score: Double, entryIndex: Int, replacement: String)?
-        for target in targets {
-            let g = target.joined
-            guard g.count >= 6 else { continue }
-            let maxLen = max(t.count, g.count)
-            guard abs(t.count - g.count) <= max(2, maxLen / 3) else { continue }
-            let gCode = doubleMetaphone(g)
-            let (phoneticDist, _, sameInitial) = bestPhoneticPair(tCode, gCode)
-            guard sameInitial, phoneticDist == 0 else { continue }
-            let charSim = normalizedSimilarity(t, g)
-            guard charSim >= 0.75 else { continue }
-            let score = 0.5 + 0.5 * charSim
-            if best == nil || score > best!.score || (score == best!.score && target.entryIndex < best!.entryIndex) {
-                best = (score, target.entryIndex, target.replacement)
+        func scan(_ candidates: [FuzzyTarget]) {
+            for target in candidates {
+                let g = target.joined
+                guard g.count >= 6 else { continue }
+                let maxLen = max(t.count, g.count)
+                guard abs(t.count - g.count) <= max(2, maxLen / 3) else { continue }
+                let (phoneticDist, _, sameInitial) = bestPhoneticPair(tCode, target.joinedCode)
+                guard sameInitial, phoneticDist == 0 else { continue }
+                let charSim = normalizedSimilarity(t, g)
+                guard charSim >= 0.75 else { continue }
+                let score = 0.5 + 0.5 * charSim
+                if best == nil || score > best!.score || (score == best!.score && target.entryIndex < best!.entryIndex) {
+                    best = (score, target.entryIndex, target.replacement)
+                }
             }
+        }
+        if let bucket = targetsByInitial[pFirst] {
+            scan(bucket)
+        }
+        if let aFirst = tCode.alternate.first, aFirst != pFirst, let bucket = targetsByInitial[aFirst] {
+            scan(bucket)
         }
         return best
     }
@@ -757,6 +920,7 @@ public enum PhoneticMatcher {
             let valid = !folded.isEmpty && isPureLetters(folded)
             tokens.append(WordToken(
                 text: piece,
+                folded: folded,
                 range: range,
                 hasValidLetters: valid,
                 spaceAfterPrevious: spaceAfterPrevious,
@@ -786,13 +950,42 @@ public enum PhoneticMatcher {
         return (bestDist, bestMaxLen, bestSameInitial)
     }
 
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
     private static func foldASCII(_ word: String) -> String {
-        let folded = word.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX")).uppercased()
+        var isAllASCII = true
+        for b in word.utf8 where b >= 128 { isAllASCII = false; break }
+        if isAllASCII {
+            var bytes: [UInt8] = []
+            bytes.reserveCapacity(word.utf8.count)
+            for b in word.utf8 {
+                if b >= 65 && b <= 90 {
+                    bytes.append(b)
+                } else if b >= 97 && b <= 122 {
+                    bytes.append(b - 32)
+                }
+            }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        let folded = word.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: posixLocale).uppercased()
         return String(folded.unicodeScalars.filter { $0.value >= 65 && $0.value <= 90 })
     }
 
     private static func foldLower(_ word: String) -> String {
-        word.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
+        var isAllASCII = true
+        for b in word.utf8 where b >= 128 { isAllASCII = false; break }
+        if isAllASCII {
+            var hasUpper = false
+            for b in word.utf8 where b >= 65 && b <= 90 { hasUpper = true; break }
+            if !hasUpper { return word }
+            var bytes: [UInt8] = []
+            bytes.reserveCapacity(word.utf8.count)
+            for b in word.utf8 {
+                bytes.append((b >= 65 && b <= 90) ? (b + 32) : b)
+            }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        return word.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: posixLocale).lowercased()
     }
 
     private static func isPureLetters(_ word: String) -> Bool {

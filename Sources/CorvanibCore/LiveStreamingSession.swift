@@ -497,7 +497,14 @@ public final class LiveRollingTranscriptionSession: @unchecked Sendable {
                             }
                             let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard !trimmed.isEmpty else { continue }
-                            let languageContext = committedRaw.isEmpty ? trimmed : (committedRaw + " " + trimmed)
+                            let languageContext: String
+                            if committedRaw.isEmpty {
+                                languageContext = trimmed
+                            } else if committedRaw.count <= 420 {
+                                languageContext = committedRaw + " " + trimmed
+                            } else {
+                                languageContext = String(committedRaw.suffix(420)) + " " + trimmed
+                            }
                             guard let refinedTail = await refiner.refineSegment(trimmed, languageContext: languageContext) else {
                                 continue
                             }

@@ -69,10 +69,15 @@ public enum MeetingMarkdownCodec {
         let id = frontmatter.id
             ?? fileURL.map(deterministicUUID(for:))
             ?? UUID()
-        let fileDate = fileURL.flatMap {
-            try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        let date: Date
+        if let fmDate = frontmatter.date {
+            date = fmDate
+        } else {
+            let fileDate = fileURL.flatMap {
+                try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            }
+            date = fileDate ?? Date()
         }
-        let date = frontmatter.date ?? fileDate ?? Date()
 
         var participants = frontmatter.participants
         var bodyStart = 0
@@ -527,27 +532,44 @@ public enum MeetingMarkdownCodec {
         return id
     }
 
+    private static let dateFormatterLock = NSLock()
+    private static let isoStandardFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+    private static let isoFractionalFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let dayOnlyFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
     private static func formatISO8601(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.string(from: date)
+        dateFormatterLock.withLock {
+            isoStandardFormatter.string(from: date)
+        }
     }
 
     private static func parseISO8601(_ string: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: string) { return date }
-
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        if let date = standard.date(from: string) { return date }
-
-        let dayOnly = DateFormatter()
-        dayOnly.locale = Locale(identifier: "en_US_POSIX")
-        dayOnly.timeZone = TimeZone(secondsFromGMT: 0)
-        dayOnly.dateFormat = "yyyy-MM-dd"
-        return dayOnly.date(from: string)
+        dateFormatterLock.withLock {
+            if string.contains(".") {
+                if let date = isoFractionalFormatter.date(from: string) { return date }
+            }
+            if let date = isoStandardFormatter.date(from: string) { return date }
+            if !string.contains(".") {
+                if let date = isoFractionalFormatter.date(from: string) { return date }
+            }
+            return dayOnlyFormatter.date(from: string)
+        }
     }
 
     private static func normalizeNewlines(_ text: String) -> String {

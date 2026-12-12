@@ -4,10 +4,20 @@ import Foundation
 public final class NoteStore: @unchecked Sendable {
     public static let folderDefaultsKey = "quillNotesFolder"
 
+    private struct CachedNoteEntry {
+        let inode: UInt64
+        let size: Int64
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let summary: NoteSummary
+        let body: String
+    }
+
     private let lock = NSLock()
     private let defaultDirectory: URL?
     private let userDefaults: UserDefaults
     private let fileManager: FileManager
+    private var fileCache: [String: CachedNoteEntry] = [:]
 
     public init(
         defaultDirectory: URL? = nil,
@@ -63,9 +73,13 @@ public final class NoteStore: @unchecked Sendable {
     }
 
     /// Loads summaries and a full-text lookup dictionary (keyed by note ID) in a single pass for fast sidebar search.
+    /// Uses per-file `(inode, size, mtime)` caching so unchanged `.md` files are not re-read or re-parsed on reloads.
     public func listNotesWithFullText() throws -> (summaries: [NoteSummary], fullTextByID: [UUID: String]) {
         let dir = directory
-        guard fileManager.fileExists(atPath: dir.path) else { return ([], [:]) }
+        guard fileManager.fileExists(atPath: dir.path) else {
+            lock.withLock { fileCache.removeAll(keepingCapacity: false) }
+            return ([], [:])
+        }
 
         let keys: [URLResourceKey] = [.isRegularFileKey, .creationDateKey, .contentModificationDateKey]
         let items = try fileManager.contentsOfDirectory(
@@ -74,21 +88,53 @@ public final class NoteStore: @unchecked Sendable {
             options: [.skipsHiddenFiles]
         )
 
+        let existingCache = lock.withLock { fileCache }
+        var nextCache: [String: CachedNoteEntry] = [:]
+        nextCache.reserveCapacity(items.count)
+
         var summaries: [NoteSummary] = []
         var fullTextByID: [UUID: String] = [:]
         summaries.reserveCapacity(items.count)
         fullTextByID.reserveCapacity(items.count)
 
         for url in items where url.pathExtension.lowercased() == "md" {
-            let values = try? url.resourceValues(forKeys: Set(keys))
-            guard values?.isRegularFile == true else { continue }
+            let path = url.path
+            var st = Darwin.stat()
+            guard stat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { continue }
+            let inode = UInt64(st.st_ino)
+            let size = Int64(st.st_size)
+            let mtimeSec = st.st_mtimespec.tv_sec
+            let mtimeNsec = st.st_mtimespec.tv_nsec
+
+            if let cached = existingCache[path],
+               cached.inode == inode,
+               cached.size == size,
+               cached.mtimeSec == mtimeSec,
+               cached.mtimeNsec == mtimeNsec {
+                nextCache[path] = cached
+                summaries.append(cached.summary)
+                fullTextByID[cached.summary.id] = cached.body
+                continue
+            }
+
             guard let raw = try? String(contentsOf: url, encoding: .utf8) else { continue }
             let doc = NoteMarkdownCodec.decode(raw, fileURL: url)
-            let modifiedAt = values?.contentModificationDate ?? doc.updatedAt
-            summaries.append(doc.makeSummary(fileURL: url, modifiedAt: modifiedAt))
+            let modifiedAt = Date(timeIntervalSince1970: Double(mtimeSec) + Double(mtimeNsec) / 1_000_000_000.0)
+            let summary = doc.makeSummary(fileURL: url, modifiedAt: modifiedAt)
+            let entry = CachedNoteEntry(
+                inode: inode,
+                size: size,
+                mtimeSec: mtimeSec,
+                mtimeNsec: mtimeNsec,
+                summary: summary,
+                body: doc.body
+            )
+            nextCache[path] = entry
+            summaries.append(summary)
             fullTextByID[doc.id] = doc.body
         }
 
+        lock.withLock { fileCache = nextCache }
         summaries.sort(by: NoteSummary.defaultSortComparator)
         return (summaries, fullTextByID)
     }

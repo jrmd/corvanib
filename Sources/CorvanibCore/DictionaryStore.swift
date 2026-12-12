@@ -672,6 +672,7 @@ public enum DictionaryReplacer {
         locale: Locale = .current,
         timeZone: TimeZone = .current
     ) -> (text: String, utf16Offsets: [Int]) {
+        guard !text.isEmpty, !entries.isEmpty else { return (text, utf16Offsets) }
         let candidates: [(entryIndex: Int, varIndex: Int, heard: String, entry: DictionaryEntry)] = entries
             .enumerated()
             .filter { $0.element.enabled }
@@ -702,6 +703,7 @@ public enum DictionaryReplacer {
                 insert(match, into: &matches)
             }
         }
+        guard !matches.isEmpty else { return (text, utf16Offsets) }
         let output = NSMutableString(string: text)
         for match in matches.reversed() { output.replaceCharacters(in: match.range, with: match.replacement) }
         let remapped = mapUTF16Offsets(utf16Offsets, through: matches)
@@ -752,12 +754,12 @@ public enum DictionaryReplacer {
     }
 }
 
-/// Compiled patterns keyed by (heard, caseSensitive). Bounded: a full dictionary swap just drops the cache.
+/// Compiled patterns keyed by (heard, caseSensitive). Bounded with generous capacity so large dictionaries never thrash.
 private final class RegexCache: @unchecked Sendable {
     static let shared = RegexCache()
     private let lock = NSLock()
     private var storage: [String: NSRegularExpression] = [:]
-    private let limit = 256
+    private let limit = 2048
 
     func regex(for heard: String, caseSensitive: Bool) -> NSRegularExpression? {
         let key = "\(caseSensitive ? 1 : 0)\u{1}\(heard)"
@@ -777,11 +779,13 @@ private final class RegexCache: @unchecked Sendable {
 }
 
 public enum DictationWords {
+    private static let nonAlphanumeric = CharacterSet.letters.union(.decimalDigits).inverted
+
     /// Unique words in order of first use, without outer punctuation; inner apostrophes and hyphens stay.
     public static func tokens(in text: String) -> [String] {
         var seen = Set<String>()
         return text.split(whereSeparator: \.isWhitespace).compactMap { raw in
-            let word = raw.trimmingCharacters(in: CharacterSet.letters.union(.decimalDigits).inverted)
+            let word = raw.trimmingCharacters(in: nonAlphanumeric)
             return word.isEmpty || !seen.insert(word.lowercased()).inserted ? nil : word
         }
     }
