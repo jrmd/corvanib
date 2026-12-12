@@ -259,110 +259,66 @@ private struct QuillSidebar: View {
 
             Spacer(minLength: 6)
 
-            headerStatusPill
+            noteCountPill
         }
         .padding(.horizontal, 2)
     }
 
-    @ViewBuilder
-    private var headerStatusPill: some View {
-        if controller.isDictating {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(MurderUI.crimson)
-                    .frame(width: 6, height: 6)
-                Text(controller.isTranscribingDictation ? "Finishing" : "Listening")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(MurderUI.crimson)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 22)
-            .background(MurderUI.crimsonFill, in: .capsule)
-            .overlay(Capsule().strokeBorder(MurderUI.crimsonStroke, lineWidth: 0.85))
-        } else {
-            let count = controller.notes.count
-            let countLabel = count == 1
-                ? String(localized: "1 note", comment: "Sidebar note count pill for a single note.")
-                : String(localized: "\(count) notes", comment: "Sidebar note count pill for multiple notes.")
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(QuillUI.emerald)
-                    .frame(width: 5.5, height: 5.5)
-                Text(verbatim: countLabel)
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(OB.secondary)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 22)
-            .background(MurderUI.subtleSurface, in: .capsule)
-            .overlay(Capsule().strokeBorder(MurderUI.hairline, lineWidth: 0.85))
+    private var noteCountPill: some View {
+        let count = controller.notes.count
+        let countLabel = count == 1
+            ? String(localized: "1 note", comment: "Sidebar note count pill for a single note.")
+            : String(localized: "\(count) notes", comment: "Sidebar note count pill for multiple notes.")
+        return HStack(spacing: 5) {
+            Circle()
+                .fill(QuillUI.emerald)
+                .frame(width: 5.5, height: 5.5)
+            Text(verbatim: countLabel)
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(OB.secondary)
         }
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(MurderUI.subtleSurface, in: .capsule)
+        .overlay(Capsule().strokeBorder(MurderUI.hairline, lineWidth: 0.85))
     }
 
-    @ViewBuilder
     private var primaryActionRow: some View {
-        if controller.isRecordingDictation {
+        HStack(spacing: 8) {
             Button {
-                controller.stopDictation()
+                controller.createNewNote()
             } label: {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(MurderUI.crimson)
-                        .frame(width: 8, height: 8)
-                    Text("Dictating…")
+                HStack(spacing: 7) {
+                    Image(systemName: "square.and.pencil")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(OB.text)
+                        .accessibilityHidden(true)
+                    Text("New Note")
+                        .font(.system(size: 13.5, weight: .semibold))
                     Spacer(minLength: 4)
-                    Text("Stop")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(MurderUI.crimson)
+                    Text(verbatim: "⌘N")
+                        .font(.system(size: 11, weight: .medium))
+                        .opacity(0.65)
                 }
+                .foregroundStyle(OB.primaryForeground)
                 .padding(.horizontal, 14)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)
-                .background(MurderUI.crimsonFill, in: .capsule)
-                .overlay(Capsule().strokeBorder(MurderUI.crimsonStroke, lineWidth: 1))
+                .background {
+                    Capsule().fill(OB.primaryGradient)
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(.white.opacity(0.22), lineWidth: 0.75)
+                                .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
+                        )
+                }
+                .shadow(color: .black.opacity(0.22), radius: 7, y: 3)
                 .contentShape(.capsule)
             }
             .buttonStyle(.plain)
-            .help("Stop live dictation and commit text")
-        } else {
-            HStack(spacing: 8) {
-                Button {
-                    controller.createNewNote()
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "square.and.pencil")
-                            .font(.system(size: 13, weight: .semibold))
-                            .accessibilityHidden(true)
-                        Text("New Note")
-                            .font(.system(size: 13.5, weight: .semibold))
-                        Spacer(minLength: 4)
-                        Text(verbatim: "⌘N")
-                            .font(.system(size: 11, weight: .medium))
-                            .opacity(0.65)
-                    }
-                    .foregroundStyle(OB.primaryForeground)
-                    .padding(.horizontal, 14)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
-                    .background {
-                        Capsule().fill(OB.primaryGradient)
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(.white.opacity(0.22), lineWidth: 0.75)
-                                    .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
-                            )
-                    }
-                    .shadow(color: .black.opacity(0.22), radius: 7, y: 3)
-                    .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .help("Create a new Markdown note (⌘N)")
+            .help("Create a new Markdown note (⌘N)")
 
-                QuillVoiceNoteCircleButton {
-                    controller.createNewNote(startDictating: true)
-                }
+            QuillVoiceNoteCircleButton(isDisabled: controller.isDictating) {
+                controller.createNewNote(startDictating: true)
             }
         }
     }
@@ -520,6 +476,7 @@ private struct QuillSidebar: View {
 }
 
 private struct QuillVoiceNoteCircleButton: View {
+    var isDisabled: Bool = false
     let action: () -> Void
     @State private var isHovered = false
 
@@ -530,12 +487,14 @@ private struct QuillVoiceNoteCircleButton: View {
                 .foregroundStyle(QuillUI.emerald)
                 .frame(width: 36, height: 36)
                 .glassEffect(.regular.interactive(), in: Circle())
-                .background(isHovered ? QuillUI.emerald.opacity(0.20) : QuillUI.emeraldFill, in: Circle())
+                .background(isHovered && !isDisabled ? QuillUI.emerald.opacity(0.20) : QuillUI.emeraldFill, in: Circle())
                 .overlay(Circle().strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.9))
                 .clipShape(Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.42 : 1)
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovered)
         .help("New Voice Note (⌘⇧N)")
@@ -690,7 +649,7 @@ private struct QuillNoteDetailView: View {
         VStack(spacing: 0) {
             headerSection
                 .padding(.horizontal, 28)
-                .padding(.top, 14)
+                .padding(.top, 6)
                 .padding(.bottom, 14)
 
             if let undoBanner = controller.undoTidyBanner, undoBanner.noteID == document.id {
@@ -751,25 +710,8 @@ private struct QuillNoteDetailView: View {
     // MARK: Header
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    QuillSectionBadge(isDictating: controller.isDictating)
-                    if document.isPinned {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 8.5, weight: .semibold))
-                                .rotationEffect(.degrees(35))
-                            Text("Pinned")
-                                .font(.system(size: 10.5, weight: .semibold))
-                        }
-                        .foregroundStyle(QuillUI.emerald)
-                        .padding(.horizontal, 7)
-                        .frame(height: 18)
-                        .background(QuillUI.emeraldFill, in: .capsule)
-                    }
-                }
-
                 TextField("Untitled Note", text: $titleDraft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 24, weight: .bold))
@@ -1109,8 +1051,8 @@ private struct QuillFormattingBar: View {
 
                 if controller.isRecordingDictation {
                     Text("Esc to cancel")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(MurderUI.crimson.opacity(0.85))
+                        .font(.system(size: 11))
+                        .foregroundStyle(OB.tertiary)
                         .lineLimit(1)
                 } else if !dictationShortcutLabel.isEmpty {
                     Text("\(dictationShortcutLabel) to dictate")
@@ -1239,36 +1181,6 @@ private struct QuillEmptyWorkspaceView: View {
 }
 
 // MARK: - Header Chrome Helpers (matching Conspiracy's 30pt Liquid Glass controls)
-
-private struct QuillSectionBadge: View {
-    let isDictating: Bool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            PixelQuillIcon(size: 15)
-
-            Text("Quill")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(OB.text.opacity(0.84))
-
-            Text(verbatim: "·")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(OB.tertiary)
-
-            HStack(spacing: 4.5) {
-                if isDictating {
-                    Circle()
-                        .fill(MurderUI.crimson)
-                        .frame(width: 5.5, height: 5.5)
-                }
-                Text(isDictating ? "Dictating" : "Note")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(isDictating ? MurderUI.crimson : OB.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
 
 private struct QuillPrimaryCapsuleStyle: ButtonStyle {
     var height: CGFloat = 30
