@@ -55,6 +55,7 @@ enum QuillUI {
 struct QuillView: View {
     @ObservedObject var controller: QuillController
     @ObservedObject var appController: AppController
+    @Environment(\.openSettings) private var openSettings
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var pendingDelete: NoteSummary?
@@ -80,6 +81,7 @@ struct QuillView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .tint(.corvanibAccent)
         .onAppear {
+            appController.openSettingsHandler = { openSettings() }
             controller.ensureLoaded()
             // Avoid the sidebar search field stealing focus on window open.
             DispatchQueue.main.async {

@@ -34,18 +34,30 @@ struct CorvanibApp: App {
         MenuBarExtra {
             MenuContent(controller: controller, updates: updates)
         } label: {
-            HStack(spacing: 3) {
-                Image(nsImage: BrandAssets.menuBarImage(recording: controller.status == .listening))
-                #if DEBUG
-                Text(verbatim: "dev")
-                #endif
-            }
-            .accessibilityLabel(controller.menuTitle)
+            MenuBarLabelView(controller: controller)
         }
         .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView(controller: controller, updates: updates)
+        }
+    }
+}
+
+private struct MenuBarLabelView: View {
+    @ObservedObject var controller: AppController
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(nsImage: BrandAssets.menuBarImage(recording: controller.status == .listening))
+            #if DEBUG
+            Text(verbatim: "dev")
+            #endif
+        }
+        .accessibilityLabel(controller.menuTitle)
+        .onAppear {
+            controller.openSettingsHandler = { openSettings() }
         }
     }
 }

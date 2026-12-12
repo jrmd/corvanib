@@ -1513,12 +1513,12 @@ final class AppController: ObservableObject {
     }
 
     func openSettingsWindow() {
-        DockPresence.retain(.settings)
         NSApp.activate(ignoringOtherApps: true)
         if let openSettingsHandler {
+            DockPresence.retain(.settings)
             openSettingsHandler()
-        } else {
-            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        } else if NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
+            DockPresence.retain(.settings)
         }
     }
 

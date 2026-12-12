@@ -361,18 +361,23 @@ public actor GitSyncEngine {
                 )
             }
 
-            let resolved = try await resolveConflicts(
-                paths: unmergedPaths,
-                config: config,
-                repoURL: repoURL
-            )
-            allConflictRecords.append(contentsOf: resolved.records)
-            changedSections.formUnion(resolved.changedSections)
+            do {
+                let resolved = try await resolveConflicts(
+                    paths: unmergedPaths,
+                    config: config,
+                    repoURL: repoURL
+                )
+                allConflictRecords.append(contentsOf: resolved.records)
+                changedSections.formUnion(resolved.changedSections)
 
-            try await runner.runChecked(
-                ["-c", "commit.gpgsign=false", "commit", "--no-edit"],
-                in: repoURL
-            )
+                try await runner.runChecked(
+                    ["-c", "commit.gpgsign=false", "commit", "--no-edit"],
+                    in: repoURL
+                )
+            } catch {
+                try? await healRepositoryIfNeeded(in: repoURL)
+                throw error
+            }
             totalPulled += behind
 
             do {

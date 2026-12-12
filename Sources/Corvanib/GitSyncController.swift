@@ -190,8 +190,10 @@ final class GitSyncController: ObservableObject {
         activity == .syncing || isApplyingSetup
     }
 
-    func conflictCopyURL(for record: GitSyncConflictRecord) -> URL {
-        config.repositoryURL.appendingPathComponent(record.conflictCopyRelativePath)
+    func conflictCopyURL(for record: GitSyncConflictRecord) -> URL? {
+        let relative = record.conflictCopyRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !relative.isEmpty else { return nil }
+        return config.repositoryURL.appendingPathComponent(relative)
     }
 
     func relativeLastSyncedText(referenceDate: Date = Date()) -> String? {
@@ -436,10 +438,19 @@ final class GitSyncController: ObservableObject {
         let token = resolvedToken(for: activeConfig)
 
         await flushPendingLocalSaves()
+        guard config.isEnabled else {
+            finishDisabledSyncCleanup()
+            return
+        }
 
         var shouldKeepGraceSuppression = false
         do {
             let outcome = try await engine.sync(config: activeConfig, token: token)
+            guard config.isEnabled else {
+                finishDisabledSyncCleanup()
+                return
+            }
+
             clearBackoff()
             lastSyncedAt = outcome.timestamp
             userDefaults.set(outcome.timestamp.timeIntervalSince1970, forKey: Self.lastSyncedAtDefaultsKey)
@@ -459,10 +470,10 @@ final class GitSyncController: ObservableObject {
                 for record in newConflicts {
                     sectionsToReload.insert(record.section)
                 }
-                let count = newConflicts.count
-                lastOutcomeSummary = count == 1
-                    ? String(localized: "Synced with 1 conflict copy to review", comment: "Git Sync outcome summary when one conflict copy was created.")
-                    : String(localized: "Synced with \(count) conflict copies to review", comment: "Git Sync outcome summary when multiple conflict copies were created.")
+                lastOutcomeSummary = formatResolvedConflictsSummary(
+                    newConflicts,
+                    strategy: activeConfig.conflictStrategy
+                )
             }
 
             pruneDeletedConflicts(persist: true)
@@ -470,9 +481,18 @@ final class GitSyncController: ObservableObject {
 
             if !sectionsToReload.isEmpty {
                 await reloadSections(sectionsToReload)
+                guard config.isEnabled else {
+                    finishDisabledSyncCleanup()
+                    return
+                }
                 shouldKeepGraceSuppression = true
             }
         } catch {
+            guard config.isEnabled else {
+                finishDisabledSyncCleanup()
+                return
+            }
+
             consecutiveFailureCount += 1
             if case GitSyncError.networkUnavailable = error, !isOnline {
                 activity = .offline
@@ -800,8 +820,8 @@ final class GitSyncController: ObservableObject {
     }
 
     func openConflictInQuill(_ record: GitSyncConflictRecord) {
-        let url = conflictCopyURL(for: record)
-        guard fileManager.fileExists(atPath: url.path) else {
+        guard let url = conflictCopyURL(for: record),
+              fileManager.fileExists(atPath: url.path) else {
             pruneDeletedConflicts(persist: true)
             return
         }
@@ -815,7 +835,8 @@ final class GitSyncController: ObservableObject {
 
     func pruneDeletedConflicts(persist: Bool = false) {
         let filtered = unresolvedConflicts.filter { record in
-            fileManager.fileExists(atPath: conflictCopyURL(for: record).path)
+            guard let url = conflictCopyURL(for: record) else { return false }
+            return fileManager.fileExists(atPath: url.path)
         }
         if filtered != unresolvedConflicts {
             unresolvedConflicts = filtered
@@ -968,10 +989,24 @@ final class GitSyncController: ObservableObject {
         return tokenStore.loadToken()
     }
 
+    private func finishDisabledSyncCleanup() {
+        isSyncInFlight = false
+        isSuppressingLocalChangeFeedback = false
+        pendingSyncAfterCurrent = false
+        pendingSyncIsManual = false
+        deferredBusySyncPending = false
+        feedbackGraceTask?.cancel()
+        feedbackGraceTask = nil
+        activity = .disabled
+    }
+
     private func mergeNewConflicts(_ incoming: [GitSyncConflictRecord]) {
-        guard !incoming.isEmpty else { return }
+        let recordsWithCopies = incoming.filter {
+            !$0.conflictCopyRelativePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard !recordsWithCopies.isEmpty else { return }
         var updated = unresolvedConflicts
-        for record in incoming {
+        for record in recordsWithCopies {
             if let existingIndex = updated.firstIndex(where: { $0.conflictCopyRelativePath == record.conflictCopyRelativePath }) {
                 updated[existingIndex] = record
             } else {
@@ -980,6 +1015,36 @@ final class GitSyncController: ObservableObject {
         }
         unresolvedConflicts = updated
         persistConflicts()
+    }
+
+    private func formatResolvedConflictsSummary(
+        _ records: [GitSyncConflictRecord],
+        strategy: GitConflictStrategy
+    ) -> String {
+        let copyCount = records.filter {
+            !$0.conflictCopyRelativePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }.count
+        if copyCount > 0 {
+            return copyCount == 1
+                ? String(localized: "Resolved 1 conflict (conflict copy saved)", comment: "Git Sync outcome summary when one conflict copy was saved for review.")
+                : String(localized: "Resolved \(copyCount) conflicts (conflict copies saved)", comment: "Git Sync outcome summary when multiple conflict copies were saved for review.")
+        }
+
+        let total = max(1, records.count)
+        switch strategy {
+        case .preferLocal:
+            return total == 1
+                ? String(localized: "Resolved 1 conflict (local kept)", comment: "Git Sync outcome summary when one conflict was resolved by keeping the local version.")
+                : String(localized: "Resolved \(total) conflicts (local kept)", comment: "Git Sync outcome summary when multiple conflicts were resolved by keeping local versions.")
+        case .preferRemote:
+            return total == 1
+                ? String(localized: "Resolved 1 conflict (remote kept)", comment: "Git Sync outcome summary when one conflict was resolved by keeping the remote version.")
+                : String(localized: "Resolved \(total) conflicts (remote kept)", comment: "Git Sync outcome summary when multiple conflicts were resolved by keeping remote versions.")
+        case .keepBoth:
+            return total == 1
+                ? String(localized: "Resolved 1 conflict (kept modified file)", comment: "Git Sync outcome summary when one modify/delete conflict was resolved by keeping the surviving file.")
+                : String(localized: "Resolved \(total) conflicts (kept modified files)", comment: "Git Sync outcome summary when multiple modify/delete conflicts were resolved by keeping surviving files.")
+        }
     }
 
     private func formatSyncedSummary(pulled: Int, pushed: Int, hasRemote: Bool) -> String {

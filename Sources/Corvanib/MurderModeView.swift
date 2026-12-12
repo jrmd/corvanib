@@ -102,6 +102,7 @@ enum MurderUI {
 struct MurderModeView: View {
     @ObservedObject var controller: MurderModeController
     @ObservedObject var appController: AppController
+    @Environment(\.openSettings) private var openSettings
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isTranscriptSearchVisible = false
@@ -134,6 +135,7 @@ struct MurderModeView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .tint(.corvanibAccent)
         .onAppear {
+            appController.openSettingsHandler = { openSettings() }
             // Prevent the sidebar search field from stealing first-responder focus on window open.
             DispatchQueue.main.async {
                 sidebarSearchFocused = false
