@@ -2,7 +2,7 @@
   "sourceLanguage" : "en",
   "strings" : {
     "NSAudioCaptureUsageDescription" : {
-      "comment" : "The sentence macOS shows in the system audio capture permission prompt for Murder Mode. Keep it short.",
+      "comment" : "The sentence macOS shows in the system audio capture permission prompt for Conspiracy. Keep it short.",
       "extractionState" : "manual",
       "localizations" : {
         "bg" : {

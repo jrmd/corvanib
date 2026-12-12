@@ -23,7 +23,7 @@ enum OverlayStyle: String, CaseIterable, Identifiable {
         switch self {
         case .notch: String(localized: "Notch", comment: "Overlay style option that expands from the top notch of the screen.")
         case .compactNotch: String(localized: "Compact Notch", comment: "Overlay style option that drops a small visualization directly underneath the notch.")
-        case .floater: String(localized: "Floating Pill", comment: "Overlay style option that floats as an interactive draggable pill.")
+        case .floater: String(localized: "Floating Companion", comment: "Overlay style option that floats as an interactive draggable pixel corvid companion.")
         }
     }
 
@@ -1482,7 +1482,7 @@ final class AppController: ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = String(localized: "A Murder Mode meeting is still recording", comment: "Alert title when quitting Corvanib while a meeting is being recorded.")
+        alert.messageText = String(localized: "A Conspiracy meeting is still recording", comment: "Alert title when quitting Corvanib while a meeting is being recorded.")
         alert.informativeText = String(localized: "Save your Markdown transcript before quitting, or keep recording in the background.", comment: "Alert body when quitting Corvanib while a meeting is being recorded.")
         alert.addButton(withTitle: String(localized: "Stop & Save", comment: "Primary button to save the active meeting and quit Corvanib."))
         alert.addButton(withTitle: String(localized: "Cancel", comment: "Button to cancel quitting and keep recording."))

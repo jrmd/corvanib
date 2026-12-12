@@ -238,12 +238,12 @@ private struct MurderModeMenuSection: View {
     var body: some View {
         if murderMode.isRecording {
             let statusSubtitle = murderMode.recordingState == .paused
-                ? String(localized: "Paused · \(murderMode.formattedElapsed)", comment: "Subtitle in menu bar when a Murder Mode meeting is paused.")
-                : String(localized: "Recording · \(murderMode.formattedElapsed)", comment: "Subtitle in menu bar showing active Murder Mode recording elapsed time.")
+                ? String(localized: "Paused · \(murderMode.formattedElapsed)", comment: "Subtitle in menu bar when a Conspiracy meeting is paused.")
+                : String(localized: "Recording · \(murderMode.formattedElapsed)", comment: "Subtitle in menu bar showing active Conspiracy recording elapsed time.")
             MenuRow(
                 symbol: "record.circle.fill",
                 assetIcon: "MurderModeIcon",
-                title: "Murder Mode…",
+                title: "Conspiracy…",
                 subtitle: statusSubtitle,
                 shortcut: "⌘M",
                 tint: MurderUI.crimson
@@ -267,8 +267,8 @@ private struct MurderModeMenuSection: View {
             MenuRow(
                 symbol: "waveform.and.person.filled",
                 assetIcon: "MurderModeIcon",
-                title: "Murder Mode…",
-                subtitle: String(localized: "On-device meeting transcription", comment: "Subtitle under Murder Mode menu bar item."),
+                title: "Conspiracy…",
+                subtitle: String(localized: "On-device meeting transcription", comment: "Subtitle under Conspiracy menu bar item."),
                 shortcut: "⌘M"
             ) {
                 controller.openMurderMode()

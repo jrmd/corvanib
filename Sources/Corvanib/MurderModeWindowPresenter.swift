@@ -69,7 +69,8 @@ final class MurderModeWindowPresenter: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = String(localized: "Murder Mode", comment: "Title of the standalone Murder Mode meeting transcription window.")
+        window.identifier = NSUserInterfaceItemIdentifier("conspiracy")
+        window.title = String(localized: "Conspiracy", comment: "Title of the standalone Conspiracy meeting transcription window.")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isOpaque = false

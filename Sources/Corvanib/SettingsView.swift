@@ -239,7 +239,7 @@ private struct GeneralSettings: View {
                 LabeledContent {
                     HStack(spacing: 8) {
                         ShortcutField(controller: controller, capturing: captureBinding(.murderMode), shortcut: $controller.murderModeHotkey)
-                        ResetShortcutButton(title: "Clear Murder Mode shortcut", symbol: "xmark") {
+                        ResetShortcutButton(title: "Clear Conspiracy shortcut", symbol: "xmark") {
                             if capturing == .murderMode { capturing = nil }
                             controller.murderModeHotkey = Shortcut()
                         }
@@ -247,8 +247,8 @@ private struct GeneralSettings: View {
                     }
                 } label: {
                     SettingLabel(
-                        title: "Murder Mode",
-                        subtitle: "Optional. Opens or focuses the standalone Murder Mode meeting window."
+                        title: "Conspiracy",
+                        subtitle: "Optional. Opens or focuses the standalone Conspiracy meeting window."
                     )
                 }
                 ModifierSideRow(shortcut: $controller.murderModeHotkey)
@@ -306,7 +306,7 @@ private struct GeneralSettings: View {
                             switch controller.overlayStyle {
                             case .notch: "Expands from the top notch of the screen while you dictate."
                             case .compactNotch: "A slim audio visualization that drops straight down underneath the notch."
-                            case .floater: "A compact floating Corvanib logo that expands on hover so you can click to start and stop. Drag it to any edge or corner."
+                            case .floater: "A perched pixel corvid companion you can click to dictate or drag to any edge or corner."
                             }
                         }()
                     )
@@ -314,7 +314,7 @@ private struct GeneralSettings: View {
                 VStack(alignment: .leading, spacing: 10) {
                     SettingLabel(
                         title: "Companion",
-                        subtitle: "Pick any of the 8 UK corvid species for your floating companion and Murder Mode flock."
+                        subtitle: "Pick any of the 8 UK corvid species for your floating companion and Conspiracy flock."
                     )
                     CorvidCompanionPicker(selection: $controller.corvidSpecies)
                 }
@@ -591,7 +591,7 @@ private struct SystemAudioPermissionRow: View {
             symbol: "speaker.wave.2.fill",
             colors: [Color(red: 0.16, green: 0.62, blue: 0.46), Color(red: 0.09, green: 0.43, blue: 0.32)],
             title: "System Audio",
-            subtitle: "Capture remote voices in Murder Mode (no screen recording).",
+            subtitle: "Capture remote voices in Conspiracy (no screen recording).",
             granted: murderMode.systemAudioGranted
         ) {
             if murderMode.systemAudioDenied {
@@ -924,7 +924,7 @@ private struct DiarizationModelsSection: View {
     var body: some View {
         let _ = storageRevision
         let _ = murderMode.diarizerStorageRevision
-        Section("Speaker Diarization (Murder Mode)") {
+        Section("Speaker Diarization (Conspiracy)") {
             ForEach(DiarizationModel.allCases) { model in
                 let active = model == murderMode.diarizationModel
                 let preparing = murderMode.isPreparingDiarizer && murderMode.preparingDiarizerModel == model
@@ -964,7 +964,7 @@ private struct DiarizationModelsSection: View {
                 pendingRemoval = nil
             }
         } message: {
-            Text("You can download it again at any time. Murder Mode needs a diarization model to separate remote speakers.")
+            Text("You can download it again at any time. Conspiracy needs a diarization model to separate remote speakers.")
         }
     }
 

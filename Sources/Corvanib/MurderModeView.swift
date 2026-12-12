@@ -14,6 +14,7 @@ enum MurderUI {
     static let crimsonStroke = crimson.opacity(0.34)
 
     static let rowHover = OB.text.opacity(0.055)
+    static let surfaceHover = Color(light: Color.black.opacity(0.075), dark: Color.white.opacity(0.12))
     static let rowSelected = Color(light: Color.black.opacity(0.085), dark: Color.white.opacity(0.105))
     static let rowSelectedStroke = Color(light: Color.black.opacity(0.11), dark: Color.white.opacity(0.14))
     static let subtleSurface = Color(light: Color.black.opacity(0.045), dark: Color.white.opacity(0.055))
@@ -288,13 +289,14 @@ private struct MurderModeSidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top controls sit cleanly below the window's native traffic-light safe area.
+            // Conspiracy brand header + primary controls sit cleanly below the traffic-light safe area.
             VStack(spacing: 10) {
+                brandHeader
                 primaryActionPill
                 searchField
             }
             .padding(.horizontal, 14)
-            .padding(.top, 10)
+            .padding(.top, 6)
             .padding(.bottom, 12)
 
             Rectangle()
@@ -306,6 +308,111 @@ private struct MurderModeSidebar: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             sidebarFooter
+        }
+    }
+
+    private var brandHeader: some View {
+        HStack(spacing: 8) {
+            Image("MurderModeIcon")
+                .resizable()
+                .interpolation(.none)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 22, height: 22)
+                .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+
+            Text("Conspiracy")
+                .font(.system(size: 14.5, weight: .bold))
+                .tracking(-0.3)
+                .foregroundStyle(OB.text)
+                .lineLimit(1)
+
+            Spacer(minLength: 6)
+
+            activeSectionPill
+        }
+        .padding(.horizontal, 2)
+    }
+
+    @ViewBuilder
+    private var activeSectionPill: some View {
+        if controller.isRecording {
+            Button {
+                controller.returnToLiveMeeting()
+            } label: {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(controller.recordingState == .paused ? Color.corvanibAmber : MurderUI.crimson)
+                        .frame(width: 6, height: 6)
+                    Text(controller.recordingState == .paused ? "Paused" : "Live")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(controller.recordingState == .paused ? OB.amberText : MurderUI.crimson)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(
+                    controller.recordingState == .paused ? Color.corvanibAmber.opacity(0.14) : MurderUI.crimsonFill,
+                    in: .capsule
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        controller.recordingState == .paused ? Color.corvanibAmber.opacity(0.32) : MurderUI.crimsonStroke,
+                        lineWidth: 0.85
+                    )
+                )
+            }
+            .buttonStyle(.plain)
+            .help("Show active recording")
+        } else if controller.showSetupView {
+            Button {
+                if !controller.meetings.isEmpty {
+                    controller.showSetupView = false
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(Color.corvanibAmber)
+                        .frame(width: 5.5, height: 5.5)
+                    Text("Setup")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(OB.amberText)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(Color.corvanibAmber.opacity(0.14), in: .capsule)
+                .overlay(Capsule().strokeBorder(Color.corvanibAmber.opacity(0.32), lineWidth: 0.85))
+            }
+            .buttonStyle(.plain)
+            .disabled(controller.meetings.isEmpty)
+        } else {
+            Button {
+                if controller.needsSetup {
+                    controller.showSetupView = true
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(controller.needsSetup ? Color.corvanibAmber : Color.corvanibGreen)
+                        .frame(width: 5.5, height: 5.5)
+                    Text(controller.needsSetup ? "Setup Needed" : "Meetings")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(controller.needsSetup ? OB.amberText : OB.secondary)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(
+                    controller.needsSetup ? Color.corvanibAmber.opacity(0.12) : MurderUI.subtleSurface,
+                    in: .capsule
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        controller.needsSetup ? Color.corvanibAmber.opacity(0.30) : MurderUI.hairline,
+                        lineWidth: 0.85
+                    )
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(!controller.needsSetup)
+            .help(controller.needsSetup ? "Finish Conspiracy permissions & diarizer setup" : "Active section: Conspiracy")
         }
     }
 
@@ -489,11 +596,13 @@ private struct MurderModeSidebar: View {
                         Label("Setup & Permissions…", systemImage: "checkmark.shield")
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 13, weight: .medium))
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(OB.secondary)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
+                        .frame(width: 26, height: 26)
+                        .background(MurderUI.subtleSurface, in: Circle())
+                        .overlay(Circle().strokeBorder(MurderUI.hairline, lineWidth: 0.85))
+                        .contentShape(Circle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -690,7 +799,7 @@ struct MurderModeSetupView: View {
                                 .aspectRatio(contentMode: .fit)
                                 .frame(width: 44, height: 44)
                         ),
-                        eyebrow: "Murder Mode Setup",
+                        eyebrow: "Conspiracy Setup",
                         title: "Ready for local meetings",
                         pill: overallPill
                     )
@@ -915,7 +1024,7 @@ struct MurderModeEmptyView: View {
                     .shadow(color: .black.opacity(0.26), radius: 10, y: 4)
 
                 VStack(spacing: 8) {
-                    Text("Murder Mode")
+                    Text("Conspiracy")
                         .font(.system(size: 28, weight: .bold))
                         .tracking(-0.6)
                         .foregroundStyle(OB.text)

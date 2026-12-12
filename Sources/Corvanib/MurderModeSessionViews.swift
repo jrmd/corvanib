@@ -510,6 +510,176 @@ private struct InlineEditableTitle: View {
     }
 }
 
+// MARK: - Conspiracy Workspace Header Chrome
+
+private struct ConspiracySectionBadge: View {
+    let section: String
+    var isLive: Bool = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image("MurderModeIcon")
+                .resizable()
+                .interpolation(.none)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 15, height: 15)
+
+            Text("Conspiracy")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(OB.text.opacity(0.84))
+
+            Text(verbatim: "·")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(OB.tertiary)
+
+            HStack(spacing: 4.5) {
+                if isLive {
+                    Circle()
+                        .fill(MurderUI.crimson)
+                        .frame(width: 5.5, height: 5.5)
+                }
+                Text(verbatim: section)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(isLive ? MurderUI.crimson : OB.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ConspiracyPrimaryCapsuleStyle: ButtonStyle {
+    var height: CGFloat = 30
+    var horizontalPadding: CGFloat = 14
+    var tintOverride: Color? = nil
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(tintOverride != nil ? .white : OB.primaryForeground)
+            .padding(.horizontal, horizontalPadding)
+            .frame(height: height)
+            .background {
+                Capsule()
+                    .fill(
+                        tintOverride.map { AnyShapeStyle($0) } ?? AnyShapeStyle(OB.primaryGradient)
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(.white.opacity(0.24), lineWidth: 0.75)
+                            .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
+                    )
+            }
+            .shadow(color: .black.opacity(isEnabled ? 0.24 : 0), radius: 7, y: 2.5)
+            .contentShape(Capsule())
+            .opacity(isEnabled ? 1 : 0.45)
+            .brightness(configuration.isPressed ? -0.05 : 0)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+private struct ConspiracyGlassActionButton: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    let isDisabled: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundStyle(OB.text)
+            .padding(.horizontal, 13)
+            .frame(height: 30)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .background(isHovered && !isDisabled ? MurderUI.surfaceHover : OB.cardFill, in: .capsule)
+            .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 0.85))
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.45 : 1)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+    }
+}
+
+private struct ConspiracyCircleButton: View {
+    let systemImage: String
+    let isActive: Bool
+    let tooltip: LocalizedStringKey
+    let accessibilityLabel: LocalizedStringKey
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isActive ? OB.primaryForeground : OB.text)
+                .frame(width: 30, height: 30)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .background(
+                    isActive
+                        ? AnyShapeStyle(Color.corvanibAccent)
+                        : AnyShapeStyle(isHovered ? MurderUI.surfaceHover : OB.cardFill),
+                    in: Circle()
+                )
+                .overlay(Circle().strokeBorder(OB.cardStroke, lineWidth: 0.85))
+                .clipShape(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .help(tooltip)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+private struct ConspiracyOverflowMenu<MenuContent: View>: View {
+    let tooltip: LocalizedStringKey
+    var isDisabled: Bool = false
+    @ViewBuilder let menuContent: () -> MenuContent
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Menu {
+            menuContent()
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(OB.text)
+                .frame(width: 30, height: 30)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .background(isHovered && !isDisabled ? MurderUI.surfaceHover : OB.cardFill, in: Circle())
+                .overlay(Circle().strokeBorder(OB.cardStroke, lineWidth: 0.85))
+                .clipShape(Circle())
+                .contentShape(Circle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: 30, height: 30)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.45 : 1)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .help(tooltip)
+    }
+}
+
 // MARK: - Live Recording Studio View
 
 struct MurderModeLiveStudioView: View {
@@ -536,7 +706,7 @@ struct MurderModeLiveStudioView: View {
         VStack(spacing: 0) {
             studioHeader
                 .padding(.horizontal, 28)
-                .padding(.top, 16)
+                .padding(.top, 14)
                 .padding(.bottom, 14)
 
             telemetryStrip
@@ -579,11 +749,16 @@ struct MurderModeLiveStudioView: View {
     }
 
     private var studioHeader: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
+        HStack(alignment: .bottom, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                ConspiracySectionBadge(
+                    section: String(localized: "Live Session", comment: "Section badge shown in the Conspiracy live recording studio header."),
+                    isLive: !isPaused && !isFinalizing && !isPreparing
+                )
+
                 InlineEditableTitle(
                     title: title,
-                    fontSize: 21,
+                    fontSize: 22,
                     tracking: -0.4,
                     onCommit: { controller.updateActiveTitle($0) }
                 )
@@ -607,62 +782,45 @@ struct MurderModeLiveStudioView: View {
 
             Spacer(minLength: 16)
 
-            HStack(spacing: 8) {
-                Button {
-                    controller.pauseOrResume()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: isPaused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(isPaused ? "Resume" : "Pause")
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ConspiracyGlassActionButton(
+                        title: isPaused ? "Resume" : "Pause",
+                        systemImage: isPaused ? "play.fill" : "pause.fill",
+                        isDisabled: isPreparing || isFinalizing
+                    ) {
+                        controller.pauseOrResume()
                     }
-                }
-                .buttonStyle(GlassCapsuleStyle(small: true))
-                .disabled(isPreparing || isFinalizing)
 
-                Button {
-                    controller.stopAndSave()
-                } label: {
-                    HStack(spacing: 6) {
-                        if isFinalizing {
-                            Spinner(color: OB.primaryForeground)
-                        } else {
-                            Image(systemName: "stop.fill")
-                                .font(.system(size: 10.5, weight: .bold))
-                        }
-                        Text(isFinalizing ? "Saving…" : "Stop & Save")
-                            .font(.system(size: 12.5, weight: .semibold))
-                    }
-                    .foregroundStyle(OB.primaryForeground)
-                    .padding(.horizontal, 15)
-                    .frame(height: 30)
-                    .background(OB.primaryGradient, in: .capsule)
-                    .shadow(color: .black.opacity(0.24), radius: 6, y: 2)
-                }
-                .buttonStyle(.plain)
-                .disabled(isPreparing || isFinalizing)
-
-                Menu {
-                    Button(role: .destructive) {
-                        confirmDiscard = true
+                    Button {
+                        controller.stopAndSave()
                     } label: {
-                        Label("Discard Recording…", systemImage: "trash")
+                        HStack(spacing: 6) {
+                            if isFinalizing {
+                                Spinner(color: OB.primaryForeground)
+                            } else {
+                                Image(systemName: "stop.fill")
+                                    .font(.system(size: 10.5, weight: .bold))
+                            }
+                            Text(isFinalizing ? "Saving…" : "Stop & Save")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(OB.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Circle())
+                    .buttonStyle(ConspiracyPrimaryCapsuleStyle(height: 30, horizontalPadding: 14))
+                    .disabled(isPreparing || isFinalizing)
+
+                    ConspiracyOverflowMenu(tooltip: "More recording options", isDisabled: isFinalizing) {
+                        Button(role: .destructive) {
+                            confirmDiscard = true
+                        } label: {
+                            Label("Discard Recording…", systemImage: "trash")
+                        }
+                    }
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 28, height: 28)
-                .background(OB.cardFill, in: Circle())
-                .overlay(Circle().strokeBorder(OB.cardStroke, lineWidth: 1))
-                .disabled(isFinalizing)
-                .help("More recording options")
             }
+            .layoutPriority(1)
         }
     }
 
@@ -950,7 +1108,7 @@ struct MurderModeTranscriptReaderView: View {
         VStack(spacing: 0) {
             headerSection
                 .padding(.horizontal, 28)
-                .padding(.top, 18)
+                .padding(.top, 14)
                 .padding(.bottom, 14)
 
             if !participants.isEmpty && !controller.showRawMarkdown {
@@ -989,127 +1147,116 @@ struct MurderModeTranscriptReaderView: View {
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
+                ConspiracySectionBadge(
+                    section: String(localized: "Transcript", comment: "Section badge shown in the Conspiracy transcript reader header.")
+                )
+
                 InlineEditableTitle(
                     title: document.title,
-                    fontSize: 24,
+                    fontSize: 23,
                     tracking: -0.45,
                     onCommit: { controller.updateActiveTitle($0) }
                 )
 
                 Text(verbatim: metadataLine)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(OB.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
 
-            HStack(spacing: 8) {
-                // Primary Agent Handoff CTA: Copy Markdown
-                Button {
-                    guard controller.copyMarkdown() else { return }
-                    copiedMarkdown = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.6))
-                        copiedMarkdown = false
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    // Primary Agent Handoff CTA: Copy Markdown
+                    Button {
+                        guard controller.copyMarkdown() else { return }
+                        copiedMarkdown = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.6))
+                            copiedMarkdown = false
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: copiedMarkdown ? "checkmark" : "doc.on.clipboard")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text(copiedMarkdown ? "Copied" : "Copy Markdown")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: copiedMarkdown ? "checkmark" : "doc.on.clipboard")
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Text(copiedMarkdown ? "Copied" : "Copy Markdown")
-                            .font(.system(size: 12.5, weight: .semibold))
-                    }
-                    .foregroundStyle(copiedMarkdown ? .white : OB.primaryForeground)
-                    .padding(.horizontal, 13)
-                    .frame(height: 29)
-                    .background(
-                        copiedMarkdown
-                            ? AnyShapeStyle(Color.corvanibGreen)
-                            : AnyShapeStyle(OB.primaryGradient),
-                        in: .capsule
+                    .buttonStyle(
+                        ConspiracyPrimaryCapsuleStyle(
+                            height: 30,
+                            horizontalPadding: 14,
+                            tintOverride: copiedMarkdown ? Color.corvanibGreen : nil
+                        )
                     )
-                    .shadow(color: .black.opacity(0.20), radius: 5, y: 2)
-                }
-                .buttonStyle(.plain)
-                .help("Copy full YAML + Markdown transcript (⌘⇧C)")
+                    .help("Copy full YAML + Markdown transcript (⌘⇧C)")
 
-                Button {
-                    guard controller.copyFilePath() else { return }
-                    copiedPath = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.6))
-                        copiedPath = false
+                    if copiedPath {
+                        HStack(spacing: 4.5) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text("Path copied")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(OB.greenText)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Color.corvanibGreen.opacity(0.14), in: .capsule)
+                        .overlay(Capsule().strokeBorder(Color.corvanibGreen.opacity(0.30), lineWidth: 0.85))
+                        .transition(.opacity.combined(with: .scale(scale: 0.94)))
                     }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: copiedPath ? "checkmark" : "link")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(copiedPath ? OB.greenText : OB.secondary)
-                        Text(copiedPath ? "Copied" : "Copy Path")
-                            .foregroundStyle(copiedPath ? OB.greenText : OB.text)
+
+                    Spacer(minLength: 12)
+
+                    viewModeToggle
+
+                    ConspiracyCircleButton(
+                        systemImage: "magnifyingglass",
+                        isActive: isSearchVisible,
+                        tooltip: "Find in transcript (⌘F)",
+                        accessibilityLabel: "Find in transcript"
+                    ) {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            isSearchVisible.toggle()
+                        }
+                    }
+
+                    ConspiracyOverflowMenu(tooltip: "More meeting actions") {
+                        Button {
+                            guard controller.copyFilePath() else { return }
+                            withAnimation(.easeOut(duration: 0.16)) { copiedPath = true }
+                            Task {
+                                try? await Task.sleep(for: .seconds(1.6))
+                                withAnimation(.easeOut(duration: 0.18)) { copiedPath = false }
+                            }
+                        } label: {
+                            Label("Copy File Path", systemImage: "link")
+                        }
+
+                        Button {
+                            controller.revealInFinder()
+                        } label: {
+                            Label("Reveal in Finder", systemImage: "folder")
+                        }
+
+                        Button {
+                            controller.openInDefaultEditor()
+                        } label: {
+                            Label("Open in Default App", systemImage: "arrow.up.forward.app")
+                        }
+
+                        Divider()
+
+                        Button(role: .destructive, action: onDeleteRequest) {
+                            Label("Move to Trash", systemImage: "trash")
+                        }
                     }
                 }
-                .buttonStyle(GlassCapsuleStyle(small: true))
-                .help("Copy the .md file path for CLI or IDE agents")
-
-                Button {
-                    controller.revealInFinder()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "folder")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(OB.secondary)
-                        Text("Reveal")
-                    }
-                }
-                .buttonStyle(GlassCapsuleStyle(small: true))
-                .help("Reveal in Finder (⌘⇧O)")
-
-                Button {
-                    controller.openInDefaultEditor()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.up.forward.app")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(OB.secondary)
-                        Text("Open")
-                    }
-                }
-                .buttonStyle(GlassCapsuleStyle(small: true))
-                .help("Open in your default Markdown editor")
-
-                Spacer(minLength: 8)
-
-                viewModeToggle
-
-                Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        isSearchVisible.toggle()
-                    }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isSearchVisible ? OB.primaryForeground : OB.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(isSearchVisible ? Color.corvanibAccent : OB.cardFill, in: Circle())
-                        .overlay(Circle().strokeBorder(OB.cardStroke, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .help("Find in transcript (⌘F)")
-                .accessibilityLabel("Find in transcript")
-
-                Button(action: onDeleteRequest) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(OB.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(OB.cardFill, in: Circle())
-                        .overlay(Circle().strokeBorder(OB.cardStroke, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .help("Move meeting to Trash")
-                .accessibilityLabel("Move meeting to Trash")
             }
+            .animation(.easeOut(duration: 0.16), value: copiedPath)
         }
     }
 
@@ -1122,9 +1269,12 @@ struct MurderModeTranscriptReaderView: View {
                 controller.showRawMarkdown = true
             }
         }
-        .padding(2.5)
-        .background(OB.text.opacity(0.07), in: .capsule)
-        .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 1))
+        .padding(3)
+        .frame(height: 30)
+        .glassEffect(.regular, in: .capsule)
+        .background(OB.cardFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 0.85))
+        .clipShape(Capsule())
     }
 
     private func segmentButton(title: LocalizedStringKey, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -1133,7 +1283,7 @@ struct MurderModeTranscriptReaderView: View {
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(selected ? OB.primaryForeground : OB.secondary)
                 .padding(.horizontal, 10)
-                .frame(height: 23)
+                .frame(height: 24)
                 .background(selected ? Color.corvanibAccent : .clear, in: .capsule)
                 .contentShape(.capsule)
         }

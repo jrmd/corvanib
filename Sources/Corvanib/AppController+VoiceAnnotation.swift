@@ -40,7 +40,7 @@ extension AppController: ScreenshotVoiceBridge {
         onCancel: @escaping @MainActor () -> Void
     ) {
         if murderMode.isRecording {
-            onError(String(localized: "Cannot record a voice annotation while Murder Mode is recording.", comment: "Error shown when starting a screenshot voice annotation during a Murder Mode meeting recording."))
+            onError(String(localized: "Cannot record a voice annotation while Conspiracy is recording.", comment: "Error shown when starting a screenshot voice annotation during a Conspiracy meeting recording."))
             return
         }
         if !modelsReady && modelsSkipped {
@@ -97,7 +97,7 @@ extension AppController: ScreenshotVoiceBridge {
         guard !murderMode.isRecording else {
             finishVoiceAnnotationWithError(
                 id: id,
-                message: String(localized: "Cannot record a voice annotation while Murder Mode is recording.", comment: "Error shown when starting a screenshot voice annotation during a Murder Mode meeting recording.")
+                message: String(localized: "Cannot record a voice annotation while Conspiracy is recording.", comment: "Error shown when starting a screenshot voice annotation during a Conspiracy meeting recording.")
             )
             return
         }
