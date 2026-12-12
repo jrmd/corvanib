@@ -1075,6 +1075,23 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
 
         // MARK: - Buffer Loading & Styling
 
+        private func withoutUndoRegistration(on textView: UITextView, _ body: () -> Void) {
+            let undoManager = textView.undoManager
+            let didDisable: Bool
+            if let undoManager, undoManager.isUndoRegistrationEnabled {
+                undoManager.disableUndoRegistration()
+                didDisable = true
+            } else {
+                didDisable = false
+            }
+            defer {
+                if didDisable, let undoManager, !undoManager.isUndoRegistrationEnabled {
+                    undoManager.enableUndoRegistration()
+                }
+            }
+            body()
+        }
+
         func loadBuffer(_ newText: String, noteID: UUID, reloadToken: UUID, resetScroll: Bool) {
             guard let textView else { return }
             loadedNoteID = noteID
@@ -1086,11 +1103,11 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
             let savedOffset = textView.contentOffset
 
             isProgrammaticUpdate = true
-            textView.undoManager?.disableUndoRegistration()
-            textView.text = newText
-            restyleTextStorage()
-            textView.updatePlaceholderVisibility()
-            textView.undoManager?.enableUndoRegistration()
+            withoutUndoRegistration(on: textView) {
+                textView.text = newText
+                restyleTextStorage()
+                textView.updatePlaceholderVisibility()
+            }
             isProgrammaticUpdate = false
 
             if resetScroll {
@@ -1119,22 +1136,22 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
             // Do not disturb active IME marked text composition.
             if markedRange != nil { return }
 
-            textView.undoManager?.disableUndoRegistration()
-            QuillIOSMarkdownStyler.style(
-                textStorage: storage,
-                volatileRange: liveSession?.volatileRange,
-                resolveWikilink: { target in
-                    currentController?.resolveWikilinkTarget(target) != nil
+            withoutUndoRegistration(on: textView) {
+                QuillIOSMarkdownStyler.style(
+                    textStorage: storage,
+                    volatileRange: liveSession?.volatileRange,
+                    resolveWikilink: { target in
+                        currentController?.resolveWikilinkTarget(target) != nil
+                    }
+                )
+                textView.typingAttributes = QuillIOSMarkdownStyler.baseTypingAttributes
+                if textView.selectedRange != savedRange {
+                    let maxLen = (textView.text as NSString).length
+                    let loc = min(savedRange.location, maxLen)
+                    let len = min(savedRange.length, max(0, maxLen - loc))
+                    textView.selectedRange = NSRange(location: loc, length: len)
                 }
-            )
-            textView.typingAttributes = QuillIOSMarkdownStyler.baseTypingAttributes
-            if textView.selectedRange != savedRange {
-                let maxLen = (textView.text as NSString).length
-                let loc = min(savedRange.location, maxLen)
-                let len = min(savedRange.length, max(0, maxLen - loc))
-                textView.selectedRange = NSRange(location: loc, length: len)
             }
-            textView.undoManager?.enableUndoRegistration()
             textView.setNeedsDisplay()
         }
 
@@ -1715,45 +1732,42 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
             let prefixLen = joinedText.isEmpty ? 0 : (session.leadingPrefix as NSString).length
 
             isProgrammaticUpdate = true
-            textView.undoManager?.disableUndoRegistration()
-            defer {
-                textView.undoManager?.enableUndoRegistration()
-                isProgrammaticUpdate = false
+            defer { isProgrammaticUpdate = false }
+            withoutUndoRegistration(on: textView) {
+                let ns = (textView.text ?? "") as NSString
+                let replaceRange: NSRange
+                if !session.hasRemovedSavedSelection {
+                    replaceRange = NSRange(
+                        location: min(session.anchorLocation, ns.length),
+                        length: min(session.savedSelectionRange.length, max(0, ns.length - min(session.anchorLocation, ns.length)))
+                    )
+                    session.hasRemovedSavedSelection = true
+                } else {
+                    let start = min(session.anchorLocation, ns.length)
+                    let len = min(session.insertedUTF16Length, max(0, ns.length - start))
+                    replaceRange = NSRange(location: start, length: len)
+                }
+
+                textView.textStorage.replaceCharacters(in: replaceRange, with: displayString)
+                let newInsertedLen = (displayString as NSString).length
+                session.insertedUTF16Length = newInsertedLen
+                if volatileUTF16Length > 0 {
+                    session.volatileRange = NSRange(
+                        location: replaceRange.location + prefixLen + volatileUTF16Offset,
+                        length: volatileUTF16Length
+                    )
+                } else {
+                    session.volatileRange = nil
+                }
+                liveSession = session
+
+                textView.updatePlaceholderVisibility()
+                restyleTextStorage()
+
+                let caretLoc = min(replaceRange.location + newInsertedLen, (textView.text as NSString).length)
+                textView.selectedRange = NSRange(location: caretLoc, length: 0)
+                textView.scrollRangeToVisible(NSRange(location: caretLoc, length: 0))
             }
-
-            let ns = (textView.text ?? "") as NSString
-            let replaceRange: NSRange
-            if !session.hasRemovedSavedSelection {
-                replaceRange = NSRange(
-                    location: min(session.anchorLocation, ns.length),
-                    length: min(session.savedSelectionRange.length, max(0, ns.length - min(session.anchorLocation, ns.length)))
-                )
-                session.hasRemovedSavedSelection = true
-            } else {
-                let start = min(session.anchorLocation, ns.length)
-                let len = min(session.insertedUTF16Length, max(0, ns.length - start))
-                replaceRange = NSRange(location: start, length: len)
-            }
-
-            textView.textStorage.replaceCharacters(in: replaceRange, with: displayString)
-            let newInsertedLen = (displayString as NSString).length
-            session.insertedUTF16Length = newInsertedLen
-            if volatileUTF16Length > 0 {
-                session.volatileRange = NSRange(
-                    location: replaceRange.location + prefixLen + volatileUTF16Offset,
-                    length: volatileUTF16Length
-                )
-            } else {
-                session.volatileRange = nil
-            }
-            liveSession = session
-
-            textView.updatePlaceholderVisibility()
-            restyleTextStorage()
-
-            let caretLoc = min(replaceRange.location + newInsertedLen, (textView.text as NSString).length)
-            textView.selectedRange = NSRange(location: caretLoc, length: 0)
-            textView.scrollRangeToVisible(NSRange(location: caretLoc, length: 0))
         }
 
         func commitLiveDictation(_ finalText: String) -> NSRange? {
@@ -1827,19 +1841,17 @@ struct QuillIOSMarkdownEditor: UIViewRepresentable {
         private func restorePreDictationBuffer(in textView: QuillIOSMarkdownTextView, session: LiveDictationSession) {
             guard session.hasRemovedSavedSelection else { return }
             isProgrammaticUpdate = true
-            textView.undoManager?.disableUndoRegistration()
-            defer {
-                textView.undoManager?.enableUndoRegistration()
-                isProgrammaticUpdate = false
+            defer { isProgrammaticUpdate = false }
+            withoutUndoRegistration(on: textView) {
+                let ns = (textView.text ?? "") as NSString
+                let start = min(session.anchorLocation, ns.length)
+                let len = min(session.insertedUTF16Length, max(0, ns.length - start))
+                textView.textStorage.replaceCharacters(in: NSRange(location: start, length: len), with: session.savedReplacedText)
+                let restoredMax = (textView.text as NSString).length
+                let selLoc = min(session.savedSelectionRange.location, restoredMax)
+                let selLen = min(session.savedSelectionRange.length, max(0, restoredMax - selLoc))
+                textView.selectedRange = NSRange(location: selLoc, length: selLen)
             }
-            let ns = (textView.text ?? "") as NSString
-            let start = min(session.anchorLocation, ns.length)
-            let len = min(session.insertedUTF16Length, max(0, ns.length - start))
-            textView.textStorage.replaceCharacters(in: NSRange(location: start, length: len), with: session.savedReplacedText)
-            let restoredMax = (textView.text as NSString).length
-            let selLoc = min(session.savedSelectionRange.location, restoredMax)
-            let selLen = min(session.savedSelectionRange.length, max(0, restoredMax - selLoc))
-            textView.selectedRange = NSRange(location: selLoc, length: selLen)
         }
 
         // MARK: - Undoable Replacement Helper
