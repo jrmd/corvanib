@@ -328,13 +328,13 @@ private struct MurderModeSidebar: View {
 
             Spacer(minLength: 6)
 
-            activeSectionPill
+            headerTrailingAccessory
         }
         .padding(.horizontal, 2)
     }
 
     @ViewBuilder
-    private var activeSectionPill: some View {
+    private var headerTrailingAccessory: some View {
         if controller.isRecording {
             Button {
                 controller.returnToLiveMeeting()
@@ -362,57 +362,20 @@ private struct MurderModeSidebar: View {
             }
             .buttonStyle(.plain)
             .help("Show active recording")
-        } else if controller.showSetupView {
+        } else if controller.needsSetup && !controller.showSetupView {
             Button {
-                if !controller.meetings.isEmpty {
-                    controller.showSetupView = false
-                }
+                controller.showSetupView = true
             } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(Color.corvanibAmber)
-                        .frame(width: 5.5, height: 5.5)
-                    Text("Setup")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(OB.amberText)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 22)
-                .background(Color.corvanibAmber.opacity(0.14), in: .capsule)
-                .overlay(Capsule().strokeBorder(Color.corvanibAmber.opacity(0.32), lineWidth: 0.85))
+                Text("Setup")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(OB.amberText)
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .background(Color.corvanibAmber.opacity(0.12), in: .capsule)
+                    .overlay(Capsule().strokeBorder(Color.corvanibAmber.opacity(0.30), lineWidth: 0.85))
             }
             .buttonStyle(.plain)
-            .disabled(controller.meetings.isEmpty)
-        } else {
-            Button {
-                if controller.needsSetup {
-                    controller.showSetupView = true
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(controller.needsSetup ? Color.corvanibAmber : Color.corvanibGreen)
-                        .frame(width: 5.5, height: 5.5)
-                    Text(controller.needsSetup ? "Setup Needed" : "Meetings")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(controller.needsSetup ? OB.amberText : OB.secondary)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 22)
-                .background(
-                    controller.needsSetup ? Color.corvanibAmber.opacity(0.12) : MurderUI.subtleSurface,
-                    in: .capsule
-                )
-                .overlay(
-                    Capsule().strokeBorder(
-                        controller.needsSetup ? Color.corvanibAmber.opacity(0.30) : MurderUI.hairline,
-                        lineWidth: 0.85
-                    )
-                )
-            }
-            .buttonStyle(.plain)
-            .disabled(!controller.needsSetup)
-            .help(controller.needsSetup ? "Finish Conspiracy permissions & diarizer setup" : "Active section: Conspiracy")
+            .help("Finish Conspiracy permissions & diarizer setup")
         }
     }
 

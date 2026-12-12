@@ -512,41 +512,6 @@ private struct InlineEditableTitle: View {
 
 // MARK: - Conspiracy Workspace Header Chrome
 
-private struct ConspiracySectionBadge: View {
-    let section: String
-    var isLive: Bool = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image("MurderModeIcon")
-                .resizable()
-                .interpolation(.none)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 15, height: 15)
-
-            Text("Conspiracy")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(OB.text.opacity(0.84))
-
-            Text(verbatim: "·")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(OB.tertiary)
-
-            HStack(spacing: 4.5) {
-                if isLive {
-                    Circle()
-                        .fill(MurderUI.crimson)
-                        .frame(width: 5.5, height: 5.5)
-                }
-                Text(verbatim: section)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(isLive ? MurderUI.crimson : OB.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 private struct ConspiracyPrimaryCapsuleStyle: ButtonStyle {
     var height: CGFloat = 30
     var horizontalPadding: CGFloat = 14
@@ -706,7 +671,7 @@ struct MurderModeLiveStudioView: View {
         VStack(spacing: 0) {
             studioHeader
                 .padding(.horizontal, 28)
-                .padding(.top, 14)
+                .padding(.top, 6)
                 .padding(.bottom, 14)
 
             telemetryStrip
@@ -749,13 +714,8 @@ struct MurderModeLiveStudioView: View {
     }
 
     private var studioHeader: some View {
-        HStack(alignment: .bottom, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                ConspiracySectionBadge(
-                    section: String(localized: "Live Session", comment: "Section badge shown in the Conspiracy live recording studio header."),
-                    isLive: !isPaused && !isFinalizing && !isPreparing
-                )
-
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
                 InlineEditableTitle(
                     title: title,
                     fontSize: 22,
@@ -1108,7 +1068,7 @@ struct MurderModeTranscriptReaderView: View {
         VStack(spacing: 0) {
             headerSection
                 .padding(.horizontal, 28)
-                .padding(.top, 14)
+                .padding(.top, 6)
                 .padding(.bottom, 14)
 
             if !participants.isEmpty && !controller.showRawMarkdown {
@@ -1146,11 +1106,7 @@ struct MurderModeTranscriptReaderView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                ConspiracySectionBadge(
-                    section: String(localized: "Transcript", comment: "Section badge shown in the Conspiracy transcript reader header.")
-                )
-
+            VStack(alignment: .leading, spacing: 4) {
                 InlineEditableTitle(
                     title: document.title,
                     fontSize: 23,
