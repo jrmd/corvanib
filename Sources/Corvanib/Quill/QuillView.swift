@@ -711,6 +711,7 @@ private struct QuillNoteDetailView: View {
                     noteID: document.id,
                     text: document.body,
                     reloadToken: controller.editorReloadToken,
+                    isDictating: controller.isDictating,
                     controller: controller
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -989,6 +990,8 @@ private struct QuillNoteDetailView: View {
                     .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 0.85))
             }
             .buttonStyle(.plain)
+            .disabled(controller.isDictating || controller.isTidyingMarkdown)
+            .opacity(controller.isDictating || controller.isTidyingMarkdown ? 0.45 : 1)
 
             Button {
                 controller.dismissUndoTidyBanner()
@@ -1051,6 +1054,10 @@ private struct QuillFormattingBar: View {
     @ObservedObject var controller: QuillController
     let dictationShortcutLabel: String
 
+    private var isFormattingDisabled: Bool {
+        controller.isDictating || controller.isTidyingMarkdown
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Rectangle()
@@ -1058,42 +1065,45 @@ private struct QuillFormattingBar: View {
                 .frame(height: 1)
 
             HStack(spacing: 2) {
-                FormatButton(label: "H", tooltip: "Cycle Heading (H1 / H2 / H3)") {
-                    controller.applyFormatting(.headingCycle)
+                Group {
+                    FormatButton(label: "H", tooltip: "Cycle Heading (H1 / H2 / H3)") {
+                        controller.applyFormatting(.headingCycle)
+                    }
+                    formatDivider
+                    FormatIconButton(symbol: "bold", tooltip: "Bold (⌘B)") {
+                        controller.applyFormatting(.bold)
+                    }
+                    FormatIconButton(symbol: "italic", tooltip: "Italic (⌘I)") {
+                        controller.applyFormatting(.italic)
+                    }
+                    FormatIconButton(symbol: "strikethrough", tooltip: "Strikethrough") {
+                        controller.applyFormatting(.strikethrough)
+                    }
+                    FormatIconButton(symbol: "chevron.left.forwardslash.chevron.right", tooltip: "Inline Code (⌘E)") {
+                        controller.applyFormatting(.inlineCode)
+                    }
+                    FormatIconButton(symbol: "curlybraces.square", tooltip: "Code Block") {
+                        controller.applyFormatting(.codeBlock)
+                    }
+                    formatDivider
+                    FormatIconButton(symbol: "list.bullet", tooltip: "Bullet List (⌘⇧8)") {
+                        controller.applyFormatting(.bulletList)
+                    }
+                    FormatIconButton(symbol: "list.number", tooltip: "Numbered List (⌘⇧7)") {
+                        controller.applyFormatting(.numberedList)
+                    }
+                    FormatIconButton(symbol: "checklist", tooltip: "Task Checklist (⌘⇧X)") {
+                        controller.applyFormatting(.checklist)
+                    }
+                    formatDivider
+                    FormatIconButton(symbol: "text.quote", tooltip: "Blockquote (⌘⇧.)") {
+                        controller.applyFormatting(.blockquote)
+                    }
+                    FormatIconButton(symbol: "minus", tooltip: "Horizontal Divider") {
+                        controller.applyFormatting(.divider)
+                    }
                 }
-                formatDivider
-                FormatIconButton(symbol: "bold", tooltip: "Bold (⌘B)") {
-                    controller.applyFormatting(.bold)
-                }
-                FormatIconButton(symbol: "italic", tooltip: "Italic (⌘I)") {
-                    controller.applyFormatting(.italic)
-                }
-                FormatIconButton(symbol: "strikethrough", tooltip: "Strikethrough") {
-                    controller.applyFormatting(.strikethrough)
-                }
-                FormatIconButton(symbol: "chevron.left.forwardslash.chevron.right", tooltip: "Inline Code (⌘E)") {
-                    controller.applyFormatting(.inlineCode)
-                }
-                FormatIconButton(symbol: "curlybraces.square", tooltip: "Code Block") {
-                    controller.applyFormatting(.codeBlock)
-                }
-                formatDivider
-                FormatIconButton(symbol: "list.bullet", tooltip: "Bullet List (⌘⇧8)") {
-                    controller.applyFormatting(.bulletList)
-                }
-                FormatIconButton(symbol: "list.number", tooltip: "Numbered List (⌘⇧7)") {
-                    controller.applyFormatting(.numberedList)
-                }
-                FormatIconButton(symbol: "checklist", tooltip: "Task Checklist (⌘⇧X)") {
-                    controller.applyFormatting(.checklist)
-                }
-                formatDivider
-                FormatIconButton(symbol: "text.quote", tooltip: "Blockquote (⌘⇧.)") {
-                    controller.applyFormatting(.blockquote)
-                }
-                FormatIconButton(symbol: "minus", tooltip: "Horizontal Divider") {
-                    controller.applyFormatting(.divider)
-                }
+                .disabled(isFormattingDisabled)
 
                 Spacer(minLength: 8)
 
@@ -1126,18 +1136,20 @@ private struct FormatButton: View {
     let label: String
     let tooltip: LocalizedStringKey
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             Text(verbatim: label)
                 .font(.system(size: 12, weight: .bold, design: .rounded))
-                .foregroundStyle(hovering ? OB.text : OB.secondary)
+                .foregroundStyle(hovering && isEnabled ? OB.text : OB.secondary)
                 .frame(width: 26, height: 24)
-                .background(hovering ? MurderUI.rowHover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(hovering && isEnabled ? MurderUI.rowHover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.4)
         .onHover { hovering = $0 }
         .help(tooltip)
     }
@@ -1147,18 +1159,20 @@ private struct FormatIconButton: View {
     let symbol: String
     let tooltip: LocalizedStringKey
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(hovering ? OB.text : OB.secondary)
+                .foregroundStyle(hovering && isEnabled ? OB.text : OB.secondary)
                 .frame(width: 26, height: 24)
-                .background(hovering ? MurderUI.rowHover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(hovering && isEnabled ? MurderUI.rowHover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.4)
         .onHover { hovering = $0 }
         .help(tooltip)
     }

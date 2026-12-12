@@ -404,6 +404,7 @@ final class AppController: ObservableObject {
     }
     private var isSyncingTalonDefaults = false
     private var talonTypographyDefaultsCancellable: AnyCancellable?
+    private var murderModeCancellables: Set<AnyCancellable> = []
     /// Hook invoked when the user triggers a screenshot capture from the global shortcut or menu bar.
     var onScreenshotCaptureRequested: ((ScreenshotCaptureMode) -> Void)?
     /// Hook letting an active Screenshot Editor consume global dictation hotkey presses/releases.
@@ -638,6 +639,28 @@ final class AppController: ObservableObject {
         quill = QuillController(dictionary: store)
         murderMode.attach(appController: self)
         quill.attach(appController: self)
+        murderMode.$recordingState
+            .dropFirst()
+            .sink { [weak self] state in
+                switch state {
+                case .preparing, .recording, .paused, .finalizing:
+                    Task { @MainActor [weak self] in
+                        self?.cancelQuillDictationIfActive()
+                    }
+                case .idle, .error:
+                    break
+                }
+            }
+            .store(in: &murderModeCancellables)
+        murderMode.$holdingPreLiveView
+            .dropFirst()
+            .sink { [weak self] holding in
+                guard holding else { return }
+                Task { @MainActor [weak self] in
+                    self?.cancelQuillDictationIfActive()
+                }
+            }
+            .store(in: &murderModeCancellables)
         configureScreenshots()
         talonTypographyDefaultsCancellable = NotificationCenter.default
             .publisher(for: TalonTypographyDefaults.didChangeNotification)
@@ -1456,6 +1479,7 @@ final class AppController: ObservableObject {
 
     func startMurderModeMeeting() {
         closeMenuBarWindowIfOpen()
+        cancelQuillDictationIfActive()
         MurderModeWindowPresenter.shared.show(controller: self)
         // Wait one run-loop turn so the window is visible before the pixel-art crow flock sweeps across it.
         DispatchQueue.main.async { [weak self] in

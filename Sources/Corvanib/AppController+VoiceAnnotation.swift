@@ -43,6 +43,10 @@ extension AppController: ScreenshotVoiceBridge {
             onError(String(localized: "Cannot record a voice annotation while Conspiracy is recording.", comment: "Error shown when starting a screenshot voice annotation during a Conspiracy meeting recording."))
             return
         }
+        if pendingQuillDictation != nil {
+            onError(String(localized: "Finish the active Quill dictation before recording a voice annotation.", comment: "Error shown when starting a screenshot voice annotation while Quill dictation is active."))
+            return
+        }
         if !modelsReady && modelsSkipped {
             onError(String(localized: "Download the models in Settings › Models to start dictating.", comment: "Error shown when the user skipped the model download and then presses the dictation shortcut."))
             return
@@ -98,6 +102,13 @@ extension AppController: ScreenshotVoiceBridge {
             finishVoiceAnnotationWithError(
                 id: id,
                 message: String(localized: "Cannot record a voice annotation while Conspiracy is recording.", comment: "Error shown when starting a screenshot voice annotation during a Conspiracy meeting recording.")
+            )
+            return
+        }
+        guard pendingQuillDictation == nil else {
+            finishVoiceAnnotationWithError(
+                id: id,
+                message: String(localized: "Finish the active Quill dictation before recording a voice annotation.", comment: "Error shown when starting a screenshot voice annotation while Quill dictation is active.")
             )
             return
         }

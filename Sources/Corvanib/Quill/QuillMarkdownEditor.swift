@@ -656,7 +656,7 @@ final class QuillMarkdownTextView: NSTextView {
     // MARK: - Interactive Checkboxes
 
     override func mouseMoved(with event: NSEvent) {
-        if checkboxRange(atWindowPoint: event.locationInWindow) != nil {
+        if isEditable, checkboxRange(atWindowPoint: event.locationInWindow) != nil {
             NSCursor.pointingHand.set()
             return
         }
@@ -664,7 +664,7 @@ final class QuillMarkdownTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 1, let boxRange = checkboxRange(atWindowPoint: event.locationInWindow) {
+        if isEditable, event.clickCount == 1, let boxRange = checkboxRange(atWindowPoint: event.locationInWindow) {
             toggleCheckbox(at: boxRange)
             return
         }
@@ -891,7 +891,7 @@ final class QuillMarkdownTextView: NSTextView {
     // MARK: - Formatting Keyboard Shortcuts
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard window?.firstResponder === self else {
+        guard isEditable, window?.firstResponder === self else {
             return super.performKeyEquivalent(with: event)
         }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
@@ -939,6 +939,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
     let noteID: UUID
     let text: String
     let reloadToken: UUID
+    let isDictating: Bool
     let controller: QuillController
 
     func makeCoordinator() -> Coordinator {
@@ -965,7 +966,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
 
         let textView = QuillMarkdownTextView(frame: .zero, textContainer: textContainer)
         textView.delegate = context.coordinator
-        textView.isEditable = true
+        textView.isEditable = !isDictating
         textView.isSelectable = true
         textView.isRichText = false
         textView.importsGraphics = false
@@ -1009,6 +1010,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         if controller.editorBridge !== context.coordinator {
             controller.editorBridge = context.coordinator
         }
+        context.coordinator.setEditingLocked(isDictating)
 
         // Only replace the buffer when switching notes or when an explicit reload/tidy/undo occurred.
         // Never overwrite during user typing or debounced auto-save so cursor and scroll stay rock-solid.
@@ -1032,6 +1034,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
 
         private var isProgrammaticUpdate = false
         private var liveSession: LiveDictationSession?
+        private var didAbandonLiveSession = false
 
         private struct LiveDictationSession {
             let anchorLocation: Int
@@ -1059,6 +1062,15 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             }
             textView = nil
             liveSession = nil
+            didAbandonLiveSession = false
+        }
+
+        func setEditingLocked(_ locked: Bool) {
+            guard let textView else { return }
+            let desiredEditable = !locked
+            if textView.isEditable != desiredEditable {
+                textView.isEditable = desiredEditable
+            }
         }
 
         func loadDocumentText(_ newText: String, noteID: UUID, reloadToken: UUID) {
@@ -1067,6 +1079,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             loadedNoteID = noteID
             loadedReloadToken = reloadToken
             liveSession = nil
+            didAbandonLiveSession = false
 
             let savedSelection = textView.selectedRange()
             let savedScrollPoint = textView.enclosingScrollView?.contentView.bounds.origin
@@ -1095,6 +1108,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
                     textView.scroll(savedScrollPoint)
                 }
             }
+            textView.isEditable = !(controller?.isDictating ?? false)
             controller?.updateSelectionLength(textView.selectedRange().length)
         }
 
@@ -1110,6 +1124,12 @@ struct QuillMarkdownEditor: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard !isProgrammaticUpdate, let textView else { return }
+            if liveSession != nil {
+                // Defensive safety guard: if an unexpected non-programmatic edit mutates the buffer
+                // during live dictation, abandon the live session so stale UTF-16 ranges never corrupt text.
+                liveSession = nil
+                didAbandonLiveSession = true
+            }
             let currentText = textView.string
             restyleTextStorage()
             controller?.updateBody(currentText)
@@ -1182,7 +1202,11 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         // MARK: - Formatting Toolbar Actions
 
         func applyFormatting(_ action: QuillFormattingAction) {
-            guard let textView else { return }
+            guard let textView,
+                  textView.isEditable,
+                  liveSession == nil,
+                  !(controller?.isDictating ?? false),
+                  !(controller?.isTidyingMarkdown ?? false) else { return }
             textView.window?.makeFirstResponder(textView)
 
             switch action {
@@ -1414,6 +1438,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
 
         func beginLiveDictationSession() {
             guard let textView else { return }
+            didAbandonLiveSession = false
             let ns = textView.string as NSString
             let hasFocus = textView.window?.firstResponder === textView
             let sel = hasFocus ? textView.selectedRange() : NSRange(location: ns.length, length: 0)
@@ -1432,6 +1457,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
                 hasRemovedSavedSelection: false,
                 volatileRange: nil
             )
+            textView.isEditable = false
             if !hasFocus {
                 textView.setSelectedRange(safeSel)
                 textView.scrollRangeToVisible(safeSel)
@@ -1439,7 +1465,12 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         }
 
         func applyLiveDictationUpdate(_ update: LiveTranscriptUpdate) {
-            guard let textView, var session = liveSession else { return }
+            guard let textView else { return }
+            if liveSession == nil {
+                guard !didAbandonLiveSession else { return }
+                beginLiveDictationSession()
+            }
+            guard var session = liveSession else { return }
 
             let committed = update.committed.trimmingCharacters(in: .whitespacesAndNewlines)
             var volatile = update.volatile.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1511,6 +1542,8 @@ struct QuillMarkdownEditor: NSViewRepresentable {
 
         func commitLiveDictation(_ finalText: String) -> NSRange? {
             guard let textView else { return nil }
+            didAbandonLiveSession = false
+            textView.isEditable = true
             let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
 
             guard let session = liveSession else {
@@ -1562,8 +1595,13 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         }
 
         func cancelLiveDictation() {
-            guard let textView, let session = liveSession else {
+            didAbandonLiveSession = false
+            guard let textView else {
                 liveSession = nil
+                return
+            }
+            textView.isEditable = true
+            guard let session = liveSession else {
                 return
             }
             restorePreDictationBuffer(in: textView, session: session)

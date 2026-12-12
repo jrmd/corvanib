@@ -405,7 +405,7 @@ final class QuillController: ObservableObject {
     }
 
     func applyFormatting(_ action: QuillFormattingAction) {
-        guard activeDocument != nil, !showRawMarkdown else { return }
+        guard activeDocument != nil, !showRawMarkdown, !isDictating, !isTidyingMarkdown else { return }
         editorBridge?.applyFormatting(action)
     }
 
@@ -634,8 +634,8 @@ final class QuillController: ObservableObject {
             return
         }
 
-        let targetNoteID = doc.id
-        let originalBody = doc.body
+        let expectedNoteID = doc.id
+        let expectedBody = doc.body
         let title = doc.title
         let entries = dictionary.entries
         let targetRange = isSelection ? selection?.range : nil
@@ -653,7 +653,13 @@ final class QuillController: ObservableObject {
                 } else {
                     tidied = try await NoteMarkdownTidier.shared.tidyNote(sourceText, title: title, dictionary: entries)
                 }
-                guard !Task.isCancelled, self.activeDocument?.id == targetNoteID else { return }
+                guard !Task.isCancelled else { return }
+                guard !self.isDictating,
+                      self.activeDocument?.id == expectedNoteID,
+                      self.activeDocument?.body == expectedBody else {
+                    self.showStatusNotice(String(localized: "Skipped tidy — note changed", comment: "Brief notice when an Apple Intelligence Markdown tidy is skipped because the note changed while tidying."))
+                    return
+                }
 
                 let actionName = isSelection
                     ? String(localized: "Tidy Selection", comment: "Undo action name when tidying selected note text into Markdown.")
@@ -661,19 +667,23 @@ final class QuillController: ObservableObject {
 
                 if !self.showRawMarkdown, let bridge = self.editorBridge {
                     bridge.applyUndoableReplacement(tidied, in: targetRange, actionName: actionName)
-                } else {
+                } else if !isSelection {
                     self.updateBody(tidied, clearUndoTidyBanner: false)
                     self.editorReloadToken = UUID()
+                } else {
+                    self.showStatusNotice(String(localized: "Skipped tidy — note changed", comment: "Brief notice when an Apple Intelligence Markdown tidy is skipped because the note changed while tidying."))
+                    return
                 }
                 self.flushPendingSave()
                 self.undoTidyBanner = UndoTidySnapshot(
-                    noteID: targetNoteID,
-                    previousBody: originalBody,
+                    noteID: expectedNoteID,
+                    previousBody: expectedBody,
                     isSelectionTidy: isSelection
                 )
             } catch is CancellationError {
                 return
             } catch {
+                guard self.activeDocument?.id == expectedNoteID else { return }
                 self.errorMessage = error.localizedDescription
             }
         }
@@ -690,7 +700,8 @@ final class QuillController: ObservableObject {
         guard segment.trimmingCharacters(in: .whitespacesAndNewlines).count >= 24 else { return }
 
         let isWholeNote = range.location == 0 && range.length == nsBody.length
-        let originalBody = doc.body
+        let expectedNoteID = doc.id
+        let expectedBody = doc.body
         let title = doc.title
         let entries = dictionary.entries
 
@@ -706,18 +717,25 @@ final class QuillController: ObservableObject {
                 } else {
                     tidied = try await NoteMarkdownTidier.shared.tidySelection(segment, dictionary: entries)
                 }
-                guard !Task.isCancelled, self.activeDocument?.id == noteID, !self.isDictating else { return }
+                guard !Task.isCancelled,
+                      !self.isDictating,
+                      self.activeDocument?.id == expectedNoteID,
+                      self.activeDocument?.body == expectedBody else {
+                    return
+                }
                 let actionName = String(localized: "Auto-Tidy Voice Note", comment: "Undo action name when Apple Intelligence auto-tidies voice dictation in Quill.")
                 if !self.showRawMarkdown, let bridge = self.editorBridge {
                     bridge.applyUndoableReplacement(tidied, in: isWholeNote ? nil : range, actionName: actionName)
                 } else if isWholeNote {
                     self.updateBody(tidied, clearUndoTidyBanner: false)
                     self.editorReloadToken = UUID()
+                } else {
+                    return
                 }
                 self.flushPendingSave()
                 self.undoTidyBanner = UndoTidySnapshot(
-                    noteID: noteID,
-                    previousBody: originalBody,
+                    noteID: expectedNoteID,
+                    previousBody: expectedBody,
                     isSelectionTidy: !isWholeNote
                 )
             } catch {
@@ -728,6 +746,7 @@ final class QuillController: ObservableObject {
     }
 
     func undoLastTidy() {
+        guard !isDictating, !isTidyingMarkdown else { return }
         guard let snapshot = undoTidyBanner, activeDocument?.id == snapshot.noteID else {
             undoTidyBanner = nil
             return
