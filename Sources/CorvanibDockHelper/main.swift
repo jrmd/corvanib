@@ -88,13 +88,16 @@ private struct LaunchConfig {
 
 private final class DockHelperAppDelegate: NSObject, NSApplicationDelegate {
     private let config: LaunchConfig
-    private let launchedAt: TimeInterval = ProcessInfo.processInfo.systemUptime
 
     private var parentExitSource: DispatchSourceProcess?
     private var terminateObserverInstalled = false
     private var watchedParentPID: pid_t?
     private var isTerminationFromParent = false
     private var lastFocusPostUptime: TimeInterval = 0
+
+    private var helperPIDUserInfo: [AnyHashable: Any] {
+        ["helperPID": NSNumber(value: ProcessInfo.processInfo.processIdentifier)]
+    }
 
     private var terminateNotificationName: Notification.Name {
         Notification.Name("\(config.parentBundleID).dockHelper.terminate")
@@ -141,11 +144,9 @@ private final class DockHelperAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        // Initial launch uses NSWorkspace.OpenConfiguration.activates = false; guard against any
-        // stray activation bounce during the first 250ms while ensuring every Dock click / ⌘-Tab
-        // reliably focuses Corvanib's window.
-        let elapsed = ProcessInfo.processInfo.systemUptime - launchedAt
-        guard elapsed >= 0.25 else { return }
+        // Always yield activation back to Corvanib and notify it to focus this workspace —
+        // even if macOS activates this helper immediately on launch. Dropping activation
+        // early would leave this windowless `.regular` helper trapped as the frontmost app.
         postFocusToParent(bypassStartupGuard: false)
     }
 
@@ -208,7 +209,7 @@ private final class DockHelperAppDelegate: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().postNotificationName(
             newNoteNotificationName,
             object: config.section.rawValue,
-            userInfo: nil,
+            userInfo: helperPIDUserInfo,
             deliverImmediately: true
         )
     }
@@ -277,11 +278,11 @@ private final class DockHelperAppDelegate: NSObject, NSApplicationDelegate {
     private func postFocusToParent(bypassStartupGuard: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
         // macOS often fires both applicationDidBecomeActive and applicationShouldHandleReopen
-        // on the same Dock click; coalesce back-to-back triggers within 60ms.
-        if !bypassStartupGuard && (now - lastFocusPostUptime) < 0.06 {
-            return
-        }
-        if bypassStartupGuard && (now - lastFocusPostUptime) < 0.04 {
+        // on the same Dock click; coalesce back-to-back triggers within 60ms/40ms while still
+        // yielding activation on every callback.
+        let cooldown = bypassStartupGuard ? 0.04 : 0.06
+        if (now - lastFocusPostUptime) < cooldown {
+            yieldActivationToParent()
             return
         }
         lastFocusPostUptime = now
@@ -290,7 +291,7 @@ private final class DockHelperAppDelegate: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().postNotificationName(
             focusNotificationName,
             object: config.section.rawValue,
-            userInfo: nil,
+            userInfo: helperPIDUserInfo,
             deliverImmediately: true
         )
     }

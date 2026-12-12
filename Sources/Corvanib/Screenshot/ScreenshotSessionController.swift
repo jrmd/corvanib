@@ -123,8 +123,8 @@ final class ScreenshotSessionController: ObservableObject {
         editorWindowController?.isEditorKeyWindow ?? false
     }
 
-    func focusEditor() {
-        editorWindowController?.focusWindow()
+    func focusEditor(from sourceApp: NSRunningApplication? = nil) {
+        editorWindowController?.focusWindow(from: sourceApp)
     }
 
     func closeEditor() {

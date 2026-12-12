@@ -801,12 +801,15 @@ final class FloatingPillController: NSObject {
         onDismissTimerPauseChange?(open || model.isHovered || model.isDragging)
         if !open {
             recheckHoverUnderPointer()
-            // If popping the context menu activated Corvanib, hand focus back unless the user opened Settings.
-            let shouldRestore = !keepAppActiveAfterMenu
-            keepAppActiveAfterMenu = false
-            if shouldRestore {
-                DispatchQueue.main.async { [weak self] in
-                    self?.controller?.restoreTargetApplicationNow()
+            // Defer checking `keepAppActiveAfterMenu` to the next runloop turn because AppKit
+            // delivers `menuDidClose(_:)` BEFORE invoking the chosen NSMenuItem's action selector
+            // (which sets `keepAppActiveAfterMenu = true` for Conspiracy, Quill, or Settings).
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let shouldRestore = !self.keepAppActiveAfterMenu
+                self.keepAppActiveAfterMenu = false
+                if shouldRestore {
+                    self.controller?.restoreTargetApplicationNow()
                 }
             }
         }

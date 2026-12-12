@@ -1381,6 +1381,18 @@ final class AppController: ObservableObject {
         NSApp.keyWindow?.firstResponder is NSText
     }
 
+    /// True when a visible standalone Corvanib workspace window (Conspiracy, Talon, Quill, Settings,
+    /// Onboarding) is currently focused, rather than a transient menu bar popover or floating panel.
+    private var hasFocusedOwnWorkspaceWindow: Bool {
+        let candidates = [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 }
+        return candidates.contains { window in
+            window.isVisible
+                && window !== menuBarWindow
+                && !(window is NSPanel)
+                && window.styleMask.contains(.titled)
+        }
+    }
+
     func closeMenuBarWindowIfOpen() {
         if let key = NSApp.keyWindow {
             let root = key.parent ?? key
@@ -1391,10 +1403,26 @@ final class AppController: ObservableObject {
         }
     }
 
-    /// Yields activation back to the app the user was last working in when Corvanib is active without a focused text field.
+    /// Orders out the MenuBarExtra popover window without triggering full close teardown
+    /// while Corvanib is activating a workspace window in `.accessory` mode.
+    func dismissMenuBarWindowIfOpen() {
+        if let key = NSApp.keyWindow {
+            let root = key.parent ?? key
+            if root === menuBarWindow { root.orderOut(nil) }
+        }
+        if let menuBarWindow, menuBarWindow.isVisible {
+            menuBarWindow.orderOut(nil)
+        }
+    }
+
+    /// Yields activation back to the app the user was last working in when Corvanib is active without a focused workspace or text field.
     func restoreTargetApplicationNow() {
+        if hasFocusedOwnWorkspaceWindow || hasFocusedOwnTextInput {
+            dismissMenuBarWindowIfOpen()
+            return
+        }
         closeMenuBarWindowIfOpen()
-        guard (isSelfFrontmost || NSApp.isActive), !hasFocusedOwnTextInput else { return }
+        guard isSelfFrontmost || NSApp.isActive else { return }
         if let target = lastTargetApplication, !target.isTerminated {
             NSApp.yieldActivation(to: target)
             target.activate()
@@ -1474,14 +1502,14 @@ final class AppController: ObservableObject {
     }
 
     func openMurderMode() {
-        closeMenuBarWindowIfOpen()
         MurderModeWindowPresenter.shared.show(controller: self)
+        dismissMenuBarWindowIfOpen()
     }
 
     func startMurderModeMeeting() {
-        closeMenuBarWindowIfOpen()
         cancelQuillDictationIfActive()
         MurderModeWindowPresenter.shared.show(controller: self)
+        dismissMenuBarWindowIfOpen()
         // Wait one run-loop turn so the window is visible before the pixel-art crow flock sweeps across it.
         DispatchQueue.main.async { [weak self] in
             self?.murderMode.startMeeting()
@@ -1489,8 +1517,8 @@ final class AppController: ObservableObject {
     }
 
     func toggleMurderMode() {
-        closeMenuBarWindowIfOpen()
         MurderModeWindowPresenter.shared.toggle(controller: self)
+        dismissMenuBarWindowIfOpen()
     }
 
     var isCustomScreenshotSaveDirectory: Bool {
@@ -1498,7 +1526,7 @@ final class AppController: ObservableObject {
     }
 
     func triggerScreenshotCapture(mode: ScreenshotCaptureMode = .region) {
-        closeMenuBarWindowIfOpen()
+        dismissMenuBarWindowIfOpen()
         onScreenshotCaptureRequested?(mode)
     }
 
@@ -1688,17 +1716,17 @@ final class AppController: ObservableObject {
 
     private func configureDockHelpers() {
         let manager = DockHelperManager.shared
-        manager.onFocusSection = { [weak self] section in
+        manager.onFocusSection = { [weak self] section, sourceApp in
             guard let self else { return }
-            self.closeMenuBarWindowIfOpen()
             switch section {
             case .conspiracy:
-                MurderModeWindowPresenter.shared.focus(controller: self)
+                MurderModeWindowPresenter.shared.focus(controller: self, from: sourceApp)
             case .talon:
-                self.screenshotSession.focusEditor()
+                self.screenshotSession.focusEditor(from: sourceApp)
             case .quill:
-                QuillWindowPresenter.shared.focus(controller: self)
+                QuillWindowPresenter.shared.focus(controller: self, from: sourceApp)
             }
+            self.dismissMenuBarWindowIfOpen()
         }
         manager.onCloseSection = { [weak self] section in
             guard let self else { return }
@@ -1711,10 +1739,10 @@ final class AppController: ObservableObject {
                 QuillWindowPresenter.shared.close()
             }
         }
-        manager.onNewQuillNote = { [weak self] in
+        manager.onNewQuillNote = { [weak self] sourceApp in
             guard let self else { return }
-            self.closeMenuBarWindowIfOpen()
-            QuillWindowPresenter.shared.show(controller: self)
+            QuillWindowPresenter.shared.show(controller: self, from: sourceApp)
+            self.dismissMenuBarWindowIfOpen()
             DispatchQueue.main.async { [weak self] in
                 self?.quill.createNewNote(focusEditorAfterCreate: true)
             }

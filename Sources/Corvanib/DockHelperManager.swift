@@ -34,14 +34,15 @@ enum DockHelperSection: String, CaseIterable, Hashable {
 final class DockHelperManager: NSObject {
     static let shared = DockHelperManager()
 
-    var onFocusSection: ((DockHelperSection) -> Void)?
+    var onFocusSection: ((DockHelperSection, NSRunningApplication?) -> Void)?
     var onCloseSection: ((DockHelperSection) -> Void)?
-    var onNewQuillNote: (() -> Void)?
+    var onNewQuillNote: ((NSRunningApplication?) -> Void)?
     var onHelperLaunchFailed: ((DockHelperSection) -> Void)?
 
     private var runningHelpers: [DockHelperSection: NSRunningApplication] = [:]
     private var launchingSections = Set<DockHelperSection>()
     private var desiredSections = Set<DockHelperSection>()
+    private var fallbackTerminateTasks: [DockHelperSection: Task<Void, Never>] = [:]
     private var workspaceTerminationObserver: NSObjectProtocol?
     private var observersInstalled = false
 
@@ -76,6 +77,7 @@ final class DockHelperManager: NSObject {
     func activate(_ section: DockHelperSection) -> Bool {
         guard section.isHelperAvailable else { return false }
         installObservers()
+        fallbackTerminateTasks.removeValue(forKey: section)?.cancel()
         desiredSections.insert(section)
 
         if let existing = runningHelpers[section], !existing.isTerminated {
@@ -105,11 +107,12 @@ final class DockHelperManager: NSObject {
 
                 if let app {
                     if self.desiredSections.contains(section) {
+                        self.fallbackTerminateTasks.removeValue(forKey: section)?.cancel()
                         self.runningHelpers[section] = app
                     } else {
                         // Window closed while the helper was still launching — shut it down cleanly.
                         self.postTerminate(object: section.rawValue)
-                        self.scheduleFallbackTerminate(for: app)
+                        self.scheduleFallbackTerminate(for: app, section: section)
                     }
                 } else {
                     if let error {
@@ -130,13 +133,17 @@ final class DockHelperManager: NSObject {
         postTerminate(object: section.rawValue)
 
         if let app = runningHelpers.removeValue(forKey: section), !app.isTerminated {
-            scheduleFallbackTerminate(for: app)
+            scheduleFallbackTerminate(for: app, section: section)
         }
     }
 
     /// Terminates all running Dock helpers during `applicationWillTerminate`.
     func terminateAll() {
         desiredSections.removeAll()
+        for task in fallbackTerminateTasks.values {
+            task.cancel()
+        }
+        fallbackTerminateTasks.removeAll()
         postTerminate(object: "all")
 
         let activeApps = Array(runningHelpers.values)
@@ -206,7 +213,8 @@ final class DockHelperManager: NSObject {
               let section = DockHelperSection(rawValue: raw.lowercased()) else {
             return
         }
-        onFocusSection?(section)
+        let sourceApp = resolveHelperApplication(from: notification, section: section)
+        onFocusSection?(section, sourceApp)
     }
 
     @objc private func handleCloseNotification(_ notification: Notification) {
@@ -214,13 +222,31 @@ final class DockHelperManager: NSObject {
               let section = DockHelperSection(rawValue: raw.lowercased()) else {
             return
         }
+        fallbackTerminateTasks.removeValue(forKey: section)?.cancel()
         desiredSections.remove(section)
         runningHelpers.removeValue(forKey: section)
         onCloseSection?(section)
     }
 
     @objc private func handleNewNoteNotification(_ notification: Notification) {
-        onNewQuillNote?()
+        let sourceApp = resolveHelperApplication(from: notification, section: .quill)
+        onNewQuillNote?(sourceApp)
+    }
+
+    private func resolveHelperApplication(
+        from notification: Notification,
+        section: DockHelperSection
+    ) -> NSRunningApplication? {
+        if let pidNumber = notification.userInfo?["helperPID"] as? NSNumber {
+            let pid = pid_t(pidNumber.int32Value)
+            if pid > 0, let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated {
+                return app
+            }
+        }
+        if let existing = runningHelpers[section], !existing.isTerminated {
+            return existing
+        }
+        return nil
     }
 
     private func reapTerminatedHelper(pid: pid_t) {
@@ -238,11 +264,29 @@ final class DockHelperManager: NSObject {
         )
     }
 
-    private func scheduleFallbackTerminate(for app: NSRunningApplication) {
-        Task { @MainActor in
+    private func scheduleFallbackTerminate(for app: NSRunningApplication, section: DockHelperSection) {
+        fallbackTerminateTasks.removeValue(forKey: section)?.cancel()
+        let targetPID = app.processIdentifier
+        fallbackTerminateTasks[section] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
-            if !app.isTerminated {
-                app.terminate()
+            guard !Task.isCancelled, let self else { return }
+            self.fallbackTerminateTasks.removeValue(forKey: section)
+            // Never terminate a freshly re-activated or reused helper instance.
+            if let current = self.runningHelpers[section], current.processIdentifier == targetPID {
+                return
+            }
+            guard !app.isTerminated, app.processIdentifier == targetPID else { return }
+            if !app.terminate() {
+                app.forceTerminate()
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            if let current = self.runningHelpers[section], current.processIdentifier == targetPID {
+                return
+            }
+            if !app.isTerminated, app.processIdentifier == targetPID {
+                app.forceTerminate()
             }
         }
     }

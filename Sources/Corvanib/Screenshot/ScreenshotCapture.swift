@@ -366,7 +366,9 @@ final class ScreenshotCaptureCoordinator {
         candidates: [CaptureWindowCandidate]
     ) async -> CaptureOverlayOutcome {
         let frontmost = NSWorkspace.shared.frontmostApplication
-        if frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+        if let frontmost,
+           frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+           !DockHelperManager.shared.isHelperApplication(frontmost) {
             previousActiveApp = frontmost
         } else {
             previousActiveApp = nil
@@ -403,6 +405,7 @@ final class ScreenshotCaptureCoordinator {
         guard let previous = previousActiveApp else { return }
         previousActiveApp = nil
         if !previous.isTerminated {
+            NSApp.yieldActivation(to: previous)
             previous.activate()
         }
     }

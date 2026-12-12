@@ -33,7 +33,7 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         return window.isKeyWindow && NSApp.isActive
     }
 
-    func showWindow() {
+    func showWindow(from sourceApp: NSRunningApplication? = nil) {
         let win: NSWindow
         if let existing = window {
             win = existing
@@ -51,23 +51,12 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
 
         notifyVisibility(true)
 
-        if win.isMiniaturized {
-            win.deminiaturize(nil)
-        }
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        NSRunningApplication.current.activate(options: [.activateAllWindows])
-        win.orderFrontRegardless()
+        WindowActivation.focus(win, from: sourceApp)
     }
 
-    func focusWindow() {
+    func focusWindow(from sourceApp: NSRunningApplication? = nil) {
         guard let window else { return }
-        if window.isMiniaturized {
-            window.deminiaturize(nil)
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        window.orderFrontRegardless()
+        WindowActivation.focus(window, from: sourceApp)
     }
 
     func replaceState(_ newState: ScreenshotEditorState) {

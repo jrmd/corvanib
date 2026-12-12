@@ -19,18 +19,18 @@ extension AppController {
     // MARK: - Window Entry Points
 
     func openQuill() {
-        closeMenuBarWindowIfOpen()
         QuillWindowPresenter.shared.show(controller: self)
+        dismissMenuBarWindowIfOpen()
     }
 
     func toggleQuill() {
-        closeMenuBarWindowIfOpen()
         QuillWindowPresenter.shared.toggle(controller: self)
+        dismissMenuBarWindowIfOpen()
     }
 
     func openQuillAndStartVoiceNote() {
-        closeMenuBarWindowIfOpen()
         QuillWindowPresenter.shared.show(controller: self)
+        dismissMenuBarWindowIfOpen()
         DispatchQueue.main.async { [weak self] in
             self?.quill.createNewNote(startDictating: true)
         }

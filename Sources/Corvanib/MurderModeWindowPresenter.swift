@@ -17,7 +17,7 @@ final class MurderModeWindowPresenter: NSObject, NSWindowDelegate {
         window?.isVisible == true
     }
 
-    func show(controller: AppController) {
+    func show(controller: AppController, from sourceApp: NSRunningApplication? = nil) {
         self.appController = controller
         DockPresence.retain(.murderMode)
 
@@ -30,27 +30,16 @@ final class MurderModeWindowPresenter: NSObject, NSWindowDelegate {
         #if DEBUG
         applyDebugAppearance(to: window)
         #endif
-        if window.isMiniaturized {
-            window.deminiaturize(nil)
-        }
-        window.makeKeyAndOrderFront(nil)
+        WindowActivation.focus(window, from: sourceApp)
         window.makeFirstResponder(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        NSRunningApplication.current.activate(options: [.activateAllWindows])
-        window.orderFrontRegardless()
     }
 
-    func focus(controller: AppController) {
+    func focus(controller: AppController, from sourceApp: NSRunningApplication? = nil) {
         guard let window, window.isVisible || window.isMiniaturized else {
-            show(controller: controller)
+            show(controller: controller, from: sourceApp)
             return
         }
-        if window.isMiniaturized {
-            window.deminiaturize(nil)
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        window.orderFrontRegardless()
+        WindowActivation.focus(window, from: sourceApp)
     }
 
     func toggle(controller: AppController) {

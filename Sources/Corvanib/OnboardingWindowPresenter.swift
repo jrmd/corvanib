@@ -228,6 +228,37 @@ enum DockPresence {
     }
 }
 
+/// Centralized window activation and key-focus helper using macOS 14+ cooperative activation.
+/// Avoids `.activateAllWindows` (which re-stacks unrelated Corvanib workspaces) and avoids
+/// `orderFrontRegardless()` (which leaves windows visually on top in an unactivated non-key state).
+@MainActor
+enum WindowActivation {
+    static func focus(_ window: NSWindow, from sourceApp: NSRunningApplication? = nil) {
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        activateApplication(from: sourceApp)
+        window.makeKeyAndOrderFront(nil)
+
+        // Verify on the next runloop turn in case an asynchronous transition (such as MenuBarExtra
+        // dismissal or cooperative Dock-helper handoff) raced with initial activation.
+        DispatchQueue.main.async { [weak window] in
+            guard let window, window.isVisible, !(window.isKeyWindow && NSApp.isActive) else { return }
+            activateApplication(from: sourceApp)
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private static func activateApplication(from sourceApp: NSRunningApplication?) {
+        if let sourceApp, !sourceApp.isTerminated {
+            if NSRunningApplication.current.activate(from: sourceApp, options: []) {
+                return
+            }
+        }
+        NSApp.activate()
+    }
+}
+
 @MainActor
 final class OnboardingWindowPresenter: NSObject, NSWindowDelegate {
     static let shared = OnboardingWindowPresenter()
@@ -278,10 +309,9 @@ final class OnboardingWindowPresenter: NSObject, NSWindowDelegate {
             window.delegate = self
             self.window = window
         }
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        NSRunningApplication.current.activate(options: [.activateAllWindows])
-        window?.orderFrontRegardless()
+        if let window {
+            WindowActivation.focus(window)
+        }
     }
 
     func close() {
