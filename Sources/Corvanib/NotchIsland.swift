@@ -114,7 +114,7 @@ final class OverlayPresenter {
     }
 
     private var currentPhase: IslandPhase {
-        activeStyle == .floater ? floater.model.phase : model.phase
+        activeStyle.usesFloatingPanel ? floater.model.phase : model.phase
     }
 
     func update(controller: AppController) {
@@ -133,9 +133,9 @@ final class OverlayPresenter {
             floater.deactivate()
             model.compact = (activeStyle == .compactNotch)
             ensurePanel(controller)
-        case .floater:
+        case .floater, .bottomCapsule:
             hideNotch(immediate: true)
-            floater.activate(controller: controller, screen: targetScreen())
+            floater.activate(controller: controller, screen: targetScreen(), capsuleOnly: activeStyle == .bottomCapsule)
         }
         switch controller.status {
         case .listening: show(.listening)
@@ -173,10 +173,10 @@ final class OverlayPresenter {
             floater.deactivate()
             model.compact = (activeStyle == .compactNotch)
             ensurePanel(controller)
-        case .floater:
+        case .floater, .bottomCapsule:
             hideNotch(immediate: true)
             if !controller.isPracticing {
-                floater.activate(controller: controller, screen: targetScreen())
+                floater.activate(controller: controller, screen: targetScreen(), capsuleOnly: activeStyle == .bottomCapsule)
             }
         }
         if !controller.isPracticing, carriedPhase != .hidden {
@@ -238,11 +238,11 @@ final class OverlayPresenter {
         showDebugPhase(name)
     }
 
-    func debugShowFloater(_ name: String, controller: AppController) {
+    func debugShowFloater(_ name: String, controller: AppController, capsuleOnly: Bool = false) {
         self.controller = controller
-        activeStyle = .floater
+        activeStyle = capsuleOnly ? .bottomCapsule : .floater
         hideNotch(immediate: true)
-        floater.activate(controller: controller, screen: targetScreen())
+        floater.activate(controller: controller, screen: targetScreen(), capsuleOnly: capsuleOnly)
         debugHold = true
         if name == "idle" {
             floater.returnToRest()
@@ -337,7 +337,7 @@ final class OverlayPresenter {
         showGeneration &+= 1
         let generation = showGeneration
 
-        if activeStyle == .floater {
+        if activeStyle.usesFloatingPanel {
             if let notchPanel = panel {
                 notchPanel.orderOut(nil)
                 notchPanel.contentView = nil
@@ -392,7 +392,7 @@ final class OverlayPresenter {
     }
 
     private func setDismissPaused(_ paused: Bool) {
-        guard activeStyle == .floater, dismissPaused != paused else { return }
+        guard activeStyle.usesFloatingPanel, dismissPaused != paused else { return }
         dismissPaused = paused
         if paused {
             dismissTask?.cancel()
@@ -405,7 +405,7 @@ final class OverlayPresenter {
     private func scheduleDismiss(after seconds: Double) {
         dismissTask?.cancel()
         pendingDismissDelay = seconds
-        if activeStyle == .floater && dismissPaused { return }
+        if activeStyle.usesFloatingPanel && dismissPaused { return }
         startDismissTimer(after: seconds)
     }
 
@@ -423,7 +423,7 @@ final class OverlayPresenter {
         pendingDismissDelay = nil
         showGeneration &+= 1
         announcedKey = nil
-        if activeStyle == .floater {
+        if activeStyle.usesFloatingPanel {
             floater.returnToRest()
             return
         }

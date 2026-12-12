@@ -61,18 +61,25 @@ public struct FloaterDragStateMachine: Equatable, Sendable {
     /// Handles a left mouse-dragged event from either local or global monitors.
     ///
     /// External drags that started outside the companion (`phase == .idle`) are ignored so the
-    /// companion never steals drag gestures from underlying apps.
+    /// companion never steals drag gestures from underlying apps. When `allowDrag` is `false`
+    /// (e.g., for the fixed bottom-centered capsule style), presses remain tracked for button clicks
+    /// without ever entering the dragging state.
     @discardableResult
-    public mutating func leftMouseDragged(screenPoint: CGPoint) -> [Action] {
+    public mutating func leftMouseDragged(screenPoint: CGPoint, allowDrag: Bool = true) -> [Action] {
         switch phase {
         case .idle:
             return []
         case .pressed(let startPoint):
+            guard allowDrag else { return [] }
             let distance = hypot(screenPoint.x - startPoint.x, screenPoint.y - startPoint.y)
             guard distance >= dragThreshold else { return [] }
             phase = .dragging
             return [.beginDrag(startPoint: startPoint, currentPoint: screenPoint)]
         case .dragging:
+            guard allowDrag else {
+                phase = .idle
+                return [.endDrag(at: screenPoint)]
+            }
             return [.updateDrag(currentPoint: screenPoint)]
         }
     }

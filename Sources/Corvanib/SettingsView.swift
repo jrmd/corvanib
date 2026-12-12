@@ -338,6 +338,7 @@ private struct GeneralSettings: View {
                             case .notch: "Expands from the top notch of the screen while you dictate."
                             case .compactNotch: "A slim audio visualization that drops straight down underneath the notch."
                             case .floater: "A perched pixel corvid companion you can click to dictate or drag to any edge or corner."
+                            case .bottomCapsule: "A compact capsule permanently centered at the bottom of the screen that appears only while you dictate."
                             }
                         }()
                     )

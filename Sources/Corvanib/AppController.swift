@@ -16,14 +16,24 @@ enum OverlayStyle: String, CaseIterable, Identifiable {
     case notch
     case compactNotch
     case floater
+    case bottomCapsule
 
     var id: String { rawValue }
+
+    /// True for overlay styles rendered by `FloatingPillController`.
+    var usesFloatingPanel: Bool {
+        switch self {
+        case .floater, .bottomCapsule: true
+        case .notch, .compactNotch: false
+        }
+    }
 
     var localizedName: String {
         switch self {
         case .notch: String(localized: "Notch", comment: "Overlay style option that expands from the top notch of the screen.")
         case .compactNotch: String(localized: "Compact Notch", comment: "Overlay style option that drops a small visualization directly underneath the notch.")
         case .floater: String(localized: "Floating Companion", comment: "Overlay style option that floats as an interactive draggable pixel corvid companion.")
+        case .bottomCapsule: String(localized: "Bottom Capsule", comment: "Overlay style option that appears as a compact bottom-centered capsule without the companion.")
         }
     }
 
@@ -32,6 +42,7 @@ enum OverlayStyle: String, CaseIterable, Identifiable {
         case .notch: "menubar.dock.rectangle"
         case .compactNotch: "waveform"
         case .floater: "capsule.inset.filled"
+        case .bottomCapsule: "capsule"
         }
     }
 }
@@ -955,6 +966,13 @@ final class AppController: ObservableObject {
             listeningStartedAt = Date().addingTimeInterval(name == "warning" ? -(DictationPipeline.maximumDuration - 25) : -4)
             audioLevelMeter.update(0.6)
             Task { try? await Task.sleep(for: .seconds(1.5)); OverlayPresenter.shared.debugShowFloater(name, controller: self) }
+        }
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-obCapsule"), ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
+            let name = ProcessInfo.processInfo.arguments[i + 1]
+            overlayStyle = .bottomCapsule
+            listeningStartedAt = Date().addingTimeInterval(name == "warning" ? -(DictationPipeline.maximumDuration - 25) : -4)
+            audioLevelMeter.update(0.6)
+            Task { try? await Task.sleep(for: .seconds(1.5)); OverlayPresenter.shared.debugShowFloater(name, controller: self, capsuleOnly: true) }
         }
         let debugMurderMode: MurderModeController.DebugMode? = {
             let args = ProcessInfo.processInfo.arguments

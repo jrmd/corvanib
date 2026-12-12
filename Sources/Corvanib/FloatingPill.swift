@@ -214,6 +214,9 @@ final class FloaterModel: ObservableObject {
     @Published var verticalAnchor: FloaterVerticalAnchor = .bottom
     @Published var floaterSize: FloaterSize = FloaterSize.load()
     @Published var corvidSpecies: CorvidSpecies = CorvidSpecies.load()
+    /// When true (`OverlayStyle.bottomCapsule`), hides the companion sprite, disables dragging,
+    /// hides the panel while idle, and keeps the capsule permanently centered at the bottom.
+    @Published var capsuleOnly = false
     /// Vertical distance (in points) between the resting corvid's bottom edge and the physical bottom of its screen.
     @Published var availableSpaceBelowCrow: CGFloat = 100
 
@@ -322,8 +325,12 @@ final class FloaterModel: ObservableObject {
     /// Opens directly beneath the stationary corvid's talons whenever there is room on screen;
     /// only nudges upward if the bird is pinned right against the physical bottom edge of the display.
     var activeBarRect: NSRect {
-        let crow = restingCrowRect
         let barSize = pillSize
+        if capsuleOnly {
+            let x = (Self.panelSize.width - barSize.width) / 2
+            return NSRect(x: round(x), y: Self.padY, width: barSize.width, height: barSize.height)
+        }
+        let crow = restingCrowRect
         let footOverlap = round(badgeSize * 0.11)
         let x: CGFloat
         switch horizontalAnchor {
@@ -362,6 +369,9 @@ final class FloaterModel: ObservableObject {
     /// Outside these rects, the panel sets `ignoresMouseEvents = true` so clicks, scrolling,
     /// hover, and cursor changes pass straight through to underlying apps.
     var hitRects: [NSRect] {
+        if capsuleOnly {
+            return phase == .hidden ? [] : [activeBarRect]
+        }
         let crowHit = (phase == .hidden ? restingCrowRect : activeCrowRect)
             .insetBy(dx: badgeSize * 0.08, dy: badgeSize * 0.06)
         if phase == .hidden {
@@ -372,6 +382,9 @@ final class FloaterModel: ObservableObject {
 
     /// Tight hover tracking rects matching the visible corvid silhouette (plus the active bar when shown).
     var trackingRects: [NSRect] {
+        if capsuleOnly {
+            return phase == .hidden ? [] : [activeBarRect]
+        }
         if phase == .hidden {
             return [restingCrowRect.insetBy(dx: badgeSize * 0.11, dy: badgeSize * 0.09)]
         }
@@ -500,6 +513,8 @@ final class FloatingPillController: NSObject {
     private var savedPosition: FloaterPosition? = FloaterPosition.load()
     private var hoverCollapseTask: Task<Void, Never>?
     private var pasteCelebrationTask: Task<Void, Never>?
+    private var hidePanelTask: Task<Void, Never>?
+    private var showGeneration = 0
     private var dragBadgeOffset = CGPoint.zero
     private var currentDragBadgeOrigin: NSPoint?
     private var screenObserver: NSObjectProtocol?
@@ -516,10 +531,33 @@ final class FloatingPillController: NSObject {
         for monitor in mouseMonitors { NSEvent.removeMonitor(monitor) }
     }
 
-    func activate(controller: AppController, screen: NSScreen?) {
+    func activate(controller: AppController, screen: NSScreen?, capsuleOnly: Bool = false) {
         self.controller = controller
+        hidePanelTask?.cancel()
+        hidePanelTask = nil
+        model.capsuleOnly = capsuleOnly
         model.floaterSize = controller.floaterSize
         model.corvidSpecies = controller.corvidSpecies
+
+        if capsuleOnly {
+            _ = dragState.cancel()
+            currentDragBadgeOrigin = nil
+            model.isDragging = false
+            model.suppressNextClick = false
+            model.isCelebratingPaste = false
+            model.horizontalAnchor = .center
+            model.verticalAnchor = .bottom
+            if model.phase == .hidden {
+                hoverCollapseTask?.cancel()
+                hoverCollapseTask = nil
+                model.isHovered = false
+                panel?.ignoresMouseEvents = true
+                panel?.orderOut(nil)
+                removeMouseMonitors()
+                return
+            }
+        }
+
         ensurePanel(controller)
         guard let panel else { return }
         positionPanel(on: screen ?? targetFallbackScreen(), animated: false)
@@ -548,6 +586,9 @@ final class FloatingPillController: NSObject {
         hoverCollapseTask?.cancel()
         hoverCollapseTask = nil
         pasteCelebrationTask?.cancel()
+        hidePanelTask?.cancel()
+        hidePanelTask = nil
+        showGeneration &+= 1
         _ = dragState.cancel()
         currentDragBadgeOrigin = nil
         model.suppressNextClick = false
@@ -579,8 +620,41 @@ final class FloatingPillController: NSObject {
 
     func show(_ phase: IslandPhase, controller: AppController, screen: NSScreen?) {
         self.controller = controller
+        hidePanelTask?.cancel()
+        hidePanelTask = nil
+        showGeneration &+= 1
+        let generation = showGeneration
+
+        let wasVisible = panel?.isVisible == true
         ensurePanel(controller)
         guard let panel else { return }
+
+        if model.capsuleOnly {
+            positionPanel(on: screen ?? targetFallbackScreen(), animated: false)
+            installMouseMonitors()
+            pasteCelebrationTask?.cancel()
+            model.isCelebratingPaste = false
+            if !wasVisible {
+                model.phase = .hidden
+                panel.orderFrontRegardless()
+                // Let the hidden state lay out first so the bottom capsule springs smoothly into view.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.showGeneration == generation else { return }
+                    self.model.phase = phase
+                    self.hostingView?.refreshTrackingArea()
+                    self.syncMouseInteraction()
+                }
+            } else {
+                model.phase = phase
+                syncMouseInteraction()
+                DispatchQueue.main.async { [weak self] in
+                    self?.hostingView?.refreshTrackingArea()
+                    self?.syncMouseInteraction()
+                }
+            }
+            return
+        }
+
         if !panel.isVisible {
             positionPanel(on: screen ?? targetFallbackScreen(), animated: false)
             panel.orderFrontRegardless()
@@ -621,8 +695,30 @@ final class FloatingPillController: NSObject {
     }
 
     func returnToRest() {
+        showGeneration &+= 1
+        hidePanelTask?.cancel()
+        hidePanelTask = nil
         model.livePreview = ""
         model.phase = .hidden
+
+        if model.capsuleOnly {
+            hoverCollapseTask?.cancel()
+            hoverCollapseTask = nil
+            _ = dragState.cancel()
+            model.isHovered = false
+            model.isDragging = false
+            panel?.ignoresMouseEvents = true
+            let generation = showGeneration
+            hidePanelTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(260))
+                guard !Task.isCancelled, let self, self.showGeneration == generation else { return }
+                guard self.model.capsuleOnly, self.model.phase == .hidden else { return }
+                self.panel?.orderOut(nil)
+                self.removeMouseMonitors()
+            }
+            return
+        }
+
         syncMouseInteraction()
         DispatchQueue.main.async { [weak self] in
             self?.hostingView?.refreshTrackingArea()
@@ -790,7 +886,7 @@ final class FloatingPillController: NSObject {
             let buttons = NSEvent.pressedMouseButtons | (inHitRect ? 1 : 0)
             syncMouseInteraction(pressedMouseButtons: buttons)
         case .leftMouseDragged:
-            applyDragActions(dragState.leftMouseDragged(screenPoint: NSEvent.mouseLocation))
+            applyDragActions(dragState.leftMouseDragged(screenPoint: NSEvent.mouseLocation, allowDrag: !model.capsuleOnly))
             let buttons = NSEvent.pressedMouseButtons | (dragState.isPressedInPanel ? 1 : 0)
             syncMouseInteraction(pressedMouseButtons: buttons)
         case .leftMouseUp:
@@ -987,8 +1083,36 @@ final class FloatingPillController: NSObject {
         }
     }
 
+    private func bottomCapsulePanelOrigin(on screen: NSScreen) -> NSPoint {
+        let visible = screen.visibleFrame
+        let capsuleBottomY = max(visible.minY + FloaterPosition.edgeInset, screen.frame.minY + 18)
+        return NSPoint(
+            x: round(visible.midX - FloaterModel.panelSize.width / 2),
+            y: round(capsuleBottomY - FloaterModel.padY)
+        )
+    }
+
     private func positionPanel(on screen: NSScreen?, animated: Bool) {
         guard let panel, let screen else { return }
+        if model.capsuleOnly {
+            if model.horizontalAnchor != .center || model.verticalAnchor != .bottom {
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    model.horizontalAnchor = .center
+                    model.verticalAnchor = .bottom
+                }
+            }
+            let targetOrigin = bottomCapsulePanelOrigin(on: screen)
+            if animated {
+                animatePanelOrigin(to: targetOrigin)
+            } else {
+                panel.setFrameOrigin(targetOrigin)
+                hostingView?.refreshTrackingArea()
+                syncMouseInteraction()
+            }
+            return
+        }
         let badgeOrigin: NSPoint
         if let savedPosition {
             badgeOrigin = savedPosition.badgeOrigin(badgeSize: model.badgeSize, on: screen)
@@ -1176,49 +1300,51 @@ final class FloatingPillController: NSObject {
         styleSubmenuItem.submenu = styleSubmenu
         menu.addItem(styleSubmenuItem)
 
-        let companionSubmenuItem = NSMenuItem(
-            title: String(localized: "Companion", comment: "Context menu submenu for picking which UK corvid species is your companion."),
-            action: nil,
-            keyEquivalent: ""
-        )
-        companionSubmenuItem.image = controller.corvidSpecies.menuThumbnailImage()
-            ?? NSImage(systemSymbolName: "bird", accessibilityDescription: nil)
-        let companionSubmenu = NSMenu()
-        for species in CorvidSpecies.allCases {
-            let item = NSMenuItem(title: species.localizedName, action: #selector(menuSelectSpecies(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = species.rawValue
-            item.state = controller.corvidSpecies == species ? .on : .off
-            item.image = species.menuThumbnailImage()
-            companionSubmenu.addItem(item)
-        }
-        companionSubmenuItem.submenu = companionSubmenu
-        menu.addItem(companionSubmenuItem)
+        if !model.capsuleOnly {
+            let companionSubmenuItem = NSMenuItem(
+                title: String(localized: "Companion", comment: "Context menu submenu for picking which UK corvid species is your companion."),
+                action: nil,
+                keyEquivalent: ""
+            )
+            companionSubmenuItem.image = controller.corvidSpecies.menuThumbnailImage()
+                ?? NSImage(systemSymbolName: "bird", accessibilityDescription: nil)
+            let companionSubmenu = NSMenu()
+            for species in CorvidSpecies.allCases {
+                let item = NSMenuItem(title: species.localizedName, action: #selector(menuSelectSpecies(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = species.rawValue
+                item.state = controller.corvidSpecies == species ? .on : .off
+                item.image = species.menuThumbnailImage()
+                companionSubmenu.addItem(item)
+            }
+            companionSubmenuItem.submenu = companionSubmenu
+            menu.addItem(companionSubmenuItem)
 
-        let sizeSubmenuItem = NSMenuItem(
-            title: String(localized: "Companion Size", comment: "Context menu submenu for resizing the floating pixel corvid companion."),
-            action: nil,
-            keyEquivalent: ""
-        )
-        sizeSubmenuItem.image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: nil)
-        let sizeSubmenu = NSMenu()
-        for option in FloaterSize.allCases {
-            let item = NSMenuItem(title: option.localizedName, action: #selector(menuSelectSize(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = option.rawValue
-            item.state = controller.floaterSize == option ? .on : .off
-            sizeSubmenu.addItem(item)
-        }
-        sizeSubmenuItem.submenu = sizeSubmenu
-        menu.addItem(sizeSubmenuItem)
+            let sizeSubmenuItem = NSMenuItem(
+                title: String(localized: "Companion Size", comment: "Context menu submenu for resizing the floating pixel corvid companion."),
+                action: nil,
+                keyEquivalent: ""
+            )
+            sizeSubmenuItem.image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: nil)
+            let sizeSubmenu = NSMenu()
+            for option in FloaterSize.allCases {
+                let item = NSMenuItem(title: option.localizedName, action: #selector(menuSelectSize(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = option.rawValue
+                item.state = controller.floaterSize == option ? .on : .off
+                sizeSubmenu.addItem(item)
+            }
+            sizeSubmenuItem.submenu = sizeSubmenu
+            menu.addItem(sizeSubmenuItem)
 
-        let resetItem = makeMenuItem(
-            title: String(localized: "Reset Position", comment: "Context menu item to snap the floating companion back to bottom-center."),
-            symbol: "arrow.counterclockwise",
-            action: #selector(menuResetPosition)
-        )
-        resetItem.isEnabled = savedPosition != nil
-        menu.addItem(resetItem)
+            let resetItem = makeMenuItem(
+                title: String(localized: "Reset Position", comment: "Context menu item to snap the floating companion back to bottom-center."),
+                symbol: "arrow.counterclockwise",
+                action: #selector(menuResetPosition)
+            )
+            resetItem.isEnabled = savedPosition != nil
+            menu.addItem(resetItem)
+        }
 
         menu.addItem(.separator())
 
@@ -1380,12 +1506,14 @@ struct FloatingPillView: View {
             Color.clear
 
             if model.phase != .hidden {
-                activeBarLayer(crowOnRight: crowOnRight)
+                activeBarLayer(crowOnRight: model.capsuleOnly ? false : crowOnRight)
             }
 
-            // Single persistent corvid across resting & active phases — exact same size,
-            // smoothly lifting onto the bar's top rim as the bar glides in beneath its talons.
-            corvidCompanionLayer(crowRect: crowRect, facingLeft: crowOnRight)
+            if !model.capsuleOnly {
+                // Single persistent corvid across resting & active phases — exact same size,
+                // smoothly lifting onto the bar's top rim as the bar glides in beneath its talons.
+                corvidCompanionLayer(crowRect: crowRect, facingLeft: crowOnRight)
+            }
         }
         .frame(width: panelSize.width, height: panelSize.height)
         .animation(animation, value: model.phase)
@@ -1476,7 +1604,11 @@ struct FloatingPillView: View {
         .frame(width: barRect.width, height: barRect.height)
         .contentShape(shape)
         .position(swiftUICenter(for: barRect))
-        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        .transition(
+            model.capsuleOnly
+                ? .opacity.combined(with: .scale(scale: 0.94)).combined(with: .offset(y: 6))
+                : .opacity.combined(with: .scale(scale: 0.96))
+        )
     }
 
     @ViewBuilder private var activePillContent: some View {

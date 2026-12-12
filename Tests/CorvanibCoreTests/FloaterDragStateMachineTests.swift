@@ -124,4 +124,22 @@ struct FloaterDragStateMachineTests {
         #expect(!machine.isDragging)
         #expect(!machine.isPressedInPanel)
     }
+
+    @Test("Fixed bottom capsule keeps button click capture active while never starting a drag")
+    func dragDisabledTracksPressWithoutDragging() {
+        var machine = FloaterDragStateMachine(dragThreshold: 6)
+
+        machine.leftMouseDown(inHitRect: true, screenPoint: CGPoint(x: 500, y: 40))
+        #expect(machine.isPressedInPanel)
+        #expect(machine.shouldCaptureMouse(insideHit: true, isContextMenuOpen: false, pressedMouseButtons: 1))
+
+        let dragActions = machine.leftMouseDragged(screenPoint: CGPoint(x: 540, y: 90), allowDrag: false)
+        #expect(dragActions.isEmpty)
+        #expect(!machine.isDragging)
+        #expect(machine.isPressedInPanel)
+
+        let upActions = machine.leftMouseUp(screenPoint: CGPoint(x: 540, y: 90))
+        #expect(upActions.isEmpty)
+        #expect(!machine.isPressedInPanel)
+    }
 }
