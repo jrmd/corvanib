@@ -14,6 +14,8 @@ public final class AppStorage: @unchecked Sendable {
     public static let devMeetingsFolderName = "Corvanib Meetings (dev)"
     public static let notesFolderName = "Corvanib Notes"
     public static let devNotesFolderName = "Corvanib Notes (dev)"
+    public static let syncFolderName = "Corvanib Sync"
+    public static let devSyncFolderName = "Corvanib Sync (dev)"
 
     /// Legacy local GGUF file names mapped to their current Corvanib names.
     public static let legacyModelFileNames: [(legacy: String, current: String)] = [
@@ -128,6 +130,13 @@ public final class AppStorage: @unchecked Sendable {
         let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
         return documents.appendingPathComponent(isDev ? Self.devNotesFolderName : Self.notesFolderName, isDirectory: true)
+    }
+
+    /// Default user-visible folder for Corvanib's local Git Sync repository (`~/Documents/Corvanib Sync`).
+    public func defaultSyncDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+        return documents.appendingPathComponent(isDev ? Self.devSyncFolderName : Self.syncFolderName, isDirectory: true)
     }
 
     /// Temporary crash-recovery audio scratch directory under `~/Library/Caches/Corvanib`, deleted on save.
