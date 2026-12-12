@@ -662,6 +662,7 @@ final class AppController: ObservableObject {
             }
             .store(in: &murderModeCancellables)
         configureScreenshots()
+        configureDockHelpers()
         talonTypographyDefaultsCancellable = NotificationCenter.default
             .publisher(for: TalonTypographyDefaults.didChangeNotification)
             .sink { [weak self] _ in
@@ -741,7 +742,7 @@ final class AppController: ObservableObject {
         }
         terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             // An edit made in the last debounce window would otherwise be lost on quit.
-            MainActor.assumeIsolated { self?.quill.flushPendingSave(); self?.restoreOutput(); self?.dictionary.flush(); self?.stats.flush(); self?.freeCleanupModelBeforeExit(); Diagnostics.end() }
+            MainActor.assumeIsolated { DockHelperManager.shared.terminateAll(); self?.quill.flushPendingSave(); self?.restoreOutput(); self?.dictionary.flush(); self?.stats.flush(); self?.freeCleanupModelBeforeExit(); Diagnostics.end() }
         }
         if modelsReady { Task { await prepare() } }
         #if DEBUG
@@ -1685,8 +1686,47 @@ final class AppController: ObservableObject {
         liveStreamSession.reset()
     }
 
+    private func configureDockHelpers() {
+        let manager = DockHelperManager.shared
+        manager.onFocusSection = { [weak self] section in
+            guard let self else { return }
+            self.closeMenuBarWindowIfOpen()
+            switch section {
+            case .conspiracy:
+                MurderModeWindowPresenter.shared.focus(controller: self)
+            case .talon:
+                self.screenshotSession.focusEditor()
+            case .quill:
+                QuillWindowPresenter.shared.focus(controller: self)
+            }
+        }
+        manager.onCloseSection = { [weak self] section in
+            guard let self else { return }
+            switch section {
+            case .conspiracy:
+                MurderModeWindowPresenter.shared.close()
+            case .talon:
+                self.screenshotSession.closeEditor()
+            case .quill:
+                QuillWindowPresenter.shared.close()
+            }
+        }
+        manager.onNewQuillNote = { [weak self] in
+            guard let self else { return }
+            self.closeMenuBarWindowIfOpen()
+            QuillWindowPresenter.shared.show(controller: self)
+            DispatchQueue.main.async { [weak self] in
+                self?.quill.createNewNote(focusEditorAfterCreate: true)
+            }
+        }
+        manager.onHelperLaunchFailed = { section in
+            DockPresence.handleHelperLaunchFailure(section)
+        }
+    }
+
     private func handleActivatedApplication(_ app: NSRunningApplication) {
-        if app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+        if app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+           !DockHelperManager.shared.isHelperApplication(app) {
             lastTargetApplication = app
         }
         if liveStreamSession.isActivelyStreaming,

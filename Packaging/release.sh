@@ -80,6 +80,12 @@ done
 codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SPARKLE_VERSION/Updater.app"
 codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SPARKLE_VERSION/Autoupdate"
 codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SPARKLE_FRAMEWORK"
+if [[ -d "$APP/Contents/Helpers" ]]; then
+    for HELPER in "$APP"/Contents/Helpers/*.app; do
+        [[ -d "$HELPER" ]] || continue
+        codesign --force --options runtime --timestamp --sign "$IDENTITY" "$HELPER"
+    done
+fi
 codesign --force --options runtime --timestamp --entitlements "$ROOT/Packaging/Corvanib.entitlements" --sign "$IDENTITY" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/notary.zip"

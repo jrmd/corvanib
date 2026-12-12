@@ -1,9 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Keeps Corvanib in the Dock and ⌘-Tab switcher while any standard window (Onboarding, Settings,
-/// Conspiracy, Talon Screenshot Editor, or Quill) is open, dynamically switches the Dock icon to
-/// match the active section, and returns to menu-bar-only (`.accessory`) mode once the last closes.
+/// Manages macOS Dock and ⌘-Tab presence for Corvanib's windows:
+/// - Conspiracy, Talon, and Quill each launch their own lightweight Dock-proxy helper `.app`
+///   from `Contents/Helpers/` so multiple open workspaces show separate Dock icons simultaneously,
+///   while Corvanib itself remains `.accessory` (menu-bar-only) with no duplicate Dock icon.
+/// - Onboarding and Settings elevate Corvanib itself to `.regular` with the Corvanib Dock icon
+///   (and any workspace falls back gracefully to host `.regular` mode if its helper bundle is absent).
 @MainActor
 enum DockPresence {
     enum Reason: Hashable {
@@ -16,37 +19,95 @@ enum DockPresence {
 
     private static var active = Set<Reason>()
     private static var recentOrder: [Reason] = []
+    private static var fallbackHostReasons = Set<Reason>()
     private static var observersInstalled = false
     private static var observers: [NSObjectProtocol] = []
 
     static func retain(_ reason: Reason) {
         ensureWindowObservers()
-        let wasEmpty = active.isEmpty
         active.insert(reason)
         recentOrder.removeAll { $0 == reason }
         recentOrder.append(reason)
-        if wasEmpty || NSApp.activationPolicy() != .regular {
-            NSApp.setActivationPolicy(.regular)
+
+        if let section = helperSection(for: reason), !fallbackHostReasons.contains(reason) {
+            if !DockHelperManager.shared.activate(section) {
+                fallbackHostReasons.insert(reason)
+            }
         }
-        BrandAssets.applyDockIcon(for: dockIconKind(for: reason))
+        syncHostPresence()
     }
 
     static func release(_ reason: Reason) {
         active.remove(reason)
+        fallbackHostReasons.remove(reason)
         recentOrder.removeAll { $0 == reason }
-        if active.isEmpty {
+
+        if let section = helperSection(for: reason) {
+            DockHelperManager.shared.deactivate(section)
+        }
+        syncHostPresence()
+    }
+
+    /// Falls back to host-app `.regular` Dock presence if a helper `.app` failed to launch.
+    static func handleHelperLaunchFailure(_ section: DockHelperSection) {
+        let reason = reason(for: section)
+        guard active.contains(reason) else { return }
+        fallbackHostReasons.insert(reason)
+        syncHostPresence()
+    }
+
+    /// Re-evaluates the currently focused/open host-backed window and applies the corresponding Dock icon.
+    static func refreshDockIcon() {
+        let hostReasons = activeHostReasons
+        guard !hostReasons.isEmpty else {
+            BrandAssets.applyDockIcon(for: .corvanib)
+            return
+        }
+        BrandAssets.applyDockIcon(for: resolvedDockIconKind(among: hostReasons))
+    }
+
+    // MARK: - Helper Mapping & Host Activation Policy
+
+    private static func helperSection(for reason: Reason) -> DockHelperSection? {
+        switch reason {
+        case .murderMode: .conspiracy
+        case .screenshotEditor: .talon
+        case .quill: .quill
+        case .onboarding, .settings: nil
+        }
+    }
+
+    private static func reason(for section: DockHelperSection) -> Reason {
+        switch section {
+        case .conspiracy: .murderMode
+        case .talon: .screenshotEditor
+        case .quill: .quill
+        }
+    }
+
+    private static func isHelperBacked(_ reason: Reason) -> Bool {
+        guard let section = helperSection(for: reason) else { return false }
+        guard !fallbackHostReasons.contains(reason) else { return false }
+        return section.isHelperAvailable
+    }
+
+    private static var activeHostReasons: Set<Reason> {
+        active.filter { !isHelperBacked($0) }
+    }
+
+    private static func syncHostPresence() {
+        let hostReasons = activeHostReasons
+        if hostReasons.isEmpty {
             if NSApp.activationPolicy() != .accessory {
                 NSApp.setActivationPolicy(.accessory)
             }
             BrandAssets.applyDockIcon(for: .corvanib)
         } else {
-            refreshDockIcon()
+            if NSApp.activationPolicy() != .regular {
+                NSApp.setActivationPolicy(.regular)
+            }
+            BrandAssets.applyDockIcon(for: resolvedDockIconKind(among: hostReasons))
         }
-    }
-
-    /// Re-evaluates the currently focused/open window and applies the corresponding Dock icon.
-    static func refreshDockIcon() {
-        BrandAssets.applyDockIcon(for: resolvedDockIconKind())
     }
 
     // MARK: - Window Focus Tracking & Icon Resolution
@@ -74,9 +135,10 @@ enum DockPresence {
     }
 
     private static func handleWindowBecameKey(_ window: NSWindow) {
-        guard !active.isEmpty else { return }
+        let hostReasons = activeHostReasons
+        guard !hostReasons.isEmpty else { return }
         if let mappedReason = reason(for: window) {
-            guard active.contains(mappedReason) else { return }
+            guard hostReasons.contains(mappedReason) else { return }
             recentOrder.removeAll { $0 == mappedReason }
             recentOrder.append(mappedReason)
             BrandAssets.applyDockIcon(for: dockIconKind(for: mappedReason))
@@ -88,26 +150,27 @@ enum DockPresence {
     }
 
     private static func handleWindowWillClose(_ window: NSWindow) {
-        guard !active.isEmpty else { return }
-        BrandAssets.applyDockIcon(for: resolvedDockIconKind(excluding: window))
+        let hostReasons = activeHostReasons
+        guard !hostReasons.isEmpty else { return }
+        BrandAssets.applyDockIcon(for: resolvedDockIconKind(among: hostReasons, excluding: window))
     }
 
-    private static func resolvedDockIconKind(excluding closedWindow: NSWindow? = nil) -> BrandAssets.DockIconKind {
+    private static func resolvedDockIconKind(among hostReasons: Set<Reason>, excluding closedWindow: NSWindow? = nil) -> BrandAssets.DockIconKind {
         if let key = NSApp.keyWindow,
            key !== closedWindow,
            key.isVisible,
            !key.isMiniaturized,
-           let kind = activeDockIconKind(for: key) {
+           let kind = activeDockIconKind(for: key, among: hostReasons) {
             return kind
         }
 
         for window in NSApp.orderedWindows where window !== closedWindow && window.isVisible && !window.isMiniaturized {
-            if let kind = activeDockIconKind(for: window) {
+            if let kind = activeDockIconKind(for: window, among: hostReasons) {
                 return kind
             }
         }
 
-        if let latest = recentOrder.last(where: { active.contains($0) }) {
+        if let latest = recentOrder.last(where: { hostReasons.contains($0) }) {
             return dockIconKind(for: latest)
         }
         return .corvanib
@@ -122,9 +185,9 @@ enum DockPresence {
         }
     }
 
-    private static func activeDockIconKind(for window: NSWindow) -> BrandAssets.DockIconKind? {
+    private static func activeDockIconKind(for window: NSWindow, among hostReasons: Set<Reason>) -> BrandAssets.DockIconKind? {
         if let mappedReason = reason(for: window) {
-            guard active.contains(mappedReason) else { return nil }
+            guard hostReasons.contains(mappedReason) else { return nil }
             return dockIconKind(for: mappedReason)
         }
         return fallbackDockIconKind(for: window)

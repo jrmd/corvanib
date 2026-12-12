@@ -35,9 +35,25 @@ final class QuillWindowPresenter: NSObject, NSWindowDelegate {
         #if DEBUG
         applyDebugAppearance(to: window)
         #endif
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         NSRunningApplication.current.activate(options: [.activateAllWindows])
+        window.orderFrontRegardless()
+    }
+
+    func focus(controller: AppController) {
+        guard let window, window.isVisible || window.isMiniaturized else {
+            show(controller: controller)
+            return
+        }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
     }
 
@@ -50,7 +66,7 @@ final class QuillWindowPresenter: NSObject, NSWindowDelegate {
     }
 
     func close() {
-        guard let window, window.isVisible else { return }
+        guard let window, window.isVisible || window.isMiniaturized else { return }
         appController?.quill.flushPendingSave()
         appController?.cancelQuillDictationIfActive()
         window.orderOut(nil)

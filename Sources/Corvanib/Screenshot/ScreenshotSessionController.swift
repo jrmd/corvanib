@@ -123,6 +123,10 @@ final class ScreenshotSessionController: ObservableObject {
         editorWindowController?.isEditorKeyWindow ?? false
     }
 
+    func focusEditor() {
+        editorWindowController?.focusWindow()
+    }
+
     func closeEditor() {
         editorState?.cancelVoiceAnnotationIfNeeded()
         editorWindowController?.closeWindow()

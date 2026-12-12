@@ -27,7 +27,32 @@ targets:
         product: Sparkle
       - package: CorvanibCore
         product: CorvanibCore
+      - target: ConspiracyHelper
+        embed: false
+        link: false
+      - target: TalonHelper
+        embed: false
+        link: false
+      - target: QuillHelper
+        embed: false
+        link: false
     postBuildScripts:
+      - name: Embed Dock helper apps
+        script: |
+          set -euo pipefail
+          HELPERS_DIR="${TARGET_BUILD_DIR}/${FULL_PRODUCT_NAME}/Contents/Helpers"
+          mkdir -p "$HELPERS_DIR"
+          for NAME in Conspiracy Talon Quill; do
+            SRC="${BUILT_PRODUCTS_DIR}/${NAME}.app"
+            DST="${HELPERS_DIR}/${NAME}.app"
+            if [ ! -d "$SRC" ]; then
+              echo "error: Missing built Dock helper bundle: $SRC" >&2
+              exit 1
+            fi
+            rm -rf "$DST"
+            ditto "$SRC" "$DST"
+          done
+        basedOnDependencyAnalysis: false
       - name: Strip llama development headers from embedded framework
         script: |
           FRAMEWORK_PATH="${TARGET_BUILD_DIR}/${FULL_PRODUCT_NAME}/Contents/Frameworks/llama.framework/Versions/A"
@@ -67,6 +92,90 @@ targets:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.dev
           PRODUCT_NAME: "Corvanib (dev)"
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+  ConspiracyHelper:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/CorvanibDockHelper/main.swift
+      - path: Sources/CorvanibDockHelper/Icons/Conspiracy.icns
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Conspiracy
+        PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.conspiracy
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_FILE: Sources/CorvanibDockHelper/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: DQG6RVCCWV
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        ARCHS: arm64
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.conspiracy.dev
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+  TalonHelper:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/CorvanibDockHelper/main.swift
+      - path: Sources/CorvanibDockHelper/Icons/Talon.icns
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Talon
+        PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.talon
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_FILE: Sources/CorvanibDockHelper/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: DQG6RVCCWV
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        ARCHS: arm64
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.talon.dev
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+  QuillHelper:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/CorvanibDockHelper/main.swift
+      - path: Sources/CorvanibDockHelper/Icons/Quill.icns
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Quill
+        PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.quill
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_FILE: Sources/CorvanibDockHelper/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: DQG6RVCCWV
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        ARCHS: arm64
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.quill.dev
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
 schemes:
