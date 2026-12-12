@@ -20,12 +20,16 @@ struct QuillIOSNotesListView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 HStack(spacing: 8) {
-                    QuillBrandIcon(size: 24)
-                    Text("Quill")
+                    CorvanibBrandMarkIcon(size: 24)
+                    Text("Corvanib")
                         .font(.headline.weight(.bold))
                         .foregroundStyle(QuillTheme.text)
                 }
+                .fixedSize()
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
             }
+            .sharedBackgroundVisibility(.hidden)
 
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
@@ -302,8 +306,8 @@ struct QuillIOSNotesListView: View {
     private var emptyListPlaceholder: some View {
         VStack(spacing: 14) {
             Spacer()
-            QuillBrandIcon(size: 40)
-                .opacity(0.85)
+            CorvanibBrandMarkIcon(size: 44)
+                .opacity(0.90)
             if !controller.searchQuery.isEmpty || controller.selectedTag != nil {
                 Text("No matching notes")
                     .font(.subheadline.weight(.semibold))

@@ -91,6 +91,11 @@ enum QuillTheme {
         dark: UIColor(red: 0.349, green: 0.855, blue: 0.639, alpha: 0.16)
     )
 
+    // Corvanib signature companion/floater tokens (matching macOS FloatingPill)
+    static let corvanibObsidian = Color(red: 0.055, green: 0.055, blue: 0.070)
+    static let corvanibBone = Color(red: 0.949, green: 0.933, blue: 0.914)
+    static let corvanibIslandRed = Color(red: 0.88, green: 0.34, blue: 0.36)
+
     // MARK: - Formatting Helpers
 
     static func groupTitle(for group: NoteTimeGroup) -> String {
@@ -148,7 +153,20 @@ enum QuillTheme {
     }
 }
 
-// MARK: - Crisp Pixel Art Quill Brand Icon
+// MARK: - Crisp Corvanib Brand Mark & Pixel Art Quill Icon
+
+struct CorvanibBrandMarkIcon: View {
+    var size: CGFloat = 24
+
+    var body: some View {
+        Image("CorvanibBrandMark")
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
 
 struct QuillBrandIcon: View {
     var size: CGFloat = 24
@@ -162,7 +180,237 @@ struct QuillBrandIcon: View {
     }
 }
 
-// MARK: - Live Audio Wave Visualizer
+// MARK: - Bayer 4×4 Dithered Obsidian Surface Overlay (ported from macOS FloaterBayerSurface)
+
+struct CorvanibBayerSurface: View {
+    let isListening: Bool
+    let audioLevel: Float
+    var originX: Double = 0.5
+
+    private static let bayer4: [[Double]] = [
+        [ 0,  8,  2, 10],
+        [12,  4, 14,  6],
+        [ 3, 11,  1,  9],
+        [15,  7, 13,  5],
+    ].map { $0.map { ($0 + 0.5) / 16.0 } }
+
+    var body: some View {
+        Canvas(opaque: false, rendersAsynchronously: false) { context, size in
+            let step: CGFloat = 3
+            let cols = Int(ceil(size.width / step))
+            let rows = Int(ceil(size.height / step))
+            guard cols > 0, rows > 0 else { return }
+
+            let boost: Double = isListening
+                ? 0.24 + min(0.28, Double(audioLevel) * 1.1)
+                : 0.28
+            let tint = QuillTheme.corvanibBone.opacity(isListening ? 0.085 : 0.075)
+
+            var path = Path()
+            let invW = 1.0 / Double(max(1, size.width))
+            let invH = 1.0 / Double(max(1, size.height))
+            for r in 0..<rows {
+                let y = CGFloat(r) * step
+                let ny = Double(y) * invH
+                let bRow = Self.bayer4[r & 3]
+                for c in 0..<cols {
+                    let x = CGFloat(c) * step
+                    let nx = Double(x) * invW
+                    let d = hypot((nx - originX) * 1.35, (ny - 0.5) * 0.95)
+                    let density = max(0, 1.0 - d * 1.15) * boost
+                    if density > bRow[c & 3] {
+                        path.addRect(CGRect(x: x, y: y, width: step * 0.68, height: step * 0.68))
+                    }
+                }
+            }
+            context.fill(path, with: .color(tint))
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Bayer-Dithered Dot-Matrix Audio Visualizer (ported from macOS DitheredAudioWave)
+
+struct CorvanibDitheredAudioWave: View {
+    private let levelProvider: @MainActor () -> Float
+    var dotPitch: CGFloat = 2.0
+    @State private var state = CorvanibWaveDynamics()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(
+        levelProvider: @escaping @MainActor () -> Float,
+        dotPitch: CGFloat = 2.0
+    ) {
+        self.levelProvider = levelProvider
+        self.dotPitch = dotPitch
+    }
+
+    private static let bayer4: [[Double]] = [
+        [ 0,  8,  2, 10],
+        [12,  4, 14,  6],
+        [ 3, 11,  1,  9],
+        [15,  7, 13,  5],
+    ].map { $0.map { ($0 + 0.5) / 16.0 } }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+            let now = context.date.timeIntervalSinceReferenceDate
+            let rawLevel = levelProvider()
+            let frame = state.step(rawLevel: rawLevel, time: now, reduceMotion: reduceMotion)
+
+            Canvas(opaque: false, rendersAsynchronously: false) { canvas, size in
+                drawMatrix(in: &canvas, size: size, frame: frame)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func drawMatrix(in canvas: inout GraphicsContext, size: CGSize, frame: CorvanibWaveDynamics.Frame) {
+        let pitch = dotPitch
+        let cols = max(1, Int(floor(size.width / pitch)))
+        let rows = max(1, Int(floor(size.height / pitch)))
+        guard cols > 1, rows > 1 else { return }
+
+        let gridW = CGFloat(cols) * pitch
+        let gridH = CGFloat(rows) * pitch
+        let originX = (size.width - gridW) / 2
+        let originY = (size.height - gridH) / 2
+
+        let amp = frame.amplitude
+        let phase = frame.phase
+        let active = frame.speechActivity
+
+        let t1 = 0.115 + 0.025 * amp
+        let t2 = 0.105 + 0.020 * amp
+        let t3 = 0.095 + 0.015 * amp
+
+        let idleRipple = 0.05 * (1.0 - active)
+        let ribbonAmp = idleRipple + amp * 0.96
+
+        var bgPath = Path()
+        var faintPath = Path()
+        var midPath = Path()
+        var brightPath = Path()
+        var peakPath = Path()
+
+        let rBg = pitch * 0.23
+        let rFaint = pitch * 0.27
+        let rMid = pitch * 0.32
+        let rBright = pitch * 0.36
+        let rPeak = pitch * 0.39
+
+        for c in 0..<cols {
+            let u = (Double(c) + 0.5) / Double(cols)
+            let edgeSin = sin(Double.pi * u)
+            let env = pow(edgeSin, 0.90)
+            let braidMod = 0.88 + 0.12 * sin(u * .pi * 3.0 + phase * 0.35)
+
+            let w1 =  env * ribbonAmp * braidMod * 0.94 * sin(u * .pi * 2.0 * 1.85 - phase * 1.15)
+            let w2 = -env * ribbonAmp * (0.22 + 0.78 * active) * 0.90 * sin(u * .pi * 2.0 * 1.55 + phase * 0.96 + 0.55)
+            let w3 =  env * ribbonAmp * (0.12 + 0.88 * active) * 0.68 * sin(u * .pi * 2.0 * 2.75 - phase * 1.65 + 2.05)
+
+            let cx = originX + (CGFloat(c) + 0.5) * pitch
+
+            for r in 0..<rows {
+                let v = ((Double(r) + 0.5) / Double(rows)) * 2.0 - 1.0
+                let cy = originY + (CGFloat(r) + 0.5) * pitch
+
+                let d1 = (v - w1) / t1
+                let d2 = (v - w2) / t2
+                let d3 = (v - w3) / t3
+
+                let e1 = exp(-(d1 * d1))
+                let e2 = exp(-(d2 * d2)) * (0.35 + 0.60 * active)
+                let e3 = exp(-(d3 * d3)) * (0.15 + 0.58 * active)
+
+                let energy = min(1.6, e1 + e2 + e3)
+                let threshold = Self.bayer4[r & 3][c & 3]
+
+                if energy >= 1.12 {
+                    peakPath.addEllipse(in: CGRect(x: cx - rPeak, y: cy - rPeak, width: rPeak * 2, height: rPeak * 2))
+                } else if energy >= 0.62 {
+                    brightPath.addEllipse(in: CGRect(x: cx - rBright, y: cy - rBright, width: rBright * 2, height: rBright * 2))
+                } else if energy >= 0.14 {
+                    let norm = (energy - 0.14) / 0.48
+                    if norm > threshold {
+                        if norm > 0.65 {
+                            brightPath.addEllipse(in: CGRect(x: cx - rBright * 0.92, y: cy - rBright * 0.92, width: rBright * 1.84, height: rBright * 1.84))
+                        } else {
+                            midPath.addEllipse(in: CGRect(x: cx - rMid, y: cy - rMid, width: rMid * 2, height: rMid * 2))
+                        }
+                    } else if norm > threshold * 0.58 {
+                        faintPath.addEllipse(in: CGRect(x: cx - rFaint, y: cy - rFaint, width: rFaint * 2, height: rFaint * 2))
+                    } else if edgeSin > 0.12 {
+                        bgPath.addEllipse(in: CGRect(x: cx - rBg, y: cy - rBg, width: rBg * 2, height: rBg * 2))
+                    }
+                } else if edgeSin > 0.12 {
+                    if edgeSin > 0.35 || threshold < edgeSin * 2.2 {
+                        bgPath.addEllipse(in: CGRect(x: cx - rBg, y: cy - rBg, width: rBg * 2, height: rBg * 2))
+                    }
+                }
+            }
+        }
+
+        let bone = QuillTheme.corvanibBone
+        canvas.fill(bgPath, with: .color(bone.opacity(0.09)))
+        canvas.fill(faintPath, with: .color(bone.opacity(0.24)))
+        canvas.fill(midPath, with: .color(bone.opacity(0.55)))
+        canvas.fill(brightPath, with: .color(bone.opacity(0.86)))
+        canvas.fill(peakPath, with: .color(.white))
+    }
+}
+
+private final class CorvanibWaveDynamics {
+    struct Frame {
+        let amplitude: Double
+        let speechActivity: Double
+        let phase: Double
+    }
+
+    private var lastTime: TimeInterval?
+    private var fastAmp: Double = 0
+    private var slowAmp: Double = 0
+    private var rollingPeak: Double = 0.16
+    private var phase: Double = 0
+
+    func step(rawLevel: Float, time: TimeInterval, reduceMotion: Bool) -> Frame {
+        let dt: Double
+        if let lastTime {
+            dt = min(0.05, max(0.001, time - lastTime))
+        } else {
+            dt = 1.0 / 60.0
+        }
+        lastTime = time
+
+        let gated = max(0.0, Double(rawLevel) - 0.008)
+
+        if gated > rollingPeak {
+            rollingPeak += (gated - rollingPeak) * (1.0 - exp(-dt * 10.0))
+        } else {
+            rollingPeak = max(0.14, rollingPeak + (0.14 - rollingPeak) * (1.0 - exp(-dt * 0.35)))
+        }
+
+        let normalized = min(1.0, gated / max(0.14, rollingPeak))
+        let target = pow(normalized, 0.56)
+
+        let attackRate = 1.0 - exp(-dt * 48.0)
+        let releaseRate = 1.0 - exp(-dt * 11.0)
+        let rate = target > fastAmp ? attackRate : releaseRate
+        fastAmp += (target - fastAmp) * rate
+
+        let slowRate = 1.0 - exp(-dt * 5.0)
+        slowAmp += (fastAmp - slowAmp) * slowRate
+
+        let speed = reduceMotion ? 0.65 : (1.8 + slowAmp * 7.2)
+        phase += dt * speed
+
+        let activity = min(1.0, max(0.0, (fastAmp - 0.02) / 0.22))
+        return Frame(amplitude: fastAmp, speechActivity: activity, phase: phase)
+    }
+}
+
+// MARK: - Live Audio Wave Visualizer (Legacy)
 
 struct QuillAudioWaveView: View {
     let level: Float

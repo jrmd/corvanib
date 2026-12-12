@@ -42,32 +42,24 @@ struct QuillIOSNoteDetailView: View {
             }
         }
         .background(QuillTheme.canvasBackground.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if controller.isDictating {
+                CorvanibDictationDockBar(
+                    phase: controller.dictationPhase,
+                    audioLevel: controller.audioLevel,
+                    audioLevelProvider: { controller.audioLevel },
+                    onCancel: { controller.cancelDictation() },
+                    onStop: { controller.stopDictation() }
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.30, dampingFraction: 0.84), value: controller.isDictating)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarLeading) {
-                if controller.canGoBack || controller.canGoForward {
-                    HStack(spacing: 4) {
-                        Button {
-                            controller.goBack()
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.caption.weight(.bold))
-                        }
-                        .disabled(!controller.canGoBack || controller.isDictating)
-                        .accessibilityLabel("Previous Note")
-
-                        Button {
-                            controller.goForward()
-                        } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.bold))
-                        }
-                        .disabled(!controller.canGoForward || controller.isDictating)
-                        .accessibilityLabel("Next Note")
-                    }
-                }
-            }
-
             ToolbarItemGroup(placement: .topBarTrailing) {
                 dictationToolbarControl
                 tidyToolbarButton
@@ -111,10 +103,95 @@ struct QuillIOSNoteDetailView: View {
         }
     }
 
-    // MARK: - Note Header (Title · Metadata · Rapid Multi-Tag Strip)
+    // MARK: - Note Header (Reference Navigation · Title · Metadata · Rapid Multi-Tag Strip)
+
+    private var previousNoteTitle: String? {
+        guard let id = controller.navigationBackStack.last,
+              let match = controller.notes.first(where: { $0.id == id }) else {
+            return nil
+        }
+        return match.displayTitle
+    }
+
+    private var nextNoteTitle: String? {
+        guard let id = controller.navigationForwardStack.last,
+              let match = controller.notes.first(where: { $0.id == id }) else {
+            return nil
+        }
+        return match.displayTitle
+    }
+
+    private var referenceNavigationStrip: some View {
+        HStack(spacing: 10) {
+            if controller.canGoBack {
+                Button {
+                    controller.goBack()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(QuillTheme.emerald)
+                        Text(previousNoteTitle ?? "Back")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(QuillTheme.text)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(QuillTheme.elevatedSurface, in: Capsule(style: .continuous))
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(QuillTheme.cardStroke, lineWidth: 0.8)
+                    )
+                    .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(controller.isDictating)
+                .opacity(controller.isDictating ? 0.45 : 1)
+                .accessibilityLabel(previousNoteTitle.map { "Back to \($0)" } ?? "Previous Note")
+            }
+
+            Spacer(minLength: 0)
+
+            if controller.canGoForward {
+                Button {
+                    controller.goForward()
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(nextNoteTitle ?? "Forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(QuillTheme.text)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(QuillTheme.emerald)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(QuillTheme.elevatedSurface, in: Capsule(style: .continuous))
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(QuillTheme.cardStroke, lineWidth: 0.8)
+                    )
+                    .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(controller.isDictating)
+                .opacity(controller.isDictating ? 0.45 : 1)
+                .accessibilityLabel(nextNoteTitle.map { "Forward to \($0)" } ?? "Next Note")
+            }
+        }
+        .padding(.bottom, 4)
+    }
 
     private var noteHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if controller.canGoBack || controller.canGoForward {
+                referenceNavigationStrip
+            }
+
             TextField("Untitled Note", text: $titleDraft)
                 .font(.title2.weight(.bold))
                 .foregroundStyle(QuillTheme.text)
@@ -383,89 +460,43 @@ struct QuillIOSNoteDetailView: View {
 
     // MARK: - Toolbar Controls
 
-    @ViewBuilder
     private var dictationToolbarControl: some View {
-        switch controller.dictationPhase {
-        case .idle:
-            Button {
+        let phase = controller.dictationPhase
+        let isRecording = phase == .recording
+        let isBusy = phase == .preparing || phase == .transcribing
+
+        return Button {
+            if isRecording {
+                controller.stopDictation()
+            } else if phase == .idle {
                 controller.startDictation()
-            } label: {
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(QuillTheme.emerald)
-                    .frame(width: 30, height: 30)
-                    .background(QuillTheme.emeraldFill, in: Circle())
-                    .overlay(Circle().strokeBorder(QuillTheme.emeraldStroke, lineWidth: 0.8))
             }
-            .disabled(controller.isTidyingMarkdown)
-            .accessibilityLabel("Dictate")
-
-        case .preparing:
-            HStack(spacing: 6) {
-                ProgressView()
-                    .controlSize(.mini)
-                    .tint(QuillTheme.emerald)
-                Text("Loading…")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(QuillTheme.emerald)
-                Button {
-                    controller.cancelDictation()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(QuillTheme.secondaryText)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(QuillTheme.emeraldFill, in: Capsule())
-
-        case .recording:
-            HStack(spacing: 8) {
-                QuillAudioWaveView(level: controller.audioLevel)
-                Button {
-                    controller.stopDictation()
-                } label: {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(QuillTheme.crimson)
-                            .frame(width: 7, height: 7)
-                        Text("Stop")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(QuillTheme.text)
-                    }
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    controller.cancelDictation()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(QuillTheme.secondaryText)
-                        .padding(4)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Cancel dictation")
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(QuillTheme.elevatedSurface, in: Capsule())
-            .overlay(Capsule().strokeBorder(QuillTheme.emeraldStroke, lineWidth: 1))
-
-        case .transcribing:
-            HStack(spacing: 6) {
-                ProgressView()
-                    .controlSize(.mini)
-                    .tint(QuillTheme.emerald)
-                Text("Finishing…")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(QuillTheme.emerald)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(QuillTheme.emeraldFill, in: Capsule())
+        } label: {
+            Image(systemName: "mic.fill")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(
+                    isRecording
+                        ? QuillTheme.corvanibIslandRed
+                        : (isBusy ? QuillTheme.secondaryText.opacity(0.45) : QuillTheme.emerald)
+                )
+                .frame(width: 30, height: 30)
+                .background(
+                    isRecording
+                        ? QuillTheme.corvanibIslandRed.opacity(0.18)
+                        : (isBusy ? QuillTheme.pillFill : QuillTheme.emeraldFill),
+                    in: Circle()
+                )
+                .overlay(
+                    Circle().strokeBorder(
+                        isRecording
+                            ? QuillTheme.corvanibIslandRed.opacity(0.45)
+                            : (isBusy ? QuillTheme.cardStroke : QuillTheme.emeraldStroke),
+                        lineWidth: 0.8
+                    )
+                )
         }
+        .disabled(isBusy || controller.isTidyingMarkdown)
+        .accessibilityLabel(isRecording ? "Stop Dictation" : "Dictate")
     }
 
     private var tidyToolbarButton: some View {
@@ -689,5 +720,167 @@ struct QuillIOSNoteDetailView: View {
             }
         }
         .background(QuillTheme.sidebarBackground)
+    }
+}
+
+// MARK: - Bottom Floating Corvanib Dictation Dock Bar (matching macOS FloatingPill)
+
+struct CorvanibDictationDockBar: View {
+    let phase: QuillIOSDictationPhase
+    let audioLevel: Float
+    let audioLevelProvider: @MainActor () -> Float
+    let onCancel: () -> Void
+    let onStop: () -> Void
+
+    @State private var pulseStatus = false
+
+    private var isRecording: Bool {
+        phase == .recording
+    }
+
+    private var borderStrokeColor: Color {
+        QuillTheme.corvanibBone.opacity(isRecording ? 0.30 : 0.22)
+    }
+
+    var body: some View {
+        let shape = Capsule(style: .continuous)
+
+        ZStack {
+            shape
+                .fill(QuillTheme.corvanibObsidian.opacity(0.96))
+                .overlay(
+                    CorvanibBayerSurface(
+                        isListening: isRecording,
+                        audioLevel: audioLevel
+                    )
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+                )
+                .overlay(
+                    shape.fill(
+                        LinearGradient(
+                            colors: [.white.opacity(0.09), .clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+                    .allowsHitTesting(false)
+                )
+                .overlay(
+                    shape.strokeBorder(borderStrokeColor, lineWidth: isRecording ? 1.0 : 0.85)
+                        .allowsHitTesting(false)
+                )
+                .shadow(color: .black.opacity(0.46), radius: 14, y: 5)
+                .shadow(
+                    color: isRecording ? QuillTheme.corvanibBone.opacity(0.12) : .clear,
+                    radius: 10,
+                    y: 0
+                )
+
+            HStack(spacing: 12) {
+                cancelButton
+                centerDisplay
+                    .frame(maxWidth: .infinity)
+                stopButton
+            }
+            .padding(.horizontal, 9)
+        }
+        .frame(maxWidth: 420)
+        .frame(height: 54)
+        .frame(maxWidth: .infinity)
+        .animation(.easeInOut(duration: 0.16), value: phase)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
+                pulseStatus = true
+            }
+        }
+    }
+
+    private var cancelButton: some View {
+        Button(action: onCancel) {
+            Image(systemName: "xmark")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(QuillTheme.corvanibBone.opacity(0.86))
+                .frame(width: 36, height: 36)
+                .background(Color.white.opacity(0.08), in: Circle())
+                .overlay(
+                    Circle()
+                        .strokeBorder(QuillTheme.corvanibBone.opacity(0.14), lineWidth: 0.75)
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Cancel dictation")
+    }
+
+    @ViewBuilder
+    private var centerDisplay: some View {
+        switch phase {
+        case .recording:
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(QuillTheme.corvanibIslandRed)
+                    .frame(width: 7, height: 7)
+                    .shadow(color: QuillTheme.corvanibIslandRed.opacity(0.65), radius: 3)
+                    .accessibilityHidden(true)
+
+                CorvanibDitheredAudioWave(
+                    levelProvider: audioLevelProvider,
+                    dotPitch: 2.0
+                )
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
+            }
+            .padding(.horizontal, 2)
+
+        case .preparing:
+            statusIndicator(label: "Preparing…")
+
+        case .transcribing:
+            statusIndicator(label: "Finishing…")
+
+        case .idle:
+            EmptyView()
+        }
+    }
+
+    private func statusIndicator(label: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+                .tint(QuillTheme.corvanibBone)
+            Text(label)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(QuillTheme.corvanibBone.opacity(pulseStatus ? 0.92 : 0.56))
+                .lineLimit(1)
+        }
+    }
+
+    private var stopButton: some View {
+        Button(action: onStop) {
+            Image(systemName: "stop.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(isRecording ? Color.white : QuillTheme.corvanibBone.opacity(0.28))
+                .frame(width: 36, height: 36)
+                .background(
+                    isRecording ? QuillTheme.corvanibIslandRed : Color.white.opacity(0.06),
+                    in: Circle()
+                )
+                .overlay(
+                    Circle().strokeBorder(
+                        isRecording ? Color.white.opacity(0.18) : QuillTheme.corvanibBone.opacity(0.10),
+                        lineWidth: 0.75
+                    )
+                )
+                .shadow(
+                    color: isRecording ? QuillTheme.corvanibIslandRed.opacity(0.35) : .clear,
+                    radius: 6,
+                    y: 1
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isRecording)
+        .accessibilityLabel("Stop dictation")
     }
 }
