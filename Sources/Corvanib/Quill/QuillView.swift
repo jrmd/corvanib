@@ -248,19 +248,23 @@ private struct QuillSidebar: View {
     var searchFocused: FocusState<Bool>.Binding
     let onDeleteRequest: (NoteSummary) -> Void
 
+    @State private var isTagFilterPopoverPresented = false
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 brandHeader
                 primaryActionRow
-                searchField
-                if !controller.allTags.isEmpty {
-                    tagFilterStrip
+                searchAndTagFilterRow
+                if let activeTag = controller.selectedTag {
+                    activeTagFilterBar(activeTag)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
             .padding(.horizontal, 14)
             .padding(.top, 6)
             .padding(.bottom, 12)
+            .animation(.easeOut(duration: 0.14), value: controller.selectedTag)
 
             Rectangle()
                 .fill(MurderUI.hairline)
@@ -271,6 +275,11 @@ private struct QuillSidebar: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             sidebarFooter
+        }
+        .onChange(of: controller.allTags.isEmpty) { _, isEmpty in
+            if isEmpty {
+                isTagFilterPopoverPresented = false
+            }
         }
     }
 
@@ -286,29 +295,8 @@ private struct QuillSidebar: View {
                 .lineLimit(1)
 
             Spacer(minLength: 6)
-
-            noteCountPill
         }
         .padding(.horizontal, 2)
-    }
-
-    private var noteCountPill: some View {
-        let count = controller.notes.count
-        let countLabel = count == 1
-            ? String(localized: "1 note", comment: "Sidebar note count pill for a single note.")
-            : String(localized: "\(count) notes", comment: "Sidebar note count pill for multiple notes.")
-        return HStack(spacing: 5) {
-            Circle()
-                .fill(QuillUI.emerald)
-                .frame(width: 5.5, height: 5.5)
-            Text(verbatim: countLabel)
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                .foregroundStyle(OB.secondary)
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 22)
-        .background(MurderUI.subtleSurface, in: .capsule)
-        .overlay(Capsule().strokeBorder(MurderUI.hairline, lineWidth: 0.85))
     }
 
     private var primaryActionRow: some View {
@@ -351,6 +339,37 @@ private struct QuillSidebar: View {
         }
     }
 
+    private var searchAndTagFilterRow: some View {
+        HStack(spacing: 6) {
+            searchField
+
+            if !controller.allTags.isEmpty {
+                QuillSidebarTagFilterButton(
+                    isActive: controller.selectedTag != nil,
+                    activeTag: controller.selectedTag,
+                    tagCount: controller.allTags.count
+                ) {
+                    isTagFilterPopoverPresented.toggle()
+                }
+                .popover(isPresented: $isTagFilterPopoverPresented, arrowEdge: .bottom) {
+                    QuillSidebarTagFilterPopover(
+                        allTags: controller.allTags,
+                        totalNoteCount: controller.notes.count,
+                        selectedTag: controller.selectedTag,
+                        onSelectAll: {
+                            controller.selectTagFilter(nil)
+                            isTagFilterPopoverPresented = false
+                        },
+                        onSelectTag: { tag in
+                            controller.toggleTagFilter(tag)
+                            isTagFilterPopoverPresented = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+
     private var searchField: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass")
@@ -383,31 +402,54 @@ private struct QuillSidebar: View {
         )
     }
 
-    private var tagFilterStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                QuillSidebarTagFilterPill(
-                    label: String(localized: "All", comment: "Sidebar tag filter pill showing all notes regardless of tag."),
-                    count: nil,
-                    isActive: controller.selectedTag == nil
-                ) {
-                    controller.selectTagFilter(nil)
-                }
+    private func activeTagFilterBar(_ activeTag: String) -> some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "tag.fill")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(QuillUI.emerald)
+                    .accessibilityHidden(true)
 
-                ForEach(controller.allTags) { item in
-                    let isActive = controller.selectedTag?.caseInsensitiveCompare(item.tag) == .orderedSame
-                    QuillSidebarTagFilterPill(
-                        label: "#\(item.tag)",
-                        count: item.count > 1 ? item.count : nil,
-                        isActive: isActive
-                    ) {
-                        controller.toggleTagFilter(item.tag)
+                Text("Filtered:")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(OB.secondary)
+
+                Button {
+                    if !controller.allTags.isEmpty {
+                        isTagFilterPopoverPresented = true
                     }
+                } label: {
+                    Text(verbatim: "#\(activeTag)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(QuillUI.emerald)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
+                .buttonStyle(.plain)
+                .help(String(localized: "Change tag filter", comment: "Tooltip on active sidebar tag filter pill in Quill."))
+
+                Button {
+                    controller.selectTagFilter(nil)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(QuillUI.emerald.opacity(0.85))
+                        .frame(width: 15, height: 15)
+                        .background(QuillUI.emerald.opacity(0.18), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Clear #\(activeTag) tag filter", comment: "Accessibility label for clearing the active tag filter in Quill sidebar."))
+                .help(String(localized: "Clear tag filter", comment: "Tooltip for clearing the active tag filter in Quill sidebar."))
             }
-            .padding(.vertical, 1)
+            .padding(.leading, 9)
+            .padding(.trailing, 5)
+            .frame(height: 24)
+            .background(QuillUI.emeraldFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(QuillUI.emeraldStroke, lineWidth: 0.85))
+
+            Spacer(minLength: 0)
         }
-        .animation(.easeOut(duration: 0.14), value: controller.selectedTag)
     }
 
     @ViewBuilder
@@ -573,50 +615,236 @@ private struct QuillVoiceNoteCircleButton: View {
     }
 }
 
-private struct QuillSidebarTagFilterPill: View {
-    let label: String
-    let count: Int?
+private struct QuillSidebarTagFilterButton: View {
     let isActive: Bool
+    let activeTag: String?
+    let tagCount: Int
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    private var helpText: String {
+        if let activeTag {
+            return String(
+                localized: "Filtered by #\(activeTag) — click to change tag",
+                comment: "Tooltip on sidebar tag filter button when a tag filter is active."
+            )
+        }
+        return tagCount == 1
+            ? String(localized: "Filter by tag (1 tag)", comment: "Tooltip on sidebar tag filter button with 1 tag.")
+            : String(localized: "Filter by tag (\(tagCount) tags)", comment: "Tooltip on sidebar tag filter button with multiple tags.")
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        Button(action: action) {
+            Image(systemName: isActive ? "tag.fill" : "tag")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isActive ? QuillUI.emerald : (isHovered ? OB.text : OB.secondary))
+                .frame(width: 31, height: 31)
+                .background {
+                    if isActive {
+                        shape.fill(isHovered ? QuillUI.emeraldHoverFill : QuillUI.emeraldFill)
+                    } else if isHovered {
+                        shape.fill(MurderUI.rowHover)
+                    } else {
+                        shape.fill(MurderUI.subtleSurface)
+                    }
+                }
+                .overlay(
+                    shape.strokeBorder(
+                        isActive ? QuillUI.emeraldStroke : MurderUI.hairline,
+                        lineWidth: 1
+                    )
+                )
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .help(helpText)
+        .accessibilityLabel(String(localized: "Filter by tag", comment: "Accessibility label for sidebar tag filter button in Quill."))
+    }
+}
+
+private struct QuillSidebarTagFilterPopover: View {
+    let allTags: [NoteTagCount]
+    let totalNoteCount: Int
+    let selectedTag: String?
+    let onSelectAll: () -> Void
+    let onSelectTag: (String) -> Void
+
+    @State private var query: String = ""
+    @FocusState private var searchFocused: Bool
+
+    private var matchingTags: [NoteTagCount] {
+        let cleaned = query
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard !cleaned.isEmpty else { return allTags }
+        return allTags.filter { $0.tag.localizedCaseInsensitiveContains(cleaned) }
+    }
+
+    var body: some View {
+        let filtered = matchingTags
+        let listHeight: CGFloat = filtered.isEmpty ? 42 : min(CGFloat(filtered.count) * 30 + 10, 206)
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(OB.tertiary)
+                    .accessibilityHidden(true)
+
+                TextField("Filter tags…", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(OB.text)
+                    .focused($searchFocused)
+                    .onSubmit {
+                        if let first = filtered.first {
+                            onSelectTag(first.tag)
+                        }
+                    }
+
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(OB.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear tag search")
+                }
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(MurderUI.subtleSurface, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    .strokeBorder(MurderUI.hairline, lineWidth: 0.9)
+            )
+            .padding(.horizontal, 9)
+            .padding(.vertical, 8)
+
+            Rectangle()
+                .fill(MurderUI.hairline)
+                .frame(height: 1)
+
+            QuillTagPopoverRow(
+                label: String(localized: "All Notes", comment: "Tag filter popover row to clear tag filtering and show all notes."),
+                count: totalNoteCount,
+                isActive: selectedTag == nil,
+                systemImage: "doc.text",
+                action: onSelectAll
+            )
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+
+            Rectangle()
+                .fill(MurderUI.hairline)
+                .frame(height: 1)
+
+            if filtered.isEmpty {
+                Text("No matching tags")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(OB.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .frame(height: listHeight)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(filtered) { item in
+                            let isActive = selectedTag?.caseInsensitiveCompare(item.tag) == .orderedSame
+                            QuillTagPopoverRow(
+                                label: "#\(item.tag)",
+                                count: item.count,
+                                isActive: isActive,
+                                systemImage: nil
+                            ) {
+                                onSelectTag(item.tag)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 5)
+                }
+                .scrollIndicators(.automatic)
+                .frame(height: listHeight)
+            }
+        }
+        .frame(width: 244)
+        .onAppear {
+            DispatchQueue.main.async {
+                searchFocused = true
+            }
+        }
+    }
+}
+
+private struct QuillTagPopoverRow: View {
+    let label: String
+    let count: Int
+    let isActive: Bool
+    let systemImage: String?
     let action: () -> Void
 
     @State private var isHovered = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 4) {
-                Text(verbatim: label)
-                    .font(.system(size: 11, weight: isActive ? .semibold : .medium))
-                    .foregroundStyle(isActive ? QuillUI.emerald : OB.secondary)
-                    .lineLimit(1)
-
-                if let count {
-                    Text(verbatim: "\(count)")
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(isActive ? QuillUI.emerald.opacity(0.75) : OB.tertiary)
+            HStack(spacing: 6) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(isActive ? QuillUI.emerald : OB.tertiary)
+                        .frame(width: 13)
                 }
+
+                Text(verbatim: label)
+                    .font(.system(size: 12, weight: isActive ? .semibold : .medium))
+                    .foregroundStyle(isActive ? QuillUI.emerald : OB.text)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: 8)
+
+                Text(verbatim: "\(count)")
+                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(isActive ? QuillUI.emerald.opacity(0.85) : OB.tertiary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        isActive ? QuillUI.emerald.opacity(0.14) : MurderUI.subtleSurface,
+                        in: Capsule()
+                    )
+
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(QuillUI.emerald)
+                    .opacity(isActive ? 1 : 0)
+                    .frame(width: 12)
             }
-            .padding(.horizontal, 9)
-            .frame(height: 23)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
             .background {
                 if isActive {
-                    Capsule().fill(QuillUI.emeraldFill)
+                    shape.fill(QuillUI.emeraldFill)
                 } else if isHovered {
-                    Capsule().fill(MurderUI.rowHover)
-                } else {
-                    Capsule().fill(MurderUI.subtleSurface)
+                    shape.fill(MurderUI.rowHover)
                 }
             }
             .overlay(
-                Capsule().strokeBorder(
-                    isActive ? QuillUI.emeraldStroke : MurderUI.hairline,
-                    lineWidth: 0.85
-                )
+                shape.strokeBorder(isActive ? QuillUI.emeraldStroke : .clear, lineWidth: 0.75)
             )
-            .contentShape(Capsule())
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .animation(.easeOut(duration: 0.1), value: isHovered)
     }
 }
 
@@ -1477,7 +1705,340 @@ private struct QuillPrimaryCapsuleStyle: ButtonStyle {
     }
 }
 
-// MARK: - Hover Popover Tooltip
+// MARK: - Floating AppKit Hover Popover Tooltip
+
+private final class QuillTooltipNSPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+private final class QuillTooltipAnchorBox {
+    weak var view: NSView?
+}
+
+private final class QuillTooltipAnchorNSView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private struct QuillTooltipAnchorView: NSViewRepresentable {
+    let box: QuillTooltipAnchorBox
+
+    func makeNSView(context: Context) -> NSView {
+        let view = QuillTooltipAnchorNSView()
+        view.wantsLayer = false
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        box.view = nsView
+    }
+}
+
+@MainActor
+private final class QuillTooltipPanel {
+    static let shared = QuillTooltipPanel()
+
+    private static let shadowInsets = NSEdgeInsets(top: 14, left: 18, bottom: 22, right: 18)
+    private static let anchorGap: CGFloat = 8
+    private static let screenMargin: CGFloat = 10
+    private static let hoverDelay: Duration = .milliseconds(160)
+
+    private lazy var panel: QuillTooltipNSPanel = {
+        let panel = QuillTooltipNSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 120, height: 40),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .popUpMenu
+        panel.ignoresMouseEvents = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.hidesOnDeactivate = true
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        return panel
+    }()
+
+    private var activeOwnerID: UUID?
+    private var pendingOwnerID: UUID?
+    private var pendingTask: Task<Void, Never>?
+    private var mouseMonitor: Any?
+    private var windowObservers: [NSObjectProtocol] = []
+    private weak var observedWindow: NSWindow?
+
+    private init() {}
+
+    func beginHover(
+        ownerID: UUID,
+        anchorBox: QuillTooltipAnchorBox,
+        title: String,
+        detail: String?,
+        shortcut: String?,
+        alignment: HorizontalAlignment
+    ) {
+        pendingTask?.cancel()
+        pendingTask = nil
+        pendingOwnerID = ownerID
+
+        if activeOwnerID != nil && activeOwnerID != ownerID {
+            panel.orderOut(nil)
+            activeOwnerID = nil
+        }
+
+        installMouseMonitorIfNeeded()
+        if let window = anchorBox.view?.window {
+            observeWindowIfNeeded(window)
+        }
+
+        pendingTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.hoverDelay)
+            guard let self, !Task.isCancelled, self.pendingOwnerID == ownerID else { return }
+            self.pendingTask = nil
+            self.pendingOwnerID = nil
+            guard let anchorView = anchorBox.view else {
+                self.cleanupMonitorsIfIdle()
+                return
+            }
+            self.present(
+                ownerID: ownerID,
+                anchorView: anchorView,
+                title: title,
+                detail: detail,
+                shortcut: shortcut,
+                alignment: alignment,
+                animate: true
+            )
+        }
+    }
+
+    func updateIfActive(
+        ownerID: UUID,
+        anchorBox: QuillTooltipAnchorBox,
+        title: String,
+        detail: String?,
+        shortcut: String?,
+        alignment: HorizontalAlignment
+    ) {
+        if pendingOwnerID == ownerID {
+            beginHover(
+                ownerID: ownerID,
+                anchorBox: anchorBox,
+                title: title,
+                detail: detail,
+                shortcut: shortcut,
+                alignment: alignment
+            )
+            return
+        }
+        guard activeOwnerID == ownerID, panel.isVisible, let anchorView = anchorBox.view else { return }
+        present(
+            ownerID: ownerID,
+            anchorView: anchorView,
+            title: title,
+            detail: detail,
+            shortcut: shortcut,
+            alignment: alignment,
+            animate: false
+        )
+    }
+
+    func endHover(ownerID: UUID) {
+        if pendingOwnerID == ownerID {
+            pendingTask?.cancel()
+            pendingTask = nil
+            pendingOwnerID = nil
+        }
+        if activeOwnerID == ownerID {
+            panel.orderOut(nil)
+            activeOwnerID = nil
+        }
+        cleanupMonitorsIfIdle()
+    }
+
+    func dismissAll() {
+        pendingTask?.cancel()
+        pendingTask = nil
+        pendingOwnerID = nil
+        if activeOwnerID != nil || panel.isVisible {
+            panel.orderOut(nil)
+            activeOwnerID = nil
+        }
+        teardownMonitors()
+    }
+
+    private func present(
+        ownerID: UUID,
+        anchorView: NSView,
+        title: String,
+        detail: String?,
+        shortcut: String?,
+        alignment: HorizontalAlignment,
+        animate: Bool
+    ) {
+        guard let window = anchorView.window,
+              window.isVisible,
+              NSApp.isActive,
+              anchorView.bounds.width > 0,
+              anchorView.bounds.height > 0 else {
+            dismissAll()
+            return
+        }
+
+        let buttonRectInWindow = anchorView.convert(anchorView.bounds, to: nil)
+        let buttonRect = window.convertToScreen(buttonRectInWindow)
+
+        let appearance = window.effectiveAppearance
+        panel.appearance = appearance
+
+        let rootView = QuillHoverPopoverBubble(
+            title: title,
+            detail: detail,
+            shortcut: shortcut
+        )
+        .padding(.top, Self.shadowInsets.top)
+        .padding(.leading, Self.shadowInsets.left)
+        .padding(.bottom, Self.shadowInsets.bottom)
+        .padding(.trailing, Self.shadowInsets.right)
+
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.appearance = appearance
+        let panelSize = hostingView.fittingSize
+        guard panelSize.width > 0, panelSize.height > 0 else { return }
+
+        let bubbleWidth = max(1, panelSize.width - Self.shadowInsets.left - Self.shadowInsets.right)
+        let bubbleHeight = max(1, panelSize.height - Self.shadowInsets.top - Self.shadowInsets.bottom)
+
+        let screenFrame = (window.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+        let belowBubbleMinY = buttonRect.minY - Self.anchorGap - bubbleHeight
+        let aboveBubbleMinY = buttonRect.maxY + Self.anchorGap
+        let bubbleMinY: CGFloat
+        if belowBubbleMinY >= screenFrame.minY + Self.screenMargin {
+            bubbleMinY = belowBubbleMinY
+        } else if aboveBubbleMinY + bubbleHeight <= screenFrame.maxY - Self.screenMargin {
+            bubbleMinY = aboveBubbleMinY
+        } else {
+            let maxBubbleMinY = max(screenFrame.minY + Self.screenMargin, screenFrame.maxY - Self.screenMargin - bubbleHeight)
+            bubbleMinY = min(max(belowBubbleMinY, screenFrame.minY + Self.screenMargin), maxBubbleMinY)
+        }
+
+        let rawBubbleMinX: CGFloat = switch alignment {
+        case .leading:
+            buttonRect.minX
+        case .trailing:
+            buttonRect.maxX - bubbleWidth
+        default:
+            buttonRect.midX - bubbleWidth / 2
+        }
+        let maxBubbleMinX = max(screenFrame.minX + Self.screenMargin, screenFrame.maxX - Self.screenMargin - bubbleWidth)
+        let clampedBubbleMinX = min(max(rawBubbleMinX, screenFrame.minX + Self.screenMargin), maxBubbleMinX)
+
+        let panelFrame = NSRect(
+            x: round(clampedBubbleMinX - Self.shadowInsets.left),
+            y: round(bubbleMinY - Self.shadowInsets.bottom),
+            width: ceil(panelSize.width),
+            height: ceil(panelSize.height)
+        )
+
+        hostingView.frame = NSRect(origin: .zero, size: panelFrame.size)
+        panel.contentView = hostingView
+        panel.setFrame(panelFrame, display: true)
+
+        observeWindowIfNeeded(window)
+        installMouseMonitorIfNeeded()
+
+        let wasVisibleForOwner = (activeOwnerID == ownerID && panel.isVisible)
+        activeOwnerID = ownerID
+
+        if animate && !wasVisibleForOwner {
+            panel.alphaValue = 0
+            panel.orderFront(nil)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.12
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+            }
+        } else {
+            panel.alphaValue = 1
+            panel.orderFront(nil)
+        }
+    }
+
+    private func installMouseMonitorIfNeeded() {
+        guard mouseMonitor == nil else { return }
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        ) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.dismissAll()
+            }
+            return event
+        }
+    }
+
+    private func observeWindowIfNeeded(_ window: NSWindow) {
+        if observedWindow === window && !windowObservers.isEmpty {
+            return
+        }
+        clearWindowObservers()
+        observedWindow = window
+
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            NSWindow.didResignKeyNotification,
+            NSWindow.willCloseNotification,
+            NSWindow.willMiniaturizeNotification,
+            NSWindow.didMoveNotification,
+            NSWindow.didResizeNotification
+        ]
+        for name in names {
+            let token = center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.dismissAll()
+                }
+            }
+            windowObservers.append(token)
+        }
+        let appToken = center.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: NSApp,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.dismissAll()
+            }
+        }
+        windowObservers.append(appToken)
+    }
+
+    private func cleanupMonitorsIfIdle() {
+        guard activeOwnerID == nil, pendingOwnerID == nil else { return }
+        teardownMonitors()
+    }
+
+    private func teardownMonitors() {
+        if let monitor = mouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            mouseMonitor = nil
+        }
+        clearWindowObservers()
+    }
+
+    private func clearWindowObservers() {
+        let center = NotificationCenter.default
+        for token in windowObservers {
+            center.removeObserver(token)
+        }
+        windowObservers.removeAll()
+        observedWindow = nil
+    }
+}
 
 private struct QuillHoverTooltipModifier: ViewModifier {
     let title: String
@@ -1485,70 +2046,47 @@ private struct QuillHoverTooltipModifier: ViewModifier {
     let shortcut: String?
     let alignment: HorizontalAlignment
 
+    @State private var ownerID = UUID()
+    @State private var anchorBox = QuillTooltipAnchorBox()
     @State private var isHovered = false
-    @State private var isVisible = false
-    @State private var hoverTask: Task<Void, Never>?
-
-    private var overlayAlignment: Alignment {
-        switch alignment {
-        case .leading: .bottomLeading
-        case .trailing: .bottomTrailing
-        default: .bottom
-        }
-    }
-
-    private var scaleAnchor: UnitPoint {
-        switch alignment {
-        case .leading: .topLeading
-        case .trailing: .topTrailing
-        default: .top
-        }
-    }
 
     func body(content: Content) -> some View {
         content
+            .background(QuillTooltipAnchorView(box: anchorBox))
             .onHover { hovering in
                 isHovered = hovering
-                hoverTask?.cancel()
-                hoverTask = nil
-
                 if hovering {
-                    hoverTask = Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(160))
-                        guard !Task.isCancelled, isHovered else { return }
-                        withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
-                            isVisible = true
-                        }
-                    }
-                } else {
-                    withAnimation(.easeOut(duration: 0.12)) {
-                        isVisible = false
-                    }
-                }
-            }
-            .onDisappear {
-                hoverTask?.cancel()
-                hoverTask = nil
-                isHovered = false
-                isVisible = false
-            }
-            .overlay(alignment: overlayAlignment) {
-                if isVisible {
-                    QuillHoverPopoverBubble(
+                    QuillTooltipPanel.shared.beginHover(
+                        ownerID: ownerID,
+                        anchorBox: anchorBox,
                         title: title,
                         detail: detail,
-                        shortcut: shortcut
+                        shortcut: shortcut,
+                        alignment: alignment
                     )
-                    .alignmentGuide(.bottom) { _ in -8 }
-                    .allowsHitTesting(false)
-                    .transition(
-                        .opacity
-                            .combined(with: .scale(scale: 0.94, anchor: scaleAnchor))
-                            .combined(with: .offset(y: -3))
-                    )
+                } else {
+                    QuillTooltipPanel.shared.endHover(ownerID: ownerID)
                 }
             }
-            .zIndex(isVisible || isHovered ? 100 : 0)
+            .onChange(of: title) { _, _ in refreshIfVisible() }
+            .onChange(of: detail) { _, _ in refreshIfVisible() }
+            .onChange(of: shortcut) { _, _ in refreshIfVisible() }
+            .onDisappear {
+                isHovered = false
+                QuillTooltipPanel.shared.endHover(ownerID: ownerID)
+            }
+    }
+
+    private func refreshIfVisible() {
+        guard isHovered else { return }
+        QuillTooltipPanel.shared.updateIfActive(
+            ownerID: ownerID,
+            anchorBox: anchorBox,
+            title: title,
+            detail: detail,
+            shortcut: shortcut,
+            alignment: alignment
+        )
     }
 }
 
@@ -1759,7 +2297,11 @@ private struct QuillNoteTagStrip: View {
     @State private var isAddingTag = false
     @State private var tagDraft = ""
     @State private var isAddButtonHovered = false
+    @State private var isHoveringSuggestions = false
+    @State private var blurDismissTask: Task<Void, Never>?
     @FocusState private var tagInputFocused: Bool
+
+    private static let inlineInputScrollID = "quill-inline-tag-input"
 
     private var filteredSuggestions: [NoteTagCount] {
         let pool = controller.suggestedTagsForActiveNote
@@ -1775,49 +2317,68 @@ private struct QuillNoteTagStrip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(tags, id: \.self) { tag in
-                        let isActiveFilter = controller.selectedTag?.caseInsensitiveCompare(tag) == .orderedSame
-                        QuillHeaderTagPill(
-                            tag: tag,
-                            isActiveFilter: isActiveFilter,
-                            onFilter: { controller.toggleTagFilter(tag) },
-                            onRemove: { controller.removeTag(tag) }
-                        )
-                    }
-
-                    if isAddingTag {
-                        inlineTagField
-                            .transition(.scale(scale: 0.92, anchor: .leading).combined(with: .opacity))
-                    } else {
-                        Button {
-                            beginAddingTag()
-                        } label: {
-                            HStack(spacing: 3.5) {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 9, weight: .bold))
-                                Text("Tag")
-                                    .font(.system(size: 11, weight: .medium))
-                            }
-                            .foregroundStyle(isAddButtonHovered ? OB.text : OB.tertiary)
-                            .padding(.horizontal, 8)
-                            .frame(height: 22)
-                            .background(
-                                isAddButtonHovered ? MurderUI.rowHover : MurderUI.subtleSurface.opacity(0.75),
-                                in: Capsule()
+            ScrollViewReader { scrollProxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(tags, id: \.self) { tag in
+                            let isActiveFilter = controller.selectedTag?.caseInsensitiveCompare(tag) == .orderedSame
+                            QuillHeaderTagPill(
+                                tag: tag,
+                                isActiveFilter: isActiveFilter,
+                                onFilter: { controller.toggleTagFilter(tag) },
+                                onRemove: { controller.removeTag(tag) }
                             )
-                            .overlay(
-                                Capsule().strokeBorder(MurderUI.hairline, lineWidth: 0.75)
-                            )
-                            .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
-                        .onHover { isAddButtonHovered = $0 }
-                        .accessibilityLabel(String(localized: "Add tag", comment: "Accessibility label for adding a tag to a Quill note."))
+
+                        if isAddingTag {
+                            inlineTagField
+                                .id(Self.inlineInputScrollID)
+                                .transition(.scale(scale: 0.92, anchor: .leading).combined(with: .opacity))
+                        } else {
+                            Button {
+                                beginAddingTag()
+                            } label: {
+                                HStack(spacing: 3.5) {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 9, weight: .bold))
+                                    Text("Tag")
+                                        .font(.system(size: 11, weight: .medium))
+                                }
+                                .foregroundStyle(isAddButtonHovered ? OB.text : OB.tertiary)
+                                .padding(.horizontal, 8)
+                                .frame(height: 22)
+                                .background(
+                                    isAddButtonHovered ? MurderUI.rowHover : MurderUI.subtleSurface.opacity(0.75),
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(MurderUI.hairline, lineWidth: 0.75)
+                                )
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { isAddButtonHovered = $0 }
+                            .accessibilityLabel(String(localized: "Add tag", comment: "Accessibility label for adding a tag to a Quill note."))
+                        }
+                    }
+                    .padding(.vertical, 1)
+                }
+                .onChange(of: tags.count) { _, _ in
+                    guard isAddingTag else { return }
+                    DispatchQueue.main.async {
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            scrollProxy.scrollTo(Self.inlineInputScrollID, anchor: .trailing)
+                        }
                     }
                 }
-                .padding(.vertical, 1)
+                .onChange(of: isAddingTag) { _, adding in
+                    guard adding else { return }
+                    DispatchQueue.main.async {
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            scrollProxy.scrollTo(Self.inlineInputScrollID, anchor: .trailing)
+                        }
+                    }
+                }
             }
 
             if isAddingTag && !filteredSuggestions.isEmpty {
@@ -1830,9 +2391,7 @@ private struct QuillNoteTagStrip: View {
 
                         ForEach(filteredSuggestions) { suggestion in
                             Button {
-                                controller.addTag(suggestion.tag)
-                                tagDraft = ""
-                                tagInputFocused = true
+                                commitSuggestedTag(suggestion.tag)
                             } label: {
                                 HStack(spacing: 3) {
                                     Image(systemName: "plus")
@@ -1853,6 +2412,7 @@ private struct QuillNoteTagStrip: View {
                     }
                     .padding(.vertical, 1)
                 }
+                .onHover { isHoveringSuggestions = $0 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -1861,34 +2421,77 @@ private struct QuillNoteTagStrip: View {
         .onChange(of: controller.selectedNoteID) { _, _ in
             cancelAddingTag()
         }
+        .onChange(of: tagInputFocused) { _, focused in
+            blurDismissTask?.cancel()
+            blurDismissTask = nil
+            guard isAddingTag, !focused else { return }
+
+            blurDismissTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(160))
+                guard !Task.isCancelled, isAddingTag, !tagInputFocused else { return }
+                if isHoveringSuggestions && NSEvent.pressedMouseButtons != 0 {
+                    while !Task.isCancelled && NSEvent.pressedMouseButtons != 0 {
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                    try? await Task.sleep(for: .milliseconds(80))
+                    guard !Task.isCancelled, isAddingTag, !tagInputFocused else { return }
+                }
+                cancelAddingTag()
+            }
+        }
+        .onDisappear {
+            blurDismissTask?.cancel()
+            blurDismissTask = nil
+        }
     }
 
     private var inlineTagField: some View {
-        HStack(spacing: 3) {
+        let placeholder = tags.isEmpty
+            ? String(localized: "tag", comment: "Placeholder for first tag entry in Quill note header.")
+            : String(localized: "next tag…", comment: "Placeholder for rapid subsequent tag entry in Quill note header.")
+
+        return HStack(spacing: 3) {
             Text(verbatim: "#")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(QuillUI.emerald)
 
-            TextField("tag", text: $tagDraft)
+            TextField(placeholder, text: $tagDraft)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(OB.text)
-                .frame(minWidth: 58, idealWidth: 84, maxWidth: 120)
+                .frame(minWidth: 62, idealWidth: 86, maxWidth: 128)
                 .focused($tagInputFocused)
                 .onSubmit {
-                    commitTagDraft(closeAfter: true)
+                    handleTagSubmit()
                 }
                 .onKeyPress(.escape) {
                     cancelAddingTag()
                     return .handled
                 }
+                .onKeyPress(.delete) {
+                    if tagDraft.isEmpty, let lastTag = tags.last {
+                        controller.removeTag(lastTag)
+                        refocusTagInput()
+                        return .handled
+                    }
+                    return .ignored
+                }
                 .onChange(of: tagDraft) { _, updated in
                     if updated.contains(",") {
                         let segments = updated.split(separator: ",", omittingEmptySubsequences: false)
+                        var addedAny = false
                         for segment in segments.dropLast() {
-                            controller.addTag(String(segment))
+                            let piece = String(segment).trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !piece.isEmpty {
+                                controller.addTag(piece)
+                                addedAny = true
+                            }
                         }
                         tagDraft = String(segments.last ?? "")
+                        if addedAny {
+                            isAddingTag = true
+                            refocusTagInput()
+                        }
                     }
                 }
 
@@ -1911,26 +2514,50 @@ private struct QuillNoteTagStrip: View {
     }
 
     private func beginAddingTag() {
+        blurDismissTask?.cancel()
+        blurDismissTask = nil
         tagDraft = ""
         isAddingTag = true
+        refocusTagInput()
+    }
+
+    private func handleTagSubmit() {
+        let cleaned = tagDraft
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        if cleaned.isEmpty {
+            cancelAddingTag()
+            return
+        }
+        controller.addTag(tagDraft)
+        tagDraft = ""
+        isAddingTag = true
+        refocusTagInput()
+    }
+
+    private func commitSuggestedTag(_ tag: String) {
+        blurDismissTask?.cancel()
+        blurDismissTask = nil
+        controller.addTag(tag)
+        tagDraft = ""
+        isAddingTag = true
+        refocusTagInput()
+    }
+
+    private func refocusTagInput() {
+        blurDismissTask?.cancel()
+        blurDismissTask = nil
+        tagInputFocused = true
         DispatchQueue.main.async {
+            guard isAddingTag else { return }
             tagInputFocused = true
         }
     }
 
-    private func commitTagDraft(closeAfter: Bool) {
-        let trimmed = tagDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            controller.addTag(trimmed)
-        }
-        tagDraft = ""
-        if closeAfter {
-            tagInputFocused = false
-            isAddingTag = false
-        }
-    }
-
     private func cancelAddingTag() {
+        blurDismissTask?.cancel()
+        blurDismissTask = nil
+        isHoveringSuggestions = false
         tagDraft = ""
         tagInputFocused = false
         isAddingTag = false
