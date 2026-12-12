@@ -77,7 +77,7 @@ public struct GitSSHKeyStore: Sendable {
     // MARK: - Key Generation & Parsing
 
     /// Generates a new Ed25519 SSH key pair in standard RFC/OpenSSH wire and `openssh-key-v1` PEM format.
-    public static func generateEd25519KeyPair(comment: String = "quill@ios") -> GitSSHKeyPair {
+    public static func generateEd25519KeyPair(comment: String = "corvanib@ios") -> GitSSHKeyPair {
         let privateKey = Curve25519.Signing.PrivateKey()
         let seedBytes = privateKey.rawRepresentation
         let publicKeyBytes = privateKey.publicKey.rawRepresentation

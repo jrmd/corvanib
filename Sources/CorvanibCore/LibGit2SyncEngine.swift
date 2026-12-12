@@ -28,6 +28,7 @@ public actor LibGit2SyncEngine {
     private let deviceNameProvider: @Sendable () -> String
     private let nowProvider: @Sendable () -> Date
     private let knownHostsDefaultsSuiteName: String?
+    private let simulateInitialAuthAttempted: Bool
 
     public init(
         deviceNameProvider: @escaping @Sendable () -> String = {
@@ -44,6 +45,20 @@ public actor LibGit2SyncEngine {
         self.deviceNameProvider = deviceNameProvider
         self.nowProvider = nowProvider
         self.knownHostsDefaultsSuiteName = knownHostsDefaultsSuiteName
+        self.simulateInitialAuthAttempted = false
+    }
+
+    init(
+        deviceNameProvider: @escaping @Sendable () -> String,
+        nowProvider: @escaping @Sendable () -> Date,
+        knownHostsDefaultsSuiteName: String?,
+        simulateInitialAuthAttempted: Bool
+    ) {
+        _ = Self.initializeOnce
+        self.deviceNameProvider = deviceNameProvider
+        self.nowProvider = nowProvider
+        self.knownHostsDefaultsSuiteName = knownHostsDefaultsSuiteName
+        self.simulateInitialAuthAttempted = simulateInitialAuthAttempted
     }
 
     // MARK: - Known SSH Host Keys (TOFU)
@@ -339,7 +354,7 @@ public actor LibGit2SyncEngine {
                 changedSections.formUnion(sections(for: remoteFiles))
                 let pulled = countCommits(in: repo, from: remoteOID)
 
-                try setLocalBranch(branch, to: remoteOID, logMessage: "Quill sync initial checkout", in: repo)
+                try setLocalBranch(branch, to: remoteOID, logMessage: "Corvanib sync initial checkout", in: repo)
                 try checkoutTreeAndSyncIndex(remoteTree, in: repo)
                 totalPulled += pulled
                 break
@@ -385,7 +400,7 @@ public actor LibGit2SyncEngine {
                 changedSections.formUnion(sections(for: diffPaths))
 
                 try checkoutTreeAndSyncIndex(remoteTree, in: repo)
-                try setLocalBranch(branch, to: remoteOID, logMessage: "Quill sync fast-forward", in: repo)
+                try setLocalBranch(branch, to: remoteOID, logMessage: "Corvanib sync fast-forward", in: repo)
                 totalPulled += behind
                 break
             }
@@ -969,8 +984,8 @@ public actor LibGit2SyncEngine {
             defer { git_signature_free(signature) }
 
             let device = deviceNameProvider().trimmingCharacters(in: .whitespacesAndNewlines)
-            let deviceLabel = device.isEmpty ? "Quill" : device
-            let message = "Quill sync (\(deviceLabel))"
+            let deviceLabel = device.isEmpty ? "Corvanib" : device
+            let message = "Corvanib sync (\(deviceLabel))"
 
             var newCommitOID = git_oid()
             var parents: [OpaquePointer?] = [headCommit]
@@ -1000,8 +1015,8 @@ public actor LibGit2SyncEngine {
             defer { git_signature_free(signature) }
 
             let device = deviceNameProvider().trimmingCharacters(in: .whitespacesAndNewlines)
-            let deviceLabel = device.isEmpty ? "Quill" : device
-            let message = "Quill sync (\(deviceLabel))"
+            let deviceLabel = device.isEmpty ? "Corvanib" : device
+            let message = "Corvanib sync (\(deviceLabel))"
 
             var newCommitOID = git_oid()
             let commitCode = git_commit_create(
@@ -1183,6 +1198,9 @@ public actor LibGit2SyncEngine {
             knownHostsStore: knownHostsUserDefaults(),
             knownHostsKey: Self.knownHostsDefaultsKey
         )
+        if simulateInitialAuthAttempted {
+            box.authAttempted = true
+        }
 
         var fetchOpts = git_fetch_options()
         git_fetch_options_init(&fetchOpts, UInt32(GIT_FETCH_OPTIONS_VERSION))
@@ -1196,13 +1214,14 @@ public actor LibGit2SyncEngine {
         }
 
         if fetchCode != 0 {
-            let errMessage = lastLibGit2ErrorMessage().lowercased()
-            let isMissingRef = fetchCode == GIT_ENOTFOUND.rawValue
-                || errMessage.contains("couldn't find remote ref")
-                || errMessage.contains("could not find remote ref")
-                || errMessage.contains("doesn't match any")
-                || errMessage.contains("not found")
-            if isMissingRef && !box.hasAuthOrCertFailure {
+            if fetchCode == GIT_EAUTH.rawValue || fetchCode == GIT_ECERTIFICATE.rawValue {
+                box.authRejected = true
+            }
+            if Self.shouldTreatFetchFailureAsMissingRemoteBranch(
+                fetchCode: fetchCode,
+                errorMessage: lastLibGit2ErrorMessage(),
+                callbackBox: box
+            ) {
                 return false
             }
             throw classifyLibGit2Error(operation: "git fetch", code: fetchCode, callbackBox: box)
@@ -1270,7 +1289,7 @@ public actor LibGit2SyncEngine {
             var trackingRef: OpaquePointer?
             let trackingName = "refs/remotes/\(remoteName)/\(branch)"
             _ = trackingName.withCString { cName in
-                git_reference_create(&trackingRef, repo, cName, &mutableOID, 1, "Quill sync push")
+                git_reference_create(&trackingRef, repo, cName, &mutableOID, 1, "Corvanib sync push")
             }
             if let trackingRef { git_reference_free(trackingRef) }
         }
@@ -1285,7 +1304,7 @@ public actor LibGit2SyncEngine {
         }
     }
 
-    private final class CallbackBox {
+    final class CallbackBox {
         let credentials: GitCredentials
         let remoteURL: String
         let knownHostsStore: UserDefaults
@@ -1293,12 +1312,13 @@ public actor LibGit2SyncEngine {
 
         var usernameAttempted = false
         var authAttempted = false
+        var authRejected = false
         var missingCredentialsReason: String?
         var lastCertificateError: String?
         var lastPushRejection: String?
 
         var hasAuthOrCertFailure: Bool {
-            missingCredentialsReason != nil || lastCertificateError != nil || authAttempted
+            missingCredentialsReason != nil || lastCertificateError != nil || authRejected
         }
 
         init(
@@ -1312,6 +1332,24 @@ public actor LibGit2SyncEngine {
             self.knownHostsStore = knownHostsStore
             self.knownHostsKey = knownHostsKey
         }
+    }
+
+    nonisolated static func shouldTreatFetchFailureAsMissingRemoteBranch(
+        fetchCode: Int32,
+        errorMessage: String,
+        callbackBox: CallbackBox
+    ) -> Bool {
+        guard fetchCode != GIT_EAUTH.rawValue,
+              fetchCode != GIT_ECERTIFICATE.rawValue,
+              !callbackBox.hasAuthOrCertFailure else {
+            return false
+        }
+        let lower = errorMessage.lowercased()
+        return fetchCode == GIT_ENOTFOUND.rawValue
+            || lower.contains("couldn't find remote ref")
+            || lower.contains("could not find remote ref")
+            || lower.contains("doesn't match any")
+            || lower.contains("not found")
     }
 
     private func configureRemoteCallbacks(_ callbacks: inout git_remote_callbacks, box: CallbackBox) {
@@ -1334,6 +1372,7 @@ public actor LibGit2SyncEngine {
             // Step 1: SSH username pre-auth query when URL omitted username (does NOT consume authAttempted).
             if (allowedTypes & GIT_CREDENTIAL_USERNAME.rawValue) != 0 {
                 if box.usernameAttempted {
+                    box.authRejected = true
                     return GIT_EUSER.rawValue
                 }
                 box.usernameAttempted = true
@@ -1342,6 +1381,7 @@ public actor LibGit2SyncEngine {
 
             // Guard against infinite retry loops when credentials are rejected by the server.
             if box.authAttempted {
+                box.authRejected = true
                 return GIT_EUSER.rawValue
             }
 
@@ -1564,13 +1604,13 @@ public actor LibGit2SyncEngine {
         defer { git_config_free(cfg) }
 
         if readConfigString("user.name", from: cfg) == nil {
-            let code = git_config_set_string(cfg, "user.name", "Quill")
+            let code = git_config_set_string(cfg, "user.name", "Corvanib")
             guard code == 0 else {
                 throw classifyLibGit2Error(operation: "git config user.name", code: code)
             }
         }
         if readConfigString("user.email", from: cfg) == nil {
-            let code = git_config_set_string(cfg, "user.email", "quill@local")
+            let code = git_config_set_string(cfg, "user.email", "corvanib@local")
             guard code == 0 else {
                 throw classifyLibGit2Error(operation: "git config user.email", code: code)
             }
@@ -1594,8 +1634,8 @@ public actor LibGit2SyncEngine {
     }
 
     private func makeSignature(in repo: OpaquePointer) throws -> UnsafeMutablePointer<git_signature> {
-        var userName = "Quill"
-        var userEmail = "quill@local"
+        var userName = "Corvanib"
+        var userEmail = "corvanib@local"
 
         var cfgPtr: OpaquePointer?
         if git_repository_config(&cfgPtr, repo) == 0, let cfg = cfgPtr {
@@ -1876,6 +1916,30 @@ public actor LibGit2SyncEngine {
         code: Int32,
         callbackBox: CallbackBox? = nil
     ) -> GitSyncError {
+        let lastErr = git_error_last()?.pointee
+        let klass = lastErr?.klass ?? Int32(GIT_ERROR_NONE.rawValue)
+        let rawMessage: String = {
+            if let msg = lastErr?.message {
+                return String(cString: msg).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return ""
+        }()
+        return Self.classifyLibGit2Error(
+            operation: operation,
+            code: code,
+            klass: klass,
+            rawMessage: rawMessage,
+            callbackBox: callbackBox
+        )
+    }
+
+    nonisolated static func classifyLibGit2Error(
+        operation: String,
+        code: Int32,
+        klass: Int32,
+        rawMessage: String,
+        callbackBox: CallbackBox? = nil
+    ) -> GitSyncError {
         if let pushRejection = callbackBox?.lastPushRejection {
             return .remoteRejected(pushRejection)
         }
@@ -1886,20 +1950,12 @@ public actor LibGit2SyncEngine {
             return .authenticationFailed(missingCreds)
         }
 
-        let lastErr = git_error_last()?.pointee
-        let klass = lastErr?.klass ?? Int32(GIT_ERROR_NONE.rawValue)
-        let rawMessage: String = {
-            if let msg = lastErr?.message {
-                return String(cString: msg).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            return ""
-        }()
         let lower = rawMessage.lowercased()
 
         if code == GIT_EAUTH.rawValue || code == GIT_ECERTIFICATE.rawValue {
             return .authenticationFailed(rawMessage)
         }
-        if code == GIT_EUSER.rawValue && callbackBox?.authAttempted == true {
+        if code == GIT_EUSER.rawValue && callbackBox?.authRejected == true {
             return .authenticationFailed(
                 rawMessage.isEmpty
                     ? "Authentication was rejected by the remote server. Check your SSH key or personal access token."
@@ -1914,7 +1970,7 @@ public actor LibGit2SyncEngine {
         }
         if klass == Int32(GIT_ERROR_SSH.rawValue) {
             let sshAuthTerms = ["auth", "publickey", "permission denied", "key", "passphrase", "userauth", "callback"]
-            if callbackBox?.authAttempted == true || sshAuthTerms.contains(where: { lower.contains($0) }) {
+            if callbackBox?.authRejected == true || sshAuthTerms.contains(where: { lower.contains($0) }) {
                 return .authenticationFailed(rawMessage)
             }
             return .networkUnavailable(rawMessage)

@@ -179,7 +179,7 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.quill.dev
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
-  QuillIOS:
+  CorvanibIOS:
     type: application
     platform: iOS
     deploymentTarget: "26.0"
@@ -190,8 +190,8 @@ targets:
         product: CorvanibCore
     settings:
       base:
-        PRODUCT_NAME: Quill
-        PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.quill
+        PRODUCT_NAME: Corvanib
+        PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.corvanib.ios
         IPHONEOS_DEPLOYMENT_TARGET: "26.0"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -206,7 +206,8 @@ targets:
       configs:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
-          PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.quill.dev
+          PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.corvanib.ios.dev
+          PRODUCT_NAME: "Corvanib (dev)"
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
 schemes:
@@ -218,10 +219,10 @@ schemes:
       config: Debug
     archive:
       config: Release
-  Quill:
+  "Corvanib iOS":
     build:
       targets:
-        QuillIOS: all
+        CorvanibIOS: all
     run:
       config: Debug
     archive:

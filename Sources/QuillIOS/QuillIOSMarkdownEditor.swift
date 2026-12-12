@@ -760,6 +760,25 @@ private final class QuillIOSMarkdownTextView: UITextView, UIGestureRecognizerDel
         return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
 
+    // Ensure our interactive checkbox/wikilink tap wins cleanly over UITextView's built-in
+    // single-tap cursor/keyboard recognizer without delaying normal text taps (since
+    // `gestureRecognizerShouldBegin` fails `interactiveTapRecognizer` immediately off-target).
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard gestureRecognizer === interactiveTapRecognizer,
+              otherGestureRecognizer !== interactiveTapRecognizer,
+              otherGestureRecognizer.view?.isDescendant(of: self) == true else {
+            return false
+        }
+        if let otherTap = otherGestureRecognizer as? UITapGestureRecognizer {
+            return otherTap.numberOfTapsRequired == 1 && otherTap.numberOfTouchesRequired == 1
+        }
+        let className = NSStringFromClass(type(of: otherGestureRecognizer))
+        return className.contains("SingleTap") || className.contains("MultiTap") || className.contains("TextTap")
+    }
+
     @objc private func handleInteractiveTap(_ recognizer: UITapGestureRecognizer) {
         guard isEditable else { return }
         let pt = recognizer.location(in: self)

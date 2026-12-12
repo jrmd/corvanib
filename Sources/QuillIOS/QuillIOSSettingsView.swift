@@ -32,7 +32,7 @@ struct QuillIOSSettingsView: View {
                 }
             }
             .background(QuillTheme.canvasBackground.ignoresSafeArea())
-            .navigationTitle("Settings")
+            .navigationTitle("Corvanib Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

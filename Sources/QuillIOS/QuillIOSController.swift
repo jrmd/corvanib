@@ -83,6 +83,7 @@ final class QuillIOSController: ObservableObject {
     @Published private(set) var notes: [NoteSummary] = []
     @Published private(set) var activeDocument: NoteDocument?
     @Published var selectedNoteID: UUID?
+    @Published var preferredCompactColumn: NavigationSplitViewColumn = .sidebar
     @Published var searchQuery: String = ""
     @Published var selectedTag: String? = nil
     @Published var showRawMarkdown: Bool = false {
@@ -548,6 +549,7 @@ final class QuillIOSController: ObservableObject {
         } else if let currentID = selectedNoteID, !mergedSummaries.contains(where: { $0.id == currentID }) {
             selectedNoteID = nil
             activeDocument = nil
+            preferredCompactColumn = .sidebar
             isDirty = false
             lastSavedAt = nil
             undoTidyBanner = nil
@@ -590,9 +592,13 @@ final class QuillIOSController: ObservableObject {
             activeDocument = nil
             wikilinkAutocomplete = nil
             activeBacklinks = []
+            preferredCompactColumn = .sidebar
             return
         }
-        guard selectedNoteID != id || activeDocument?.id != id else { return }
+        if selectedNoteID == id && activeDocument?.id == id {
+            preferredCompactColumn = .detail
+            return
+        }
         if isDictating {
             pendingNoteSwitchAfterDictation = id
             stopDictation()
@@ -606,6 +612,19 @@ final class QuillIOSController: ObservableObject {
         showRawMarkdown = false
         wikilinkAutocomplete = nil
         loadDocument(from: summary, bumpEditorToken: true)
+        preferredCompactColumn = .detail
+    }
+
+    func handleCompactReturnedToSidebar() {
+        if dictationPhase == .recording {
+            stopDictation()
+        } else if dictationPhase == .preparing {
+            cancelDictation()
+        }
+        flushPendingSave()
+        if selectedNoteID != nil {
+            selectedNoteID = nil
+        }
     }
 
     @discardableResult
@@ -653,6 +672,7 @@ final class QuillIOSController: ObservableObject {
             }
             selectedNoteID = created.id
             activeDocument = created
+            preferredCompactColumn = .detail
             isDirty = false
             lastSavedAt = created.updatedAt
             activeSelectionLength = 0
@@ -992,6 +1012,7 @@ final class QuillIOSController: ObservableObject {
             recordHistoryVisit(leaving: previousID, entering: copy.id)
             selectedNoteID = copy.id
             activeDocument = copy
+            preferredCompactColumn = .detail
             isDirty = false
             lastSavedAt = copy.updatedAt
             undoTidyBanner = nil
@@ -1029,6 +1050,7 @@ final class QuillIOSController: ObservableObject {
                 selectedNoteID = nil
                 activeDocument = nil
                 lastSavedAt = nil
+                preferredCompactColumn = .sidebar
                 editorReloadToken = UUID()
             }
             reconcileSelectedTagIfNeeded()
@@ -1073,6 +1095,7 @@ final class QuillIOSController: ObservableObject {
         store.setDirectory(url)
         selectedNoteID = nil
         activeDocument = nil
+        preferredCompactColumn = .sidebar
         selectedTag = nil
         navigationBackStack = []
         navigationForwardStack = []
@@ -1483,8 +1506,8 @@ final class QuillIOSController: ObservableObject {
         errorMessage = nil
         showRawMarkdown = false
         wikilinkAutocomplete = nil
-        editorBridge?.dismissKeyboard()
         editorBridge?.beginLiveDictationSession()
+        editorBridge?.dismissKeyboard()
         activeDictationNoteID = targetNoteID
         dictationPhase = .preparing
 
@@ -1497,17 +1520,29 @@ final class QuillIOSController: ObservableObject {
                 await self.pipeline.setCleanupModel(self.selectedCleanupModel)
                 await self.pipeline.setCleanupEnabled(shouldRunCleanup)
 
-                let loaded = await self.pipeline.isLoaded
-                if !loaded {
-                    try await self.pipeline.prepare()
-                }
-                guard !Task.isCancelled, self.activeDictationNoteID == targetNoteID else { return }
-                self.dictationPhase = .recording
+                // Always invoke `prepare()` so both speech and any newly enabled, downloaded,
+                // or switched cleanup tagger are prepared (no-op when already prepared).
+                try await self.pipeline.prepare()
+                guard !Task.isCancelled,
+                      self.dictationPhase == .preparing,
+                      self.activeDictationNoteID == targetNoteID else { return }
+
                 try await self.pipeline.start(liveStreaming: true)
+                guard !Task.isCancelled,
+                      self.dictationPhase == .preparing,
+                      self.activeDictationNoteID == targetNoteID else {
+                    await self.pipeline.cancel()
+                    return
+                }
+                self.dictationPhase = .recording
             } catch is CancellationError {
-                self.handleDictationCancelled()
+                if self.dictationPhase == .preparing && self.activeDictationNoteID == targetNoteID {
+                    self.handleDictationCancelled()
+                }
             } catch {
-                self.handleDictationError(error.localizedDescription)
+                if self.dictationPhase == .preparing && self.activeDictationNoteID == targetNoteID {
+                    self.handleDictationError(error.localizedDescription)
+                }
             }
         }
     }
@@ -1531,9 +1566,13 @@ final class QuillIOSController: ObservableObject {
                     self.handleDictationCompleted(trimmed, noteID: targetNoteID)
                 }
             } catch is CancellationError {
-                self.handleDictationCancelled()
+                if self.dictationPhase == .transcribing && self.activeDictationNoteID == targetNoteID {
+                    self.handleDictationCancelled()
+                }
             } catch {
-                self.handleDictationError(error.localizedDescription)
+                if self.dictationPhase == .transcribing && self.activeDictationNoteID == targetNoteID {
+                    self.handleDictationError(error.localizedDescription)
+                }
             }
         }
     }

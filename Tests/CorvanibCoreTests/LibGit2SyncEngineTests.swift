@@ -950,4 +950,104 @@ final class LibGit2SyncEngineTests: XCTestCase {
         let localUpToDate = try await engineA.sync(config: localConfig)
         XCTAssertEqual(localUpToDate.status, .upToDate)
     }
+
+    // MARK: - 8. Empty Private Remote With Auth Attempted (Non-Rejected) & Error Classification
+
+    func testEmptyRemoteSyncWithSuccessfulAuthAttemptedProceedsToInitialPush() async throws {
+        let (_, bareFileURL) = try makeBareRemote(name: "empty-private.git")
+        let t0 = Date(timeIntervalSince1970: 1_797_000_000)
+
+        // Simulate a private SSH/HTTPS-PAT remote where the first credential callback succeeded
+        // (`authAttempted == true`, `authRejected == false`) and `fetchRemoteBranch` gets missing ref.
+        let engine = LibGit2SyncEngine(
+            deviceNameProvider: { "iPhone-Private" },
+            nowProvider: { t0 },
+            knownHostsDefaultsSuiteName: "com.bonusobjective.corvanib.tests.\(UUID().uuidString)",
+            simulateInitialAuthAttempted: true
+        )
+        let config = makeConfig(repoName: "private-device", remoteURLString: bareFileURL)
+        try await engine.prepareRepository(config: config)
+        _ = try writeNote(
+            NoteDocument(title: "Private First Note", body: "Initial push to empty private remote.", createdAt: t0, updatedAt: t0),
+            filename: "Private First Note.md",
+            in: config
+        )
+
+        let outcome = try await engine.sync(config: config)
+        XCTAssertEqual(outcome.status, .synced(pulledCommits: 0, pushedCommits: 1))
+
+        // Verify the initial commit actually landed on the remote.
+        let probe = await engine.testConnection(remoteURL: bareFileURL)
+        XCTAssertTrue(probe.isReachable)
+        XCTAssertFalse(probe.isEmptyRemote)
+        XCTAssertEqual(probe.detectedBranch, "main")
+    }
+
+    func testAuthAttemptedVsRejectedAndPostAuthSSHNetworkDropClassification() {
+        let suite = UserDefaults(suiteName: "com.bonusobjective.corvanib.tests.\(UUID().uuidString)")!
+        let box = LibGit2SyncEngine.CallbackBox(
+            credentials: GitCredentials(),
+            remoteURL: "git@github.com:org/private-notes.git",
+            knownHostsStore: suite,
+            knownHostsKey: "knownHosts"
+        )
+
+        // First successful credential delivery sets `authAttempted = true` only, NOT `authRejected`.
+        box.authAttempted = true
+        XCTAssertFalse(box.hasAuthOrCertFailure)
+        XCTAssertTrue(
+            LibGit2SyncEngine.shouldTreatFetchFailureAsMissingRemoteBranch(
+                fetchCode: GIT_ENOTFOUND.rawValue,
+                errorMessage: "couldn't find remote ref refs/heads/main",
+                callbackBox: box
+            )
+        )
+
+        // Post-auth SSH network drop must classify as `.networkUnavailable`, not `.authenticationFailed`.
+        let sshDropError = LibGit2SyncEngine.classifyLibGit2Error(
+            operation: "git fetch",
+            code: GIT_ERROR.rawValue,
+            klass: Int32(GIT_ERROR_SSH.rawValue),
+            rawMessage: "failed to read transport stream: socket disconnected",
+            callbackBox: box
+        )
+        if case .networkUnavailable = sshDropError {
+            // Expected
+        } else {
+            XCTFail("Expected .networkUnavailable for post-auth SSH network drop, got \(sshDropError)")
+        }
+
+        // Direct `GIT_EAUTH` must never be treated as a missing remote branch.
+        XCTAssertFalse(
+            LibGit2SyncEngine.shouldTreatFetchFailureAsMissingRemoteBranch(
+                fetchCode: GIT_EAUTH.rawValue,
+                errorMessage: "not found",
+                callbackBox: box
+            )
+        )
+
+        // Re-entered credential callback marks `authRejected = true` -> blocks missing-ref fallback and reports auth failure.
+        box.authRejected = true
+        XCTAssertTrue(box.hasAuthOrCertFailure)
+        XCTAssertFalse(
+            LibGit2SyncEngine.shouldTreatFetchFailureAsMissingRemoteBranch(
+                fetchCode: GIT_ENOTFOUND.rawValue,
+                errorMessage: "couldn't find remote ref refs/heads/main",
+                callbackBox: box
+            )
+        )
+
+        let rejectedError = LibGit2SyncEngine.classifyLibGit2Error(
+            operation: "git fetch",
+            code: GIT_EUSER.rawValue,
+            klass: Int32(GIT_ERROR_NONE.rawValue),
+            rawMessage: "",
+            callbackBox: box
+        )
+        if case .authenticationFailed = rejectedError {
+            // Expected
+        } else {
+            XCTFail("Expected .authenticationFailed when authRejected is true, got \(rejectedError)")
+        }
+    }
 }

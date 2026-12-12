@@ -25,11 +25,15 @@ struct QuillIOSApp: App {
 
 struct QuillIOSRootView: View {
     @ObservedObject var controller: QuillIOSController
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
         ZStack(alignment: .top) {
-            NavigationSplitView(columnVisibility: $columnVisibility) {
+            NavigationSplitView(
+                columnVisibility: $columnVisibility,
+                preferredCompactColumn: $controller.preferredCompactColumn
+            ) {
                 QuillIOSNotesListView(controller: controller, gitSync: controller.gitSync)
             } detail: {
                 if let document = controller.activeDocument {
@@ -44,6 +48,11 @@ struct QuillIOSRootView: View {
             }
             .navigationSplitViewStyle(.balanced)
             .background(QuillTheme.canvasBackground.ignoresSafeArea())
+            .onChange(of: controller.preferredCompactColumn) { _, newColumn in
+                if horizontalSizeClass == .compact && newColumn == .sidebar {
+                    controller.handleCompactReturnedToSidebar()
+                }
+            }
 
             // Transient top toast notices & errors
             VStack(spacing: 8) {
@@ -75,7 +84,7 @@ struct QuillIOSRootView: View {
             }
             Button("Not Now", role: .cancel) {}
         } message: {
-            Text("Quill runs 100% private on-device voice transcription. Download Parakeet or Cohere Nano in Voice & Models to dictate into your notes.")
+            Text("Corvanib runs 100% private on-device voice transcription. Download Parakeet or Cohere Nano in Voice & Models to dictate into your Quill notes.")
         }
     }
 

@@ -64,7 +64,7 @@ final class QuillIOSGitSyncController: ObservableObject {
     private let fileManager: FileManager
 
     private let pathMonitor = NWPathMonitor()
-    private let monitorQueue = DispatchQueue(label: "com.bonusobjective.quill.gitsync.network", qos: .utility)
+    private let monitorQueue = DispatchQueue(label: "com.bonusobjective.corvanib.ios.gitsync.network", qos: .utility)
     private var powerStateObserver: NSObjectProtocol?
     private var hasReceivedInitialNetworkStatus = false
 
@@ -265,7 +265,7 @@ final class QuillIOSGitSyncController: ObservableObject {
             guard config.frequency != .manual else { return }
             let app = UIApplication.shared
             var taskID: UIBackgroundTaskIdentifier = .invalid
-            taskID = app.beginBackgroundTask(withName: "QuillGitSync") {
+            taskID = app.beginBackgroundTask(withName: "CorvanibGitSync") {
                 if taskID != .invalid {
                     app.endBackgroundTask(taskID)
                     taskID = .invalid
@@ -599,7 +599,7 @@ final class QuillIOSGitSyncController: ObservableObject {
 
     @discardableResult
     func generateSSHKeyPair() throws -> GitSSHKeyPair {
-        let pair = GitSSHKeyStore.generateEd25519KeyPair(comment: "quill@ios")
+        let pair = GitSSHKeyStore.generateEd25519KeyPair(comment: "corvanib@ios")
         try sshKeyStore.saveKeyPair(pair)
         sshKeyPair = pair
         connectionTestResult = nil
@@ -811,10 +811,16 @@ final class QuillIOSGitSyncController: ObservableObject {
     }
 
     private func mergeNewConflicts(_ incoming: [GitSyncConflictRecord]) {
-        guard !incoming.isEmpty else { return }
+        let recordsWithCopies = incoming.filter { record in
+            record.section == .notes
+                && !record.conflictCopyRelativePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard !recordsWithCopies.isEmpty else { return }
         var combined = unresolvedConflicts
-        for record in incoming where record.section == .notes {
-            if !combined.contains(where: { $0.conflictCopyRelativePath == record.conflictCopyRelativePath }) {
+        for record in recordsWithCopies {
+            if let existingIndex = combined.firstIndex(where: { $0.conflictCopyRelativePath == record.conflictCopyRelativePath }) {
+                combined[existingIndex] = record
+            } else {
                 combined.insert(record, at: 0)
             }
         }
@@ -824,7 +830,7 @@ final class QuillIOSGitSyncController: ObservableObject {
 
     private func formatSyncedSummary(pulled: Int, pushed: Int, hasRemote: Bool) -> String {
         if !hasRemote {
-            return pushed > 0 ? "Committed local changes" : "Up to date"
+            return "Saved local snapshot"
         }
         switch (pulled > 0, pushed > 0) {
         case (true, true): return "Pulled and pushed changes"
@@ -835,14 +841,23 @@ final class QuillIOSGitSyncController: ObservableObject {
     }
 
     private func formatResolvedConflictsSummary(_ conflicts: [GitSyncConflictRecord], strategy: GitConflictStrategy) -> String {
-        let count = conflicts.count
+        let copyCount = conflicts.filter {
+            !$0.conflictCopyRelativePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }.count
+        if copyCount > 0 {
+            return copyCount == 1
+                ? "Resolved 1 conflict (conflict copy saved)"
+                : "Resolved \(copyCount) conflicts (conflict copies saved)"
+        }
+
+        let total = max(1, conflicts.count)
         switch strategy {
-        case .keepBoth:
-            return count == 1 ? "Resolved 1 conflict (saved conflict copy)" : "Resolved \(count) conflicts (saved conflict copies)"
         case .preferLocal:
-            return count == 1 ? "Resolved 1 conflict (kept local)" : "Resolved \(count) conflicts (kept local)"
+            return total == 1 ? "Resolved 1 conflict (local kept)" : "Resolved \(total) conflicts (local kept)"
         case .preferRemote:
-            return count == 1 ? "Resolved 1 conflict (kept remote)" : "Resolved \(count) conflicts (kept remote)"
+            return total == 1 ? "Resolved 1 conflict (remote kept)" : "Resolved \(total) conflicts (remote kept)"
+        case .keepBoth:
+            return total == 1 ? "Resolved 1 conflict (kept modified file)" : "Resolved \(total) conflicts (kept modified files)"
         }
     }
 

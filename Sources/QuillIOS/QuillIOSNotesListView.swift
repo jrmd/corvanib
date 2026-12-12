@@ -4,6 +4,7 @@ import SwiftUI
 struct QuillIOSNotesListView: View {
     @ObservedObject var controller: QuillIOSController
     @ObservedObject var gitSync: QuillIOSGitSyncController
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var showTagFilterSheet = false
     @State private var pendingDelete: NoteSummary?
@@ -185,6 +186,8 @@ struct QuillIOSNotesListView: View {
                 set: { newID in
                     if let newID {
                         controller.selectNote(newID, recordHistory: true)
+                    } else if horizontalSizeClass == .compact {
+                        controller.handleCompactReturnedToSidebar()
                     } else {
                         controller.selectNote(nil)
                     }
@@ -193,8 +196,9 @@ struct QuillIOSNotesListView: View {
                 ForEach(sections) { section in
                     Section {
                         ForEach(section.notes) { note in
-                            noteRow(note)
-                                .tag(note.id)
+                            NavigationLink(value: note.id) {
+                                noteRowContent(note)
+                            }
                                 .listRowBackground(
                                     controller.selectedNoteID == note.id
                                         ? QuillTheme.selectedRowFill
@@ -247,57 +251,52 @@ struct QuillIOSNotesListView: View {
         }
     }
 
-    private func noteRow(_ note: NoteSummary) -> some View {
-        Button {
-            controller.selectNote(note.id, recordHistory: true)
-        } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if note.isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.caption2)
-                            .foregroundStyle(QuillTheme.emerald)
-                    }
-                    Text(note.displayTitle)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(QuillTheme.text)
-                        .lineLimit(1)
-                    Spacer(minLength: 6)
-                    Text(QuillTheme.formatCompactDate(note.updatedAt))
+    private func noteRowContent(_ note: NoteSummary) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if note.isPinned {
+                    Image(systemName: "pin.fill")
                         .font(.caption2)
-                        .foregroundStyle(QuillTheme.tertiaryText)
+                        .foregroundStyle(QuillTheme.emerald)
                 }
-
-                if !note.snippet.isEmpty {
-                    Text(note.snippet)
-                        .font(.caption)
-                        .foregroundStyle(QuillTheme.secondaryText)
-                        .lineLimit(2)
-                }
-
-                if !note.tags.isEmpty {
-                    HStack(spacing: 5) {
-                        ForEach(note.tags.prefix(3), id: \.self) { tag in
-                            Text("#\(tag)")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(QuillTheme.emerald)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(QuillTheme.emeraldFill, in: Capsule())
-                        }
-                        if note.tags.count > 3 {
-                            Text("+\(note.tags.count - 3)")
-                                .font(.caption2)
-                                .foregroundStyle(QuillTheme.tertiaryText)
-                        }
-                    }
-                    .padding(.top, 1)
-                }
+                Text(note.displayTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(QuillTheme.text)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text(QuillTheme.formatCompactDate(note.updatedAt))
+                    .font(.caption2)
+                    .foregroundStyle(QuillTheme.tertiaryText)
             }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+
+            if !note.snippet.isEmpty {
+                Text(note.snippet)
+                    .font(.caption)
+                    .foregroundStyle(QuillTheme.secondaryText)
+                    .lineLimit(2)
+            }
+
+            if !note.tags.isEmpty {
+                HStack(spacing: 5) {
+                    ForEach(note.tags.prefix(3), id: \.self) { tag in
+                        Text("#\(tag)")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(QuillTheme.emerald)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(QuillTheme.emeraldFill, in: Capsule())
+                    }
+                    if note.tags.count > 3 {
+                        Text("+\(note.tags.count - 3)")
+                            .font(.caption2)
+                            .foregroundStyle(QuillTheme.tertiaryText)
+                    }
+                }
+                .padding(.top, 1)
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 
     private var emptyListPlaceholder: some View {

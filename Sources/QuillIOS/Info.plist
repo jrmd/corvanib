@@ -25,7 +25,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Quill uses the microphone for private, on-device voice dictation directly into your Markdown notes.</string>
+	<string>Corvanib uses your microphone to transcribe voice notes on-device in Quill.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
