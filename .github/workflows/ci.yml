@@ -20,19 +20,28 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Missing or malformed translations fail the PR before any build time is spent.
       - name: Check translations
         run: python3 Packaging/l10n.py check
 
+      # SwiftPM's .build directory embeds absolute workspace paths, Clang module caches
+      # tied to the exact Xcode SDK, and resolved package traits. Match only the exact
+      # workspace + toolchain + Package.resolved key so a repo rename, Xcode upgrade, or
+      # branch dependency change never restores an incompatible .build directory.
+      - name: Compute SwiftPM cache prefix
+        id: cache-prefix
+        run: |
+          TOOLCHAIN="$(xcodebuild -version | paste -sd '-' - | tr -cs 'A-Za-z0-9._-' '-')"
+          WORKSPACE_HASH="$(printf '%s' "$GITHUB_WORKSPACE" | shasum -a 256 | cut -c1-12)"
+          echo "prefix=${RUNNER_OS}-swiftpm-v2-${WORKSPACE_HASH}-${TOOLCHAIN%-}" >> "$GITHUB_OUTPUT"
+
       - name: Cache SwiftPM build
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .build
-          key: ${{ runner.os }}-swiftpm-${{ hashFiles('Package.resolved') }}
-          restore-keys: |
-            ${{ runner.os }}-swiftpm-
+          key: ${{ steps.cache-prefix.outputs.prefix }}-${{ hashFiles('Package.resolved') }}
 
       # TidyLiveTests skip themselves unless CORVANIB_LIVE=1, so no models are
       # downloaded here and no secrets are needed.
@@ -44,7 +53,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install XcodeGen
         run: brew install xcodegen

@@ -259,7 +259,11 @@ private actor AppleFoundationModelsNoteTidyBackend: NoteMarkdownTidyBackend {
 
     func generate(instructions: String, prompt: String) async throws -> String {
         let session = LanguageModelSession(model: model, instructions: Instructions(instructions))
+        #if compiler(>=6.4)
         let options = GenerationOptions(samplingMode: .greedy)
+        #else
+        let options = GenerationOptions(sampling: .greedy)
+        #endif
         do {
             let response = try await session.respond(to: prompt, options: options)
             return response.content
@@ -271,6 +275,7 @@ private actor AppleFoundationModelsNoteTidyBackend: NoteMarkdownTidyBackend {
     }
 
     private static func mapError(_ error: Error) -> Error {
+        #if compiler(>=6.4)
         if #available(macOS 27.0, iOS 27.0, *) {
             if let lmError = error as? LanguageModelError {
                 switch lmError {
@@ -297,6 +302,7 @@ private actor AppleFoundationModelsNoteTidyBackend: NoteMarkdownTidyBackend {
                 }
             }
         }
+        #endif
         return mapLegacyGenerationError(error)
     }
 

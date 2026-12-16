@@ -186,7 +186,11 @@ public actor FoundationModelsRewriter: TextRewriting {
         DiagnosticLog.log(.cleanup, "voice rewrite · model Apple Foundation Models · selection \(selectedText.count) chars")
 
         let session = LanguageModelSession(model: model, instructions: Instructions(instructions))
+        #if compiler(>=6.4)
         let options = GenerationOptions(samplingMode: .greedy)
+        #else
+        let options = GenerationOptions(sampling: .greedy)
+        #endif
         do {
             let response = try await session.respond(to: userPrompt, options: options)
             let output = VoiceRewritePrompt.cleaningOutput(response.content)
@@ -206,6 +210,7 @@ public actor FoundationModelsRewriter: TextRewriting {
     }
 
     private static func mapError(_ error: Error) -> Error {
+        #if compiler(>=6.4)
         if #available(macOS 27.0, iOS 27.0, *) {
             if let lmError = error as? LanguageModelError {
                 switch lmError {
@@ -236,6 +241,7 @@ public actor FoundationModelsRewriter: TextRewriting {
                 }
             }
         }
+        #endif
         return mapLegacyGenerationError(error)
     }
 
