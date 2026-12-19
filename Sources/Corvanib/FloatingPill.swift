@@ -533,8 +533,7 @@ final class FloatingPillController: NSObject {
 
     func activate(controller: AppController, screen: NSScreen?, capsuleOnly: Bool = false) {
         self.controller = controller
-        hidePanelTask?.cancel()
-        hidePanelTask = nil
+        let wasCapsuleOnly = model.capsuleOnly
         model.capsuleOnly = capsuleOnly
         model.floaterSize = controller.floaterSize
         model.corvidSpecies = controller.corvidSpecies
@@ -552,12 +551,22 @@ final class FloatingPillController: NSObject {
                 hoverCollapseTask = nil
                 model.isHovered = false
                 panel?.ignoresMouseEvents = true
+                notifyDismissTimerPauseState()
+                if wasCapsuleOnly && hidePanelTask != nil {
+                    // Let an in-flight fade-out finish cleanly before ordering the panel out.
+                    return
+                }
+                hidePanelTask?.cancel()
+                hidePanelTask = nil
                 panel?.orderOut(nil)
                 removeMouseMonitors()
                 return
             }
+            notifyDismissTimerPauseState()
         }
 
+        hidePanelTask?.cancel()
+        hidePanelTask = nil
         ensurePanel(controller)
         guard let panel else { return }
         positionPanel(on: screen ?? targetFallbackScreen(), animated: false)
@@ -598,6 +607,7 @@ final class FloatingPillController: NSObject {
         model.isCelebratingPaste = false
         model.livePreview = ""
         model.phase = .hidden
+        notifyDismissTimerPauseState()
         panel?.ignoresMouseEvents = true
         panel?.orderOut(nil)
         panel?.contentView = nil
@@ -707,6 +717,7 @@ final class FloatingPillController: NSObject {
             _ = dragState.cancel()
             model.isHovered = false
             model.isDragging = false
+            notifyDismissTimerPauseState()
             panel?.ignoresMouseEvents = true
             let generation = showGeneration
             hidePanelTask = Task { [weak self] in
@@ -765,7 +776,7 @@ final class FloatingPillController: NSObject {
         model.isDragging = true
         model.suppressNextClick = true
         panel.ignoresMouseEvents = false
-        onDismissTimerPauseChange?(true)
+        notifyDismissTimerPauseState()
 
         let badgeRect = FloaterModel.restingBadgeRectInPanel(badgeSize: model.badgeSize, horizontal: model.horizontalAnchor, vertical: model.verticalAnchor)
         let badgeOrigin = NSPoint(x: panel.frame.origin.x + badgeRect.origin.x, y: panel.frame.origin.y + badgeRect.origin.y)
@@ -840,7 +851,7 @@ final class FloatingPillController: NSObject {
             self.hostingView?.refreshTrackingArea()
             self.syncMouseInteraction()
             self.controller?.restoreTargetApplicationNow()
-            self.onDismissTimerPauseChange?(self.model.isHovered || self.model.isContextMenuOpen)
+            self.notifyDismissTimerPauseState()
         }
     }
 
@@ -1034,6 +1045,10 @@ final class FloatingPillController: NSObject {
         }
     }
 
+    private func notifyDismissTimerPauseState() {
+        onDismissTimerPauseChange?(model.isHovered || model.isDragging || model.isContextMenuOpen)
+    }
+
     private func handleHoverChange(_ hovering: Bool) {
         if hovering {
             hoverCollapseTask?.cancel()
@@ -1041,7 +1056,7 @@ final class FloatingPillController: NSObject {
             if !model.isHovered {
                 model.isHovered = true
                 hostingView?.refreshTrackingArea()
-                onDismissTimerPauseChange?(true)
+                notifyDismissTimerPauseState()
             }
         } else {
             guard model.isHovered else { return }
@@ -1055,7 +1070,7 @@ final class FloatingPillController: NSObject {
                 self.model.isHovered = false
                 self.hostingView?.refreshTrackingArea()
                 self.syncMouseInteraction()
-                self.onDismissTimerPauseChange?(false)
+                self.notifyDismissTimerPauseState()
             }
         }
     }
@@ -1067,7 +1082,7 @@ final class FloatingPillController: NSObject {
             keepAppActiveAfterMenu = false
         }
         syncMouseInteraction()
-        onDismissTimerPauseChange?(open || model.isHovered || model.isDragging)
+        notifyDismissTimerPauseState()
         if !open {
             // Defer checking `keepAppActiveAfterMenu` to the next runloop turn because AppKit
             // delivers `menuDidClose(_:)` BEFORE invoking the chosen NSMenuItem's action selector

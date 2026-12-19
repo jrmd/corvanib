@@ -22,7 +22,8 @@ struct ScreenshotCanvasView: View {
                 stageSize: proxy.size,
                 contentBounds: state.document.contentBounds,
                 effectiveRect: state.document.effectiveRect,
-                isCropping: state.selectedTool == .crop
+                isCropping: state.selectedTool == .crop,
+                displayScale: state.screenshot.displayScale
             )
             let layout = dragStartLayout ?? baseLayout
             let liveDoc = makeLiveDocument(activeDraft: activeDraft, activeTransform: activeTransform)
@@ -1809,7 +1810,13 @@ private struct CanvasLayout {
     let fitScale: CGFloat
     let displayRect: CGRect
 
-    init(stageSize: CGSize, contentBounds: CGRect, effectiveRect: CGRect, isCropping: Bool) {
+    init(
+        stageSize: CGSize,
+        contentBounds: CGRect,
+        effectiveRect: CGRect,
+        isCropping: Bool,
+        displayScale: CGFloat = 2
+    ) {
         self.stageSize = stageSize
         let docRect = isCropping ? contentBounds : effectiveRect
         self.visibleDocRect = docRect
@@ -1821,12 +1828,14 @@ private struct CanvasLayout {
         let availH = max(1, stageSize.height - topPad - bottomPad)
 
         let rawScale = min(availW / max(1, docRect.width), availH / max(1, docRect.height))
-        self.fitScale = max(0.05, min(2.0, rawScale))
+        // Cap at 1.0x native Retina size so small captures never upscale and turn soft/pixelated.
+        self.fitScale = max(0.05, min(1.0, rawScale))
 
         let displayW = docRect.width * fitScale
         let displayH = docRect.height * fitScale
-        let originX = (stageSize.width - displayW) * 0.5
-        let originY = topPad + (availH - displayH) * 0.5
+        let pixelScale = max(1, displayScale)
+        let originX = (((stageSize.width - displayW) * 0.5) * pixelScale).rounded() / pixelScale
+        let originY = ((topPad + (availH - displayH) * 0.5) * pixelScale).rounded() / pixelScale
         self.displayRect = CGRect(x: originX, y: originY, width: displayW, height: displayH)
     }
 

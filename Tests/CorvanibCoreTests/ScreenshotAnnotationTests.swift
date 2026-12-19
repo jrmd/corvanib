@@ -1022,4 +1022,77 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertEqual(bottomLeftPixel.g, 0)
         XCTAssertEqual(bottomLeftPixel.b, 255)
     }
+
+    // MARK: - Retina DPI Metadata & Crisp Pixel Preservation
+
+    func testEncodePNGEmbedsRetinaDPIMetadataAndPHYsChunk() throws {
+        let base = try makeSolidImage(width: 200, height: 100, r: 20, g: 24, b: 30)
+
+        for (scale, expectedDPI, expectedPPM) in [(CGFloat(1), 72.0, 2835), (CGFloat(2), 144.0, 5669), (CGFloat(3), 216.0, 8504)] {
+            let png = try XCTUnwrap(ScreenshotRenderer.encodePNG(base, scale: scale))
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))
+            let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+            let dpiW = try XCTUnwrap(props[kCGImagePropertyDPIWidth] as? Double)
+            let dpiH = try XCTUnwrap(props[kCGImagePropertyDPIHeight] as? Double)
+            XCTAssertEqual(dpiW, expectedDPI, accuracy: 0.5, "scale \(scale)x should embed \(expectedDPI) DPI width")
+            XCTAssertEqual(dpiH, expectedDPI, accuracy: 0.5, "scale \(scale)x should embed \(expectedDPI) DPI height")
+
+            let pngProps = try XCTUnwrap(props[kCGImagePropertyPNGDictionary] as? [CFString: Any])
+            let ppmX = try XCTUnwrap(pngProps[kCGImagePropertyPNGXPixelsPerMeter] as? Int)
+            let ppmY = try XCTUnwrap(pngProps[kCGImagePropertyPNGYPixelsPerMeter] as? Int)
+            XCTAssertEqual(ppmX, expectedPPM)
+            XCTAssertEqual(ppmY, expectedPPM)
+        }
+
+        // renderPNG must propagate scale into PNG DPI metadata as well
+        let doc = AnnotationDocument(canvasSize: CGSize(width: 100, height: 50))
+        let renderedPNG = try XCTUnwrap(ScreenshotRenderer.renderPNG(baseImage: base, document: doc, scale: 2))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(renderedPNG as CFData, nil))
+        let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(try XCTUnwrap(props[kCGImagePropertyDPIWidth] as? Double), 144.0, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(props[kCGImagePropertyDPIHeight] as? Double), 144.0, accuracy: 0.5)
+    }
+
+    func testRenderPreservesCrispPixelsOnFractionalCropAndExpandedCanvas() throws {
+        // 1px alternating black/white checkerboard at 2x (100x100 px = 50x50 pt):
+        // any fractional-pixel resampling blurs 0/255 into mid-grays.
+        let base = try makeCheckerboardImage(width: 100, height: 100)
+
+        // 1. Fractional crop origin (5.3, 7.7 pt -> 10.6, 15.4 px before snapping)
+        var croppedDoc = AnnotationDocument(canvasSize: CGSize(width: 50, height: 50))
+        croppedDoc.cropRect = CGRect(x: 5.3, y: 7.7, width: 20, height: 20)
+        let cropped = try XCTUnwrap(ScreenshotRenderer.render(baseImage: base, document: croppedDoc, scale: 2))
+        for y in 4..<36 {
+            for x in 4..<36 {
+                let p = try pixelRGBA(in: cropped, x: x, y: y)
+                XCTAssertTrue(
+                    p.r == 0 || p.r == 255,
+                    "fractional crop must not resample checkerboard pixel (\(x),\(y)) to gray \(p.r)"
+                )
+            }
+        }
+
+        // 2. Expanded canvas whose origin lands on a fractional pixel
+        let outRect = AnnotationItem(
+            kind: .rectangle(rect: CGRect(x: -12.3, y: 5, width: 8, height: 8), cornerRadius: 0),
+            color: .coralRed,
+            strokeWidth: 2
+        )
+        let expandedDoc = AnnotationDocument(
+            canvasSize: CGSize(width: 50, height: 50),
+            items: [outRect],
+            autoExpandMargin: 10
+        )
+        let expanded = try XCTUnwrap(ScreenshotRenderer.render(baseImage: base, document: expandedDoc, scale: 2))
+        let baseStartX = Int((-expandedDoc.effectiveRect.minX * 2).rounded())
+        for y in 10..<90 {
+            for x in (baseStartX + 10)..<(baseStartX + 90) {
+                let p = try pixelRGBA(in: expanded, x: x, y: y)
+                XCTAssertTrue(
+                    p.r == 0 || p.r == 255,
+                    "expanded canvas must keep base screenshot pixel (\(x),\(y)) razor-sharp, got \(p.r)"
+                )
+            }
+        }
+    }
 }

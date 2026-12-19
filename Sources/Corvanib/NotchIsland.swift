@@ -180,6 +180,10 @@ final class OverlayPresenter {
             }
         }
         if !controller.isPracticing, carriedPhase != .hidden {
+            if activeStyle.usesFloatingPanel, case .pasted = carriedPhase {
+                update(controller: controller)
+                return
+            }
             show(carriedPhase)
             updateLiveTranscript(controller: controller)
             if let carriedDelay { scheduleDismiss(after: carriedDelay) }
@@ -216,10 +220,21 @@ final class OverlayPresenter {
 
     func showPasted(text: String, appName: String?, seconds: Double?,
                     verb: String = String(localized: "Pasted", comment: "Overlay label after a dictation was pasted into the frontmost app.")) {
-        if activeStyle == .floater {
+        switch activeStyle {
+        case .floater:
             dismissTask?.cancel()
+            pendingDismissDelay = nil
+            showGeneration &+= 1
+            announcedKey = nil
             floater.celebratePaste()
+            announce(verb)
             return
+        case .bottomCapsule:
+            hide()
+            announce(verb)
+            return
+        case .notch, .compactNotch:
+            break
         }
         let flat = text.replacingOccurrences(of: "\n", with: " ")
         show(.pasted(preview: String(flat.prefix(120)), app: appName, seconds: seconds, verb: verb))
@@ -392,9 +407,10 @@ final class OverlayPresenter {
     }
 
     private func setDismissPaused(_ paused: Bool) {
-        guard activeStyle.usesFloatingPanel, dismissPaused != paused else { return }
-        dismissPaused = paused
-        if paused {
+        let effectivePaused = activeStyle.usesFloatingPanel && paused
+        guard dismissPaused != effectivePaused else { return }
+        dismissPaused = effectivePaused
+        if effectivePaused {
             dismissTask?.cancel()
             dismissTask = nil
         } else if let remaining = pendingDismissDelay {

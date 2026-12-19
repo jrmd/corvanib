@@ -1074,7 +1074,7 @@ final class ScreenshotEditorState: ObservableObject {
             document: document,
             scale: screenshot.displayScale
         ),
-        let pngData = ScreenshotRenderer.encodePNG(rendered) else {
+        let pngData = ScreenshotRenderer.encodePNG(rendered, scale: screenshot.displayScale) else {
             showToast(
                 String(localized: "Failed to render screenshot", comment: "Error toast when rendering the annotated screenshot fails."),
                 systemImage: "exclamationmark.triangle.fill",

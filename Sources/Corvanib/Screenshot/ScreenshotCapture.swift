@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import CoreVideo
 import CorvanibCore
 import ScreenCaptureKit
 import SwiftUI
@@ -70,7 +71,7 @@ enum ScreenshotPermissionPrompt {
 
     static func showDeniedAlert() {
         if let existing = activePanel, existing.isVisible {
-            NSApp.activate()
+            NSApp.activate(ignoringOtherApps: true)
             existing.makeKeyAndOrderFront(nil)
             return
         }
@@ -137,7 +138,7 @@ enum ScreenshotPermissionPrompt {
         panel.center()
         activePanel = panel
 
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
     }
 }
@@ -599,22 +600,25 @@ final class ScreenshotCaptureCoordinator {
         for screen in screens {
             guard let display = matchingDisplay(for: screen, in: content) else { continue }
             let displayID = ScreenshotGeometry.displayID(for: screen) ?? display.displayID
-            let scale = max(1, screen.backingScaleFactor)
-
-            let config = SCStreamConfiguration()
-            config.sourceRect = CGRect(origin: .zero, size: display.frame.size)
-            config.width = max(1, Int(round(display.frame.width * scale)))
-            config.height = max(1, Int(round(display.frame.height * scale)))
-            config.scalesToFit = true
-            config.showsCursor = false
-
             let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+            let filterScale = CGFloat(filter.pointPixelScale)
+            let fallbackScale = max(1, filterScale > 0 ? filterScale : screen.backingScaleFactor)
+            let native = Self.nativeBackingPixelSize(
+                displayID: displayID,
+                logicalSize: display.frame.size,
+                fallbackScale: fallbackScale
+            )
+            let config = Self.makeCaptureConfiguration(
+                width: native.width,
+                height: native.height,
+                sourceRect: CGRect(origin: .zero, size: display.frame.size)
+            )
             jobs.append(
                 CaptureJob(
                     displayID: displayID,
                     filter: filter,
                     config: config,
-                    scale: scale,
+                    scale: native.scale,
                     displayFrame: display.frame,
                     screenFrame: screen.frame
                 )
@@ -741,15 +745,19 @@ final class ScreenshotCaptureCoordinator {
             return .failure(.captureFailed("Selected region is empty."))
         }
 
-        let scale = max(1, targetScreen.backingScaleFactor)
-        let config = SCStreamConfiguration()
-        config.sourceRect = sourceRect
-        config.width = max(1, Int(round(sourceRect.width * scale)))
-        config.height = max(1, Int(round(sourceRect.height * scale)))
-        config.scalesToFit = true
-        config.showsCursor = false
-
         let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+        let filterScale = CGFloat(filter.pointPixelScale)
+        let scale = max(1, filterScale > 0 ? filterScale : targetScreen.backingScaleFactor)
+        let alignedSource = Self.pixelAlignedRect(
+            sourceRect,
+            scale: scale,
+            bounds: CGRect(origin: .zero, size: display.frame.size)
+        )
+        let config = Self.makeCaptureConfiguration(
+            width: Int(round(alignedSource.width * scale)),
+            height: Int(round(alignedSource.height * scale)),
+            sourceRect: alignedSource
+        )
         return await performImageCapture(filter: filter, configuration: config, scale: scale, screenFrame: targetScreen.frame)
     }
 
@@ -758,16 +766,19 @@ final class ScreenshotCaptureCoordinator {
         let screen = ScreenshotGeometry.screen(mostIntersecting: candidate.appKitFrame)
             ?? NSScreen.main
             ?? NSScreen.screens.first
-        let scale = max(1, screen?.backingScaleFactor ?? 2.0)
+        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+        let filterScale = CGFloat(filter.pointPixelScale)
+        let scale = max(1, filterScale > 0 ? filterScale : (screen?.backingScaleFactor ?? 2.0))
+        let contentSize = (filter.contentRect.width > 0 && filter.contentRect.height > 0)
+            ? filter.contentRect.size
+            : scWindow.frame.size
 
-        let config = SCStreamConfiguration()
-        config.width = max(1, Int(round(scWindow.frame.width * scale)))
-        config.height = max(1, Int(round(scWindow.frame.height * scale)))
-        config.scalesToFit = true
-        config.showsCursor = false
+        let config = Self.makeCaptureConfiguration(
+            width: Int(round(contentSize.width * scale)),
+            height: Int(round(contentSize.height * scale))
+        )
         config.ignoreShadowsSingleWindow = true
 
-        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
         return await performImageCapture(
             filter: filter,
             configuration: config,
@@ -784,16 +795,75 @@ final class ScreenshotCaptureCoordinator {
             return .failure(.captureFailed("Could not locate display to capture."))
         }
 
-        let scale = max(1, screen.backingScaleFactor)
+        let displayID = ScreenshotGeometry.displayID(for: screen) ?? display.displayID
+        let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+        let filterScale = CGFloat(filter.pointPixelScale)
+        let fallbackScale = max(1, filterScale > 0 ? filterScale : screen.backingScaleFactor)
+        let native = Self.nativeBackingPixelSize(
+            displayID: displayID,
+            logicalSize: display.frame.size,
+            fallbackScale: fallbackScale
+        )
+        let config = Self.makeCaptureConfiguration(
+            width: native.width,
+            height: native.height,
+            sourceRect: CGRect(origin: .zero, size: display.frame.size)
+        )
+        return await performImageCapture(filter: filter, configuration: config, scale: native.scale, screenFrame: screen.frame)
+    }
+
+    private static func makeCaptureConfiguration(
+        width: Int,
+        height: Int,
+        sourceRect: CGRect? = nil
+    ) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
-        config.sourceRect = CGRect(origin: .zero, size: display.frame.size)
-        config.width = max(1, Int(round(display.frame.width * scale)))
-        config.height = max(1, Int(round(display.frame.height * scale)))
+        if let sourceRect {
+            config.sourceRect = sourceRect
+        }
+        config.width = max(1, width)
+        config.height = max(1, height)
+        // SCStreamConfiguration defaults to 420v (YUV 4:2:0) and .automatic resolution;
+        // force full-range 4:4:4 BGRA at native backing resolution so UI text stays crisp.
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.captureResolution = .best
         config.scalesToFit = true
         config.showsCursor = false
+        return config
+    }
 
-        let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
-        return await performImageCapture(filter: filter, configuration: config, scale: scale, screenFrame: screen.frame)
+    private static func nativeBackingPixelSize(
+        displayID: CGDirectDisplayID,
+        logicalSize: CGSize,
+        fallbackScale: CGFloat
+    ) -> (width: Int, height: Int, scale: CGFloat) {
+        if let mode = CGDisplayCopyDisplayMode(displayID),
+           mode.pixelWidth > 0, mode.pixelHeight > 0,
+           logicalSize.width > 0, logicalSize.height > 0 {
+            let scaleX = CGFloat(mode.pixelWidth) / logicalSize.width
+            let scaleY = CGFloat(mode.pixelHeight) / logicalSize.height
+            if abs(scaleX - scaleY) < 0.05, scaleX >= 1 {
+                return (mode.pixelWidth, mode.pixelHeight, scaleX)
+            }
+        }
+        let scale = max(1, fallbackScale)
+        return (
+            max(1, Int(round(logicalSize.width * scale))),
+            max(1, Int(round(logicalSize.height * scale))),
+            scale
+        )
+    }
+
+    private static func pixelAlignedRect(_ rect: CGRect, scale: CGFloat, bounds: CGRect) -> CGRect {
+        let s = max(1, scale)
+        let minX = (rect.minX * s).rounded(.down) / s
+        let minY = (rect.minY * s).rounded(.down) / s
+        let maxX = (rect.maxX * s).rounded(.up) / s
+        let maxY = (rect.maxY * s).rounded(.up) / s
+        let aligned = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+            .intersection(bounds)
+        guard !aligned.isNull, aligned.width >= 1 / s, aligned.height >= 1 / s else { return rect }
+        return aligned
     }
 
     private func performImageCapture(

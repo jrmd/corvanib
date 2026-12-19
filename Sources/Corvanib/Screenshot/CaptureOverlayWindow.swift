@@ -123,15 +123,32 @@ final class CaptureOverlaySession {
         onOverlayPresented = nil
         presentedCallback?()
 
-        // Activate so our borderless panel becomes key and receives Esc/Space/F/Return even when LSUIElement = true,
-        // and cleanly exits any native NSMenu tracking loop behind the frozen backdrop.
-        NSApp.activate()
-        if let key = keyEntry {
-            key.panel.makeKeyAndOrderFront(nil)
-            key.panel.makeFirstResponder(key.canvas)
-        }
+        // Force-activate so our borderless panel reliably becomes key and receives Space/Esc/F/Return
+        // even when Corvanib is `.accessory` and another app was frontmost (e.g. via global shortcut).
+        // Cooperative `NSApp.activate()` is ignored by macOS 14+ when another app is active.
+        activateOverlayPanel(keyEntry)
 
         applyCursor(for: initialMouse)
+    }
+
+    private func activateOverlayPanel(_ entry: ScreenOverlayEntry?) {
+        NSApp.activate(ignoringOtherApps: true)
+        guard let entry else { return }
+        entry.panel.makeKeyAndOrderFront(nil)
+        entry.panel.makeFirstResponder(entry.canvas)
+
+        // Verify on the next runloop turn in case an asynchronous transition (such as menu bar
+        // dismissal or activation handoff) raced with initial focus.
+        DispatchQueue.main.async { [weak self, weak panel = entry.panel, weak canvas = entry.canvas] in
+            guard let self, !self.isTornDown, let panel, panel.isVisible else { return }
+            if !(panel.isKeyWindow && NSApp.isActive) {
+                NSApp.activate(ignoringOtherApps: true)
+                panel.makeKeyAndOrderFront(nil)
+            }
+            if let canvas, panel.firstResponder !== canvas {
+                panel.makeFirstResponder(canvas)
+            }
+        }
     }
 
     func teardown() {
@@ -379,8 +396,11 @@ final class CaptureOverlaySession {
         let screenChanged = activeScreenID != newScreenID
         if screenChanged {
             activeScreenID = newScreenID
-            if let entry = entries.first(where: { $0.displayID == newScreenID }), !entry.panel.isKeyWindow {
+            if let entry = entries.first(where: { $0.displayID == newScreenID }),
+               !(entry.panel.isKeyWindow && NSApp.isActive) {
+                NSApp.activate(ignoringOtherApps: true)
                 entry.panel.makeKeyAndOrderFront(nil)
+                entry.panel.makeFirstResponder(entry.canvas)
             }
         }
 

@@ -54,10 +54,15 @@ public enum ScreenshotRenderer {
         ctx.setShouldSmoothFonts(true)
         ctx.interpolationQuality = .high
 
+        // Snap origin to the output pixel grid so crops and expanded canvases never shift
+        // the base screenshot onto fractional device pixels (which softens text via resampling).
+        let alignedOriginX = (effectiveRect.origin.x * scale).rounded() / scale
+        let alignedOriginY = (effectiveRect.origin.y * scale).rounded() / scale
+
         // Map top-left logical document space (cropped/expanded to `effectiveRect`) into CG's bottom-left bitmap.
         ctx.translateBy(x: 0, y: CGFloat(pixelHeight))
         ctx.scaleBy(x: scale, y: -scale)
-        ctx.translateBy(x: -effectiveRect.origin.x, y: -effectiveRect.origin.y)
+        ctx.translateBy(x: -alignedOriginX, y: -alignedOriginY)
 
         // 0. Expanded studio backdrop + subtle drop shadow & hairline border behind the screenshot
         if extendsOutsideBase {
@@ -71,7 +76,7 @@ public enum ScreenshotRenderer {
         }
 
         // 1. Base screenshot
-        drawUprightImage(baseImage, in: baseRect, context: ctx)
+        drawUprightImage(baseImage, in: baseRect, scale: scale, context: ctx)
 
         // 2. Blur / pixelate redaction rects
         drawBlurs(baseImage: baseImage, document: document, context: ctx)
@@ -117,7 +122,9 @@ public enum ScreenshotRenderer {
         return ctx.makeImage()
     }
 
-    public static func encodePNG(_ image: CGImage) -> Data? {
+    /// Encodes `image` as PNG with DPI / `pHYs` metadata for `scale` (e.g. 144 DPI at 2x)
+    /// so macOS apps display Retina screenshots at crisp 1x logical size instead of stretching 2x.
+    public static func encodePNG(_ image: CGImage, scale: CGFloat = 1) -> Data? {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
             data as CFMutableData,
@@ -127,7 +134,18 @@ public enum ScreenshotRenderer {
         ) else {
             return nil
         }
-        CGImageDestinationAddImage(destination, image, nil)
+        let effectiveScale = (scale.isFinite && scale > 0) ? scale : 1
+        let dpi = 72.0 * effectiveScale
+        let pixelsPerMeter = Int((dpi / 0.0254).rounded())
+        let properties: [CFString: Any] = [
+            kCGImagePropertyDPIWidth: dpi,
+            kCGImagePropertyDPIHeight: dpi,
+            kCGImagePropertyPNGDictionary: [
+                kCGImagePropertyPNGXPixelsPerMeter: pixelsPerMeter,
+                kCGImagePropertyPNGYPixelsPerMeter: pixelsPerMeter,
+            ]
+        ]
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return data as Data
     }
@@ -138,7 +156,7 @@ public enum ScreenshotRenderer {
         scale: CGFloat
     ) -> Data? {
         guard let rendered = render(baseImage: baseImage, document: document, scale: scale) else { return nil }
-        return encodePNG(rendered)
+        return encodePNG(rendered, scale: scale)
     }
 
     // MARK: - Bitmap & coordinate helpers
@@ -181,12 +199,27 @@ public enum ScreenshotRenderer {
 
     /// Draws `image` right-side up inside our Y-flipped top-left coordinate system.
     /// `CGContext.draw` always places row 0 at `rect.maxY`, so we locally unflip around `rect`.
-    private static func drawUprightImage(_ image: CGImage, in rect: CGRect, context ctx: CGContext) {
+    private static func drawUprightImage(
+        _ image: CGImage,
+        in rect: CGRect,
+        scale: CGFloat? = nil,
+        context ctx: CGContext
+    ) {
         guard rect.width > 0, rect.height > 0 else { return }
         ctx.saveGState()
         ctx.translateBy(x: rect.minX, y: rect.maxY)
         ctx.scaleBy(x: 1, y: -1)
-        ctx.draw(image, in: CGRect(origin: .zero, size: rect.size))
+        var drawSize = rect.size
+        if let scale,
+           abs(rect.width * scale - CGFloat(image.width)) < 0.5,
+           abs(rect.height * scale - CGFloat(image.height)) < 0.5 {
+            drawSize = CGSize(
+                width: CGFloat(image.width) / scale,
+                height: CGFloat(image.height) / scale
+            )
+            ctx.interpolationQuality = .none
+        }
+        ctx.draw(image, in: CGRect(origin: .zero, size: drawSize))
         ctx.restoreGState()
     }
 
@@ -745,6 +778,7 @@ public enum ScreenshotRenderer {
         ) else {
             return cropped
         }
+        ctx.interpolationQuality = .none
         ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
         return ctx.makeImage() ?? cropped
     }
