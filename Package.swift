@@ -5,7 +5,8 @@ let package = Package(
     name: "CorvanibCore",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
-        .library(name: "CorvanibCore", targets: ["CorvanibCore"])
+        .library(name: "CorvanibCore", targets: ["CorvanibCore"]),
+        .executable(name: "corvanib-mcp", targets: ["CorvanibMCP"])
     ],
     dependencies: [
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.6"),
@@ -26,6 +27,10 @@ let package = Package(
                 .target(name: "llama", condition: .when(platforms: [.macOS])),
                 .product(name: "static-libgit2", package: "static-libgit2")
             ]
+        ),
+        .executableTarget(
+            name: "CorvanibMCP",
+            dependencies: ["CorvanibCore"]
         ),
         .testTarget(name: "CorvanibCoreTests", dependencies: ["CorvanibCore"])
     ],

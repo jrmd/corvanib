@@ -37,6 +37,9 @@ targets:
       - target: QuillHelper
         embed: false
         link: false
+      - target: CorvanibMCP
+        embed: false
+        link: false
     postBuildScripts:
       - name: Embed Dock helper apps
         script: |
@@ -53,6 +56,21 @@ targets:
             rm -rf "$DST"
             ditto "$SRC" "$DST"
           done
+        basedOnDependencyAnalysis: false
+      - name: Embed MCP helper binary
+        script: |
+          set -euo pipefail
+          HELPERS_DIR="${TARGET_BUILD_DIR}/${FULL_PRODUCT_NAME}/Contents/Helpers"
+          mkdir -p "$HELPERS_DIR"
+          SRC="${BUILT_PRODUCTS_DIR}/corvanib-mcp"
+          DST="${HELPERS_DIR}/corvanib-mcp"
+          if [ ! -f "$SRC" ]; then
+            echo "error: Missing built MCP helper binary: $SRC" >&2
+            exit 1
+          fi
+          rm -f "$DST"
+          ditto "$SRC" "$DST"
+          chmod +x "$DST"
         basedOnDependencyAnalysis: false
       - name: Strip llama development headers from embedded framework
         script: |
@@ -190,6 +208,38 @@ targets:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.quill.dev
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+  CorvanibMCP:
+    type: tool
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/CorvanibMCP
+    dependencies:
+      - package: CorvanibCore
+        product: CorvanibCore
+    settings:
+      base:
+        PRODUCT_NAME: corvanib-mcp
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: DQG6RVCCWV
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        ARCHS: arm64
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
           SWIFT_COMPILATION_MODE: wholemodule
