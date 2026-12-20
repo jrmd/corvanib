@@ -8,12 +8,21 @@ public enum CorvanibModule: String, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
-    /// UserDefaults key storing whether this Labs module is enabled (defaults to `false` when unset).
+    /// UserDefaults key storing whether this module is enabled (defaults to `false` when unset).
     public var defaultsKey: String {
         switch self {
         case .conspiracy: "moduleConspiracyEnabled"
         case .talon: "moduleTalonEnabled"
         case .quill: "moduleQuillEnabled"
+        }
+    }
+
+    /// Whether this module is still experimental and lives in Settings › Labs
+    /// (promoted modules such as Talon live in Settings › Modules).
+    public var isExperimental: Bool {
+        switch self {
+        case .talon: false
+        case .conspiracy, .quill: true
         }
     }
 

@@ -22,6 +22,8 @@ struct SettingsView: View {
                 .tabItem { Label("Models", systemImage: "cpu") }.tag(SettingsTab.models.rawValue)
             DictionarySettings(controller: controller, store: controller.dictionary)
                 .tabItem { Label("Dictionary", systemImage: "character.book.closed") }.tag(SettingsTab.dictionary.rawValue)
+            ModulesSettings(controller: controller)
+                .tabItem { Label("Modules", systemImage: "puzzlepiece.extension") }.tag(SettingsTab.modules.rawValue)
             LabsSettings(controller: controller, murderMode: controller.murderMode)
                 .tabItem { Label("Labs", systemImage: "flask") }.tag(SettingsTab.labs.rawValue)
             AboutSettings(updates: updates)
@@ -585,12 +587,10 @@ private struct SystemAudioPermissionRow: View {
     }
 }
 
-// MARK: - Labs
+// MARK: - Modules
 
-private struct LabsSettings: View {
+private struct ModulesSettings: View {
     @ObservedObject var controller: AppController
-    @ObservedObject var murderMode: MurderModeController
-    @State private var expandGitSyncRepository = false
 
     private var talonFontSizeOptions: [CGFloat] {
         let presets: [CGFloat] = [12, 14, 15, 16, 20, 24, 32]
@@ -600,10 +600,109 @@ private struct LabsSettings: View {
     }
 
     var body: some View {
+        Form {
+            Section {
+                ModuleToggleRow(
+                    title: "Talon",
+                    subtitle: "Capture and annotate screenshots with voice callouts.",
+                    isOn: $controller.talonEnabled
+                ) {
+                    PixelTalonIcon(size: 30)
+                }
+                .accessibilityIdentifier("module-toggle-talon")
+            } header: {
+                Text("Modules")
+            } footer: {
+                Text("Optional modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.")
+            }
+
+            if controller.talonEnabled {
+                Section("Talon") {
+                    LabeledContent("Default font") {
+                        Picker("Default font", selection: $controller.talonDefaultFont) {
+                            ForEach(AnnotationFont.allCases) { font in
+                                Text(font.displayName)
+                                    .font(Font(font.makeCTFont(size: 13)))
+                                    .tag(font)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize()
+                    }
+                    LabeledContent("Default font size") {
+                        Picker(
+                            "Default font size",
+                            selection: Binding(
+                                get: { controller.talonDefaultFontSize.rounded() },
+                                set: { controller.talonDefaultFontSize = $0 }
+                            )
+                        ) {
+                            ForEach(talonFontSizeOptions, id: \.self) { size in
+                                Text("\(Int(size)) pt").tag(size)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize()
+                    }
+                    LabeledContent {
+                        HStack(spacing: 6) {
+                            Button("Choose…") { controller.chooseScreenshotSaveDirectory() }
+                                .controlSize(.small)
+                            if controller.isCustomScreenshotSaveDirectory {
+                                Button("Reset") { controller.resetScreenshotSaveDirectory() }
+                                    .controlSize(.small)
+                            }
+                        }
+                    } label: {
+                        SettingLabel(
+                            title: "Save folder",
+                            verbatimSubtitle: controller.screenshotSaveDirectory.path.abbreviatingHome
+                        )
+                    }
+                    LabeledContent {
+                        if controller.screenRecordingGranted {
+                            StatusText()
+                        } else {
+                            Button("Open System Settings") { controller.requestScreenRecordingPermission() }
+                                .controlSize(.small)
+                        }
+                    } label: {
+                        SettingLabel(
+                            title: "Screen Recording",
+                            subtitle: controller.screenRecordingGranted
+                                ? "Allowed to capture regions, windows, and displays."
+                                : "Required for Talon. Allow Corvanib in Privacy & Security › Screen & System Audio Recording."
+                        )
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 640)
+        .onAppear {
+            controller.refreshPermissions()
+            controller.setPermissionPolling(active: true)
+        }
+        .onDisappear {
+            controller.setPermissionPolling(active: false)
+        }
+    }
+}
+
+// MARK: - Labs
+
+private struct LabsSettings: View {
+    @ObservedObject var controller: AppController
+    @ObservedObject var murderMode: MurderModeController
+    @State private var expandGitSyncRepository = false
+
+    var body: some View {
         ScrollViewReader { scrollProxy in
             Form {
                 Section {
-                    LabModuleToggleRow(
+                    ModuleToggleRow(
                         title: "Conspiracy",
                         subtitle: murderMode.isRecording
                             ? "Stop your active meeting recording before disabling Conspiracy."
@@ -618,89 +717,20 @@ private struct LabsSettings: View {
                             .frame(width: 30, height: 30)
                             .accessibilityHidden(true)
                     }
+                    .accessibilityIdentifier("module-toggle-conspiracy")
 
-                    LabModuleToggleRow(
-                        title: "Talon",
-                        subtitle: "Capture and annotate screenshots with voice callouts.",
-                        isOn: $controller.talonEnabled
-                    ) {
-                        PixelTalonIcon(size: 30)
-                    }
-
-                    LabModuleToggleRow(
+                    ModuleToggleRow(
                         title: "Quill",
                         subtitle: "Voice-ready Markdown notes workspace.",
                         isOn: $controller.quillEnabled
                     ) {
                         PixelQuillIcon(size: 30)
                     }
+                    .accessibilityIdentifier("module-toggle-quill")
                 } header: {
                     Text("Labs")
                 } footer: {
                     Text("Experimental modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.")
-                }
-
-                if controller.talonEnabled {
-                    Section("Talon") {
-                        LabeledContent("Default font") {
-                            Picker("Default font", selection: $controller.talonDefaultFont) {
-                                ForEach(AnnotationFont.allCases) { font in
-                                    Text(font.displayName)
-                                        .font(Font(font.makeCTFont(size: 13)))
-                                        .tag(font)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .fixedSize()
-                        }
-                        LabeledContent("Default font size") {
-                            Picker(
-                                "Default font size",
-                                selection: Binding(
-                                    get: { controller.talonDefaultFontSize.rounded() },
-                                    set: { controller.talonDefaultFontSize = $0 }
-                                )
-                            ) {
-                                ForEach(talonFontSizeOptions, id: \.self) { size in
-                                    Text("\(Int(size)) pt").tag(size)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .fixedSize()
-                        }
-                        LabeledContent {
-                            HStack(spacing: 6) {
-                                Button("Choose…") { controller.chooseScreenshotSaveDirectory() }
-                                    .controlSize(.small)
-                                if controller.isCustomScreenshotSaveDirectory {
-                                    Button("Reset") { controller.resetScreenshotSaveDirectory() }
-                                        .controlSize(.small)
-                                }
-                            }
-                        } label: {
-                            SettingLabel(
-                                title: "Save folder",
-                                verbatimSubtitle: controller.screenshotSaveDirectory.path.abbreviatingHome
-                            )
-                        }
-                        LabeledContent {
-                            if controller.screenRecordingGranted {
-                                StatusText()
-                            } else {
-                                Button("Open System Settings") { controller.requestScreenRecordingPermission() }
-                                    .controlSize(.small)
-                            }
-                        } label: {
-                            SettingLabel(
-                                title: "Screen Recording",
-                                subtitle: controller.screenRecordingGranted
-                                    ? "Allowed to capture regions, windows, and displays."
-                                    : "Required for Talon. Allow Corvanib in Privacy & Security › Screen & System Audio Recording."
-                            )
-                        }
-                    }
                 }
 
                 MCPSettingsSection(controller: controller)
@@ -715,15 +745,10 @@ private struct LabsSettings: View {
             .formStyle(.grouped)
             .frame(height: 640)
             .onAppear {
-                controller.refreshPermissions()
-                controller.setPermissionPolling(active: true)
                 consumeGitSyncFocusIfNeeded(using: scrollProxy)
             }
             .onChange(of: controller.requestedGitSyncFocus) { _, _ in
                 consumeGitSyncFocusIfNeeded(using: scrollProxy)
-            }
-            .onDisappear {
-                controller.setPermissionPolling(active: false)
             }
         }
     }
@@ -740,7 +765,7 @@ private struct LabsSettings: View {
     }
 }
 
-private struct LabModuleToggleRow<Icon: View>: View {
+private struct ModuleToggleRow<Icon: View>: View {
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey
     @Binding var isOn: Bool

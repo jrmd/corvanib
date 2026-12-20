@@ -52,8 +52,9 @@ enum SettingsTab: Int {
     case general = 0
     case models = 1
     case dictionary = 2
-    case labs = 3
-    case about = 4
+    case modules = 3
+    case labs = 4
+    case about = 5
 }
 
 /// The dictation lifecycle the UI switches on; the pipeline's own state carries the error payload.
@@ -486,7 +487,7 @@ final class AppController: ObservableObject {
             save(rewriteHotkey, forKey: "rewriteShortcut")
         }
     }
-    /// Optional Labs modules that can be individually enabled or disabled in Settings › Labs (off by default).
+    /// Optional modules that can be individually enabled or disabled in Settings › Modules (Talon) or Settings › Labs (Conspiracy, Quill). All are off by default.
     @Published var conspiracyEnabled = CorvanibModule.isEnabled(.conspiracy) {
         didSet {
             guard conspiracyEnabled != oldValue else { return }

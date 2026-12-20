@@ -631,6 +631,10 @@
       "comment": "Update channel option and badge for early test builds."
     },
     {
+      "key": "Experimental modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.",
+      "comment": "Footer under the Labs section in Settings › Labs."
+    },
+    {
       "key": "Export local app events and crash summaries to help diagnose a problem. You choose whether to share the file.",
       "comment": "Subtitle under the diagnostic log setting in About. Reassures the user the log holds no audio, text or personal details and is only shared if they send it."
     },
@@ -787,6 +791,10 @@
       "comment": ""
     },
     {
+      "key": "Labs",
+      "comment": "Settings tab title."
+    },
+    {
       "key": "Language",
       "comment": "Label for the Cohere Transcribe 2.0 language picker."
     },
@@ -927,6 +935,10 @@
       "comment": "Title of the dictation overlay when the models are still loading."
     },
     {
+      "key": "Modules",
+      "comment": "Settings tab title."
+    },
+    {
       "key": "More options for %@",
       "comment": ""
     },
@@ -1037,6 +1049,10 @@
     {
       "key": "Opens in your browser",
       "comment": "Accessibility hint on a link button."
+    },
+    {
+      "key": "Optional modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.",
+      "comment": "Footer under the Modules section in Settings › Modules."
     },
     {
       "key": "Optional. Does the same as the shortcut above.",

@@ -19223,6 +19223,155 @@
         }
       }
     },
+    "Experimental modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.": {
+      "comment": "Footer under the Labs section in Settings › Labs.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Експерименталните модули са изключени по подразбиране. Включете тези, които искате да се показват в лентата с менюта и да активирате техните клавишни комбинации. Изключването на модул запазва файловете ви на диска."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentální moduly jsou ve výchozím nastavení vypnuté. Zapněte ty, které chcete zobrazit v řádku nabídek a aktivovat jejich zkratky. Vypnutím modulu zůstanou uložené soubory na disku."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentelle moduler er slået fra som standard. Slå dem til, som du vil vise i menulinjen og aktivere genveje for. Når du slår et modul fra, beholdes dine gemte filer på disken."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentelle Module sind standardmäßig deaktiviert. Aktivieren Sie die gewünschten Module, um sie in der Menüleiste anzuzeigen und ihre Kurzbefehle einzuschalten. Beim Deaktivieren bleiben Ihre gespeicherten Dateien auf dem Datenträger erhalten."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Οι πειραματικές ενότητες είναι απενεργοποιημένες από προεπιλογή. Ενεργοποιήστε όσες θέλετε να εμφανίζονται στη γραμμή μενού και να ενεργοποιούνται οι συντομεύσεις τους. Η απενεργοποίηση μιας ενότητας διατηρεί τα αποθηκευμένα αρχεία σας στον δίσκο."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los módulos experimentales están desactivados de forma predeterminada. Activa los que quieras mostrar en la barra de menús y habilitar sus atajos. Al desactivar un módulo se conservan tus archivos guardados en el disco."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentaalsed moodulid on vaikimisi välja lülitatud. Lülita sisse need, mida soovid menüüribal näha ja mille otseteid kasutada. Mooduli väljalülitamisel jäävad salvestatud failid kettale alles."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kokeelliset moduulit ovat oletuksena pois päältä. Ota käyttöön ne, jotka haluat näkyviin valikkoriville ja joiden pikanäppäimet haluat käyttöön. Moduulin poistaminen käytöstä säilyttää tallennetut tiedostot levyllä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les modules expérimentaux sont désactivés par défaut. Activez ceux que vous souhaitez afficher dans la barre des menus et dont vous voulez activer les raccourcis. Désactiver un module conserve vos fichiers enregistrés sur le disque."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentalni moduli zadano su isključeni. Uključite one koje želite prikazati na traci izbornika i aktivirati njihove prečace. Isključivanjem modula spremljene datoteke ostaju na disku."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A kísérleti modulok alapértelmezés szerint ki vannak kapcsolva. Kapcsolja be azokat, amelyeket szeretne megjeleníteni a menüsorban, és aktiválni a billentyűparancsaikat. Egy modul kikapcsolása megtartja a mentett fájlokat a lemezen."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I moduli sperimentali sono disattivati per impostazione predefinita. Attiva quelli che vuoi mostrare nella barra dei menu e di cui vuoi abilitare le scorciatoie. Disattivando un modulo, i file salvati restano sul disco."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentiniai moduliai pagal numatytuosius nustatymus yra išjungti. Įjunkite tuos, kuriuos norite matyti meniu juostoje ir naudoti jų sparčiuosius klavišus. Išjungus modulį, išsaugoti failai lieka diske."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentālie moduļi pēc noklusējuma ir izslēgti. Ieslēdziet tos, kurus vēlaties redzēt izvēļņu joslā un aktivizēt to īsinājumtaustiņus. Izslēdzot moduli, saglabātie faili paliek diskā."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il-moduli sperimentali huma mitfija b’mod awtomatiku. Ixgħel dawk li trid turi fil-menu bar u attiva s-shortcuts tagħhom. Meta titfi modulu, il-fajls salvati tiegħek jibqgħu fuq id-diska."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentele modules staan standaard uit. Schakel de modules in die je in de menubalk wilt tonen en waarvan je de sneltoetsen wilt gebruiken. Als je een module uitschakelt, blijven je opgeslagen bestanden op schijf bewaard."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperymentalne moduły są domyślnie wyłączone. Włącz te, które chcesz widzieć na pasku menu i dla których chcesz aktywować skróty. Wyłączenie modułu zachowuje zapisane pliki na dysku."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os módulos experimentais estão desativados por predefinição. Ative os que quer mostrar na barra de menus e ativar os respetivos atalhos. Ao desativar um módulo, os seus ficheiros guardados permanecem no disco."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modulele experimentale sunt dezactivate implicit. Activați-le pe cele pe care doriți să le afișați în bara de meniuri și să le activați scurtăturile. Dezactivarea unui modul păstrează fișierele salvate pe disc."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспериментальные модули по умолчанию отключены. Включите те, которые хотите видеть в строке меню и для которых хотите активировать сочетания клавиш. При отключении модуля сохранённые файлы остаются на диске."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentálne moduly sú predvolene vypnuté. Zapnite tie, ktoré chcete zobraziť v lište ponúk a aktivovať ich skratky. Vypnutím modulu zostanú uložené súbory na disku."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentalni moduli so privzeto izklopljeni. Vklopite tiste, ki jih želite prikazati v menijski vrstici in omogočiti njihove bližnjice. Izklop modula ohrani shranjene datoteke na disku."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentella moduler är avstängda som standard. Aktivera dem du vill visa i menyraden och slå på kortkommandon för. När du stänger av en modul finns dina sparade filer kvar på skivan."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Експериментальні модулі за замовчуванням вимкнено. Увімкніть ті, які хочете бачити в рядку меню та для яких хочете активувати комбінації клавіш. Вимкнення модуля зберігає ваші файли на диску."
+          }
+        }
+      }
+    },
     "Export local app events and crash summaries to help diagnose a problem. You choose whether to share the file.": {
       "comment": "Subtitle under the diagnostic log setting in About. Reassures the user the log holds no audio, text or personal details and is only shared if they send it.",
       "localizations": {
@@ -25334,6 +25483,155 @@
         }
       }
     },
+    "Labs": {
+      "comment": "Settings tab title.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лаборатория"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratoř"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorium"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labor"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εργαστήριο"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorio"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labor"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labo"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorij"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labor"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorio"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorija"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorija"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorju"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labs"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorium"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratório"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laborator"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лаборатория"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratórium"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorij"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labb"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лабораторія"
+          }
+        }
+      }
+    },
     "Language": {
       "comment": "Label for the Cohere Transcribe 2.0 language picker.",
       "localizations": {
@@ -30847,6 +31145,155 @@
         }
       }
     },
+    "Modules": {
+      "comment": "Settings tab title.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модули"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduly"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduler"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Module"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ενότητες"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Módulos"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moodulid"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduulit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduli"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modulok"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduli"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduliai"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduļi"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduli"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduły"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Módulos"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Module"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модули"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduly"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduli"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduler"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модулі"
+          }
+        }
+      }
+    },
     "More options for %@": {
       "localizations": {
         "bg": {
@@ -35011,6 +35458,155 @@
           "stringUnit": {
             "state": "translated",
             "value": "Відкриється у вашому браузері"
+          }
+        }
+      }
+    },
+    "Optional modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.": {
+      "comment": "Footer under the Modules section in Settings › Modules.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Допълнителните модули са изключени по подразбиране. Включете тези, които искате да се показват в лентата с менюта и да активирате техните клавишни комбинации. Изключването на модул запазва файловете ви на диска."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volitelné moduly jsou ve výchozím nastavení vypnuté. Zapněte ty, které chcete zobrazit v řádku nabídek a aktivovat jejich zkratky. Vypnutím modulu zůstanou uložené soubory na disku."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valgfrie moduler er slået fra som standard. Slå dem til, som du vil vise i menulinjen og aktivere genveje for. Når du slår et modul fra, beholdes dine gemte filer på disken."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optionale Module sind standardmäßig deaktiviert. Aktivieren Sie die gewünschten Module, um sie in der Menüleiste anzuzeigen und ihre Kurzbefehle einzuschalten. Beim Deaktivieren bleiben Ihre gespeicherten Dateien auf dem Datenträger erhalten."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Οι προαιρετικές ενότητες είναι απενεργοποιημένες από προεπιλογή. Ενεργοποιήστε όσες θέλετε να εμφανίζονται στη γραμμή μενού και να ενεργοποιούνται οι συντομεύσεις τους. Η απενεργοποίηση μιας ενότητας διατηρεί τα αποθηκευμένα αρχεία σας στον δίσκο."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los módulos opcionales están desactivados de forma predeterminada. Activa los que quieras mostrar en la barra de menús y habilitar sus atajos. Al desactivar un módulo se conservan tus archivos guardados en el disco."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valikulised moodulid on vaikimisi välja lülitatud. Lülita sisse need, mida soovid menüüribal näha ja mille otseteid kasutada. Mooduli väljalülitamisel jäävad salvestatud failid kettale alles."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valinnaiset moduulit ovat oletuksena pois päältä. Ota käyttöön ne, jotka haluat näkyviin valikkoriville ja joiden pikanäppäimet haluat käyttöön. Moduulin poistaminen käytöstä säilyttää tallennetut tiedostot levyllä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les modules optionnels sont désactivés par défaut. Activez ceux que vous souhaitez afficher dans la barre des menus et dont vous voulez activer les raccourcis. Désactiver un module conserve vos fichiers enregistrés sur le disque."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodatni moduli zadano su isključeni. Uključite one koje želite prikazati na traci izbornika i aktivirati njihove prečace. Isključivanjem modula spremljene datoteke ostaju na disku."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az opcionális modulok alapértelmezés szerint ki vannak kapcsolva. Kapcsolja be azokat, amelyeket szeretne megjeleníteni a menüsorban, és aktiválni a billentyűparancsaikat. Egy modul kikapcsolása megtartja a mentett fájlokat a lemezen."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I moduli opzionali sono disattivati per impostazione predefinita. Attiva quelli che vuoi mostrare nella barra dei menu e di cui vuoi abilitare le scorciatoie. Disattivando un modulo, i file salvati restano sul disco."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papildomi moduliai pagal numatytuosius nustatymus yra išjungti. Įjunkite tuos, kuriuos norite matyti meniu juostoje ir naudoti jų sparčiuosius klavišus. Išjungus modulį, išsaugoti failai lieka diske."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papildu moduļi pēc noklusējuma ir izslēgti. Ieslēdziet tos, kurus vēlaties redzēt izvēļņu joslā un aktivizēt to īsinājumtaustiņus. Izslēdzot moduli, saglabātie faili paliek diskā."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il-moduli opzjonali huma mitfija b’mod awtomatiku. Ixgħel dawk li trid turi fil-menu bar u attiva s-shortcuts tagħhom. Meta titfi modulu, il-fajls salvati tiegħek jibqgħu fuq id-diska."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optionele modules staan standaard uit. Schakel de modules in die je in de menubalk wilt tonen en waarvan je de sneltoetsen wilt gebruiken. Als je een module uitschakelt, blijven je opgeslagen bestanden op schijf bewaard."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opcjonalne moduły są domyślnie wyłączone. Włącz te, które chcesz widzieć na pasku menu i dla których chcesz aktywować skróty. Wyłączenie modułu zachowuje zapisane pliki na dysku."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os módulos opcionais estão desativados por predefinição. Ative os que quer mostrar na barra de menus e ativar os respetivos atalhos. Ao desativar um módulo, os seus ficheiros guardados permanecem no disco."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modulele opționale sunt dezactivate implicit. Activați-le pe cele pe care doriți să le afișați în bara de meniuri și să le activați scurtăturile. Dezactivarea unui modul păstrează fișierele salvate pe disc."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дополнительные модули по умолчанию отключены. Включите те, которые хотите видеть в строке меню и для которых хотите активировать сочетания клавиш. При отключении модуля сохранённые файлы остаются на диске."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voliteľné moduly sú predvolene vypnuté. Zapnite tie, ktoré chcete zobraziť v lište ponúk a aktivovať ich skratky. Vypnutím modulu zostanú uložené súbory na disku."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izbirni moduli so privzeto izklopljeni. Vklopite tiste, ki jih želite prikazati v menijski vrstici in omogočiti njihove bližnjice. Izklop modula ohrani shranjene datoteke na disku."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valfria moduler är avstängda som standard. Aktivera dem du vill visa i menyraden och slå på kortkommandon för. När du stänger av en modul finns dina sparade filer kvar på skivan."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Додаткові модулі за замовчуванням вимкнено. Увімкніть ті, які хочете бачити в рядку меню та для яких хочете активувати комбінації клавіш. Вимкнення модуля зберігає ваші файли на диску."
           }
         }
       }

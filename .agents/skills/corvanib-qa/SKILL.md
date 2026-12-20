@@ -60,7 +60,7 @@ Every check has binary **PASS / FAIL** criteria. Note any initial setting values
 
 ### Check 2 — Talon Focus & Retina Capture Quality
 
-- **Setup**: Ensure `moduleTalonEnabled` is `true` (if off, open Settings via `corvanib-menubar-item` → `menu-row-settings` → `Labs` and enable `Talon`; record prior state to restore). Hide Cua Driver's agent cursor overlay before clicking a target window so the overlay doesn't interfere with capture.
+- **Setup**: Ensure `moduleTalonEnabled` is `true` (if off, open Settings via `corvanib-menubar-item` → `menu-row-settings` → `Modules` and enable `Talon`; record prior state to restore). Hide Cua Driver's agent cursor overlay before clicking a target window so the overlay doesn't interfere with capture.
 - **Trigger**: Start Talon via the configured global shortcut (if bound) or by clicking `corvanib-menubar-item` → `menu-row-talon`.
 - **Verify**:
   1. Assert `talon-capture-overlay` (title `"Talon Capture Overlay"`) appears and takes focus within **2s**. Note: the overlay panel uses `panel.sharingType = .none`, so it is intentionally invisible in ScreenCaptureKit screenshots — verify it via the AX tree (`get_window_state`), not pixels.
@@ -102,7 +102,7 @@ Every check has binary **PASS / FAIL** criteria. Note any initial setting values
 
 ### Check 5 — Smoke Crash & Hang Check
 
-- **Trigger**: Open Settings (`corvanib-menubar-item` → `menu-row-settings`) → switch to the `Labs` tab → toggle `Conspiracy`, `Talon`, and `Quill` off and back on, restoring each to its exact initial state.
+- **Trigger**: Open Settings (`corvanib-menubar-item` → `menu-row-settings`) → toggle `Talon` off and back on in the `Modules` tab, then switch to the `Labs` tab and toggle `Conspiracy` and `Quill` off and back on, restoring each to its exact initial state.
 - **Verify**:
   1. Assert the Settings window still responds to `get_window_state` within **3s**.
   2. Run `Packaging/qa-preflight.sh crash-check --since $QA_START_EPOCH --pid $DEV_PID`.

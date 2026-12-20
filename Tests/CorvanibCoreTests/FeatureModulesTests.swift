@@ -11,7 +11,7 @@ struct FeatureModulesTests {
         return (defaults, suite)
     }
 
-    @Test("All Labs modules default to disabled when unset")
+    @Test("All optional modules default to disabled when unset")
     func defaultsToDisabled() {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -47,5 +47,12 @@ struct FeatureModulesTests {
     func distinctKeys() {
         let keys = Set(CorvanibModule.allCases.map(\.defaultsKey))
         #expect(keys.count == CorvanibModule.allCases.count)
+    }
+
+    @Test("Talon is promoted to Modules while Conspiracy and Quill remain in Labs")
+    func experimentalTier() {
+        #expect(!CorvanibModule.talon.isExperimental)
+        #expect(CorvanibModule.conspiracy.isExperimental)
+        #expect(CorvanibModule.quill.isExperimental)
     }
 }
