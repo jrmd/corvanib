@@ -105,7 +105,9 @@ struct DictionarySnippetRow: View {
                 .frame(width: 16)
                 .accessibilityHidden(true)
 
-            TextField("trigger 1, trigger 2", text: $heard)
+            TextField("", text: $heard, prompt: Text("trigger 1, trigger 2"))
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5, design: .monospaced))
                 .focused(focused, equals: entry.id)

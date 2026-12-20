@@ -1561,12 +1561,16 @@ private struct DictionarySettings: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let error = store.persistenceError { persistenceBanner(error) }
                     HStack(alignment: .top) {
-                        Text("Fix names and jargon Corvanib mishears, or expand spoken triggers into snippets.\nEverything runs on your Mac before text is pasted.")
+                        Text("Fix names and jargon Corvanib mishears, or expand spoken triggers into snippets.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         HStack(spacing: 6) {
                             Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.tertiary).accessibilityHidden(true)
-                            TextField("Search", text: $search).textFieldStyle(.plain).accessibilityLabel("Search dictionary")
+                            TextField("", text: $search, prompt: Text("Search"))
+                                .labelsHidden()
+                                .multilineTextAlignment(.leading)
+                                .textFieldStyle(.plain)
+                                .accessibilityLabel("Search dictionary")
                         }
                         .padding(.horizontal, 10).frame(width: 180, height: 26)
                         .background(.primary.opacity(0.06), in: .capsule)
@@ -1721,12 +1725,22 @@ private struct DictionarySettings: View {
         let labelWord = !entry.replacement.isEmpty ? entry.replacement : entry.heard
         let name = labelWord.isEmpty ? String(localized: "this word", comment: "Stands in for a dictionary entry's word in accessibility labels when the field is empty.") : labelWord
         return HStack(spacing: 8) {
-            TextField("word", text: bind(entry, \.replacement)).textFieldStyle(.plain).font(.system(size: 13, weight: .medium))
-                .focused($focused, equals: entry.id).frame(width: 170, alignment: .leading)
+            TextField("", text: bind(entry, \.replacement), prompt: Text("word"))
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .medium))
+                .focused($focused, equals: entry.id)
+                .frame(width: 170, alignment: .leading)
                 .accessibilityLabel("Word")
             Image(systemName: "arrow.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary).frame(width: 16).accessibilityHidden(true)
-            TextField("variation 1, variation 2", text: bind(entry, \.heard)).textFieldStyle(.plain).font(.system(size: 12.5, design: .monospaced))
-                .focused($focused, equals: entry.id).frame(maxWidth: .infinity, alignment: .leading)
+            TextField("", text: bind(entry, \.heard), prompt: Text("variation 1, variation 2"))
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5, design: .monospaced))
+                .focused($focused, equals: entry.id)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Heard as")
             Toggle(isOn: bind(entry, \.caseSensitive)) { EmptyView() }.toggleStyle(.checkbox).labelsHidden().frame(width: 82)
                 .accessibilityLabel("Match case for \(name)")
