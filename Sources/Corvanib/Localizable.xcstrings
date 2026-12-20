@@ -1945,6 +1945,154 @@
         }
       }
     },
+    "AI Agents (MCP)": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI агенти (MCP)"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI agenti (MCP)"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-agenter (MCP)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KI-Agenten (MCP)"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Πράκτορες AI (MCP)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agentes de IA (MCP)"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tehisaru agendid (MCP)"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekoälyagentit (MCP)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents IA (MCP)"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI agenti (MCP)"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-ügynökök (MCP)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenti IA (MCP)"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DI agentai (MCP)"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MI aģenti (MCP)"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aġenti tal-AI (MCP)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-agents (MCP)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenci AI (MCP)"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agentes de IA (MCP)"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenți AI (MCP)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ИИ-агенты (MCP)"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI agenti (MCP)"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenti UI (MCP)"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-agenter (MCP)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ШІ-агенти (MCP)"
+          }
+        }
+      }
+    },
     "About": {
       "comment": "Settings tab title.",
       "localizations": {
@@ -5068,6 +5216,154 @@
         }
       }
     },
+    "Allow agents to create Quill notes": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разреши на агентите да създават бележки в Quill"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Povolit agentům vytvářet poznámky v Quill"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tillad agenter at oprette Quill-noter"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenten erlauben, Quill-Notizen zu erstellen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Να επιτρέπεται στους πράκτορες να δημιουργούν σημειώσεις Quill"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir que los agentes creen notas en Quill"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luba agentidel luua Quilli märkmeid"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salli agenttien luoda Quill-muistiinpanoja"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser les agents à créer des notes Quill"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dopusti agentima stvaranje bilješki u Quillu"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill-jegyzetek létrehozásának engedélyezése az ügynököknek"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consenti agli agenti di creare note in Quill"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leisti agentams kurti Quill pastabas"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atļaut aģentiem veidot Quill piezīmes"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ħalli lill-aġenti joħolqu noti f’Quill"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents toestaan Quill-notities te maken"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pozwalaj agentom tworzyć notatki w Quill"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir que agentes criem notas no Quill"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permite agenților să creeze note în Quill"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешить агентам создавать заметки в Quill"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Povoliť agentom vytvárať poznámky v Quill"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dovoli agentom ustvarjati zapiske v Quillu"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tillåt agenter att skapa Quill-anteckningar"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дозволити агентам створювати нотатки в Quill"
+          }
+        }
+      }
+    },
     "Allow the apps below to control your computer.": {
       "comment": "Caption in the illustration of System Settings.",
       "localizations": {
@@ -5660,6 +5956,155 @@
           "stringUnit": {
             "state": "translated",
             "value": "Альтернативне сполучення клавіш"
+          }
+        }
+      }
+    },
+    "Automatic": {
+      "comment": "Language picker option that lets the speech model detect the spoken language.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматично"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaticky"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αυτόματα"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automático"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaatne"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaattinen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatique"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatikus"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatica"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiškai"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automātiski"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Awtomatiku"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatycznie"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automático"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaticky"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samodejno"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiskt"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматично"
           }
         }
       }
@@ -7150,6 +7595,304 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вибрати…"
+          }
+        }
+      }
+    },
+    "Clean": {
+      "comment": "Cohere transcript mode that removes filler words and repetitions during transcription.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изчистен"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vyčištěný"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renset"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereinigt"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Καθαρή"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpio"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puhastatud"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siistitty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyé"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čisti"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tisztított"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulita"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Išvalytas"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tīrs"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nadif"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opgeschoond"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oczyszczony"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpo"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Curat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очищенный"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vyčistený"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Očiščen"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Städat"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очищений"
+          }
+        }
+      }
+    },
+    "Clean drops filler words and repetitions directly during transcription, across all 14 languages.": {
+      "comment": "Explanation under Transcript mode when Clean is selected.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изчистеният режим премахва паразитните думи и повторенията още при транскрибиране на всички 14 езика."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vyčištěný režim odstraňuje výplňková slova a opakování přímo při přepisu ve všech 14 jazycích."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renset fjerner fyldord og gentagelser direkte under transskriberingen på alle 14 sprog."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereinigt entfernt Füllwörter und Wiederholungen direkt bei der Transkription in allen 14 Sprachen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η Καθαρή λειτουργία αφαιρεί λέξεις γεμίσματος και επαναλήψεις απευθείας κατά τη μεταγραφή, σε όλες τις 14 γλώσσες."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpio elimina muletillas y repeticiones directamente durante la transcripción en los 14 idiomas."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puhastatud režiim eemaldab täitesõnad ja kordused otse transkribeerimisel kõigis 14 keeles."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siistitty poistaa täytesanat ja toistot suoraan sanelun tunnistuksen aikana kaikilla 14 kielellä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nettoyé supprime les tics de langage et répétitions directement lors de la transcription, dans les 14 langues."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čisti način uklanja poštapalice i ponavljanja izravno tijekom prijepisa na svih 14 jezika."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Tisztított mód közvetlenül az átírás során eltávolítja a töltelékszavakat és ismétléseket mind a 14 nyelven."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulita rimuove intercalari e ripetizioni direttamente durante la trascrizione, in tutte le 14 lingue."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Išvalytas režimas pašalina pertarų žodžius ir pasikartojimus tiesiogiai transkribuojant visomis 14 kalbų."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tīrais režīms jau transkribēšanas laikā izņem liekvārdus un atkārtojumus visās 14 valodās."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il-mod Nadif ineħħi l-kliem żejjed u r-ripetizzjonijiet direttament waqt it-traskrizzjoni fl-14-il lingwa kollha."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opgeschoond verwijdert stopwoorden en herhalingen direct tijdens het transcriberen, in alle 14 talen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb Oczyszczony usuwa wtrącenia i powtórzenia od razu podczas transkrypcji we wszystkich 14 językach."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpo remove palavras de preenchimento e repetições diretamente durante a transcrição nos 14 idiomas."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul Curat elimină cuvintele de umplutură și repetițiile direct în timpul transcrierii, în toate cele 14 limbi."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очищенный режим убирает слова-паразиты и повторы прямо во время распознавания на всех 14 языках."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vyčistený režim odstraňuje výplňkové slová a opakovania priamo pri prepise vo všetkých 14 jazykoch."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Očiščen način odstrani mašila in ponavljanja neposredno med prepisom v vseh 14 jezikih."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Städat tar bort fyllnadsord och upprepningar direkt under transkriberingen på alla 14 språk."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очищений режим прибирає слова-паразити й повтори безпосередньо під час розпізнавання всіма 14 мовами."
           }
         }
       }
@@ -9538,6 +10281,159 @@
         }
       }
     },
+    "Cohere Labs speech recognition models (2.0 and Nano) · Apache 2.0": {
+      "comment": "Description of Cohere Transcribe 2.0 in Acknowledgements.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модели за разпознаване на реч на Cohere Labs (2.0 и Nano) · Apache 2.0"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modely pro rozpoznávání řeči od Cohere Labs (2.0 a Nano) · Apache 2.0"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talegenkendelsesmodeller fra Cohere Labs (2.0 og Nano) · Apache 2.0"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spracherkennungsmodelle von Cohere Labs (2.0 und Nano) · Apache 2.0"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Μοντέλα αναγνώρισης ομιλίας της Cohere Labs (2.0 και Nano) · Apache 2.0"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos de reconocimiento de voz de Cohere Labs (2.0 y Nano) · Apache 2.0"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Labsi kõnetuvastusmudelid (2.0 ja Nano) · Apache 2.0"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Labsin puheentunnistusmallit (2.0 ja Nano) · Apache 2.0"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modèles de reconnaissance vocale de Cohere Labs (2.0 et Nano) · Apache 2.0"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modeli za prepoznavanje govora tvrtke Cohere Labs (2.0 i Nano) · Apache 2.0"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Cohere Labs beszédfelismerő modelljei (2.0 és Nano) · Apache 2.0"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelli di riconoscimento vocale di Cohere Labs (2.0 e Nano) · Apache 2.0"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Cohere Labs“ kalbos atpažinimo modeliai (2.0 ir Nano) · Apache 2.0"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Labs runas atpazīšanas modeļi (2.0 un Nano) · Apache 2.0"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudelli ta’ rikonoxximent tad-diskors ta’ Cohere Labs (2.0 u Nano) · Apache 2.0"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spraakherkenningsmodellen van Cohere Labs (2.0 en Nano) · Apache 2.0"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modele rozpoznawania mowy Cohere Labs (2.0 i Nano) · Apache 2.0"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos de reconhecimento de voz da Cohere Labs (2.0 e Nano) · Apache 2.0"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modele de recunoaștere vocală Cohere Labs (2.0 și Nano) · Apache 2.0"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модели распознавания речи Cohere Labs (2.0 и Nano) · Apache 2.0"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modely na rozpoznávanie reči od Cohere Labs (2.0 a Nano) · Apache 2.0"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modeli za prepoznavanje govora Cohere Labs (2.0 in Nano) · Apache 2.0"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taligenkänningsmodeller från Cohere Labs (2.0 och Nano) · Apache 2.0"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Моделі розпізнавання мовлення Cohere Labs (2.0 і Nano) · Apache 2.0"
+          }
+        }
+      }
+    },
+    "Cohere Transcribe 2.0": {
+      "comment": "A model name. Never translate.",
+      "shouldTranslate": false
+    },
     "Come back here. This window updates on its own.": {
       "comment": "Setup step: the window refreshes once the permission is granted.",
       "localizations": {
@@ -9683,6 +10579,598 @@
           "stringUnit": {
             "state": "translated",
             "value": "Поверніться сюди. Це вікно оновиться саме."
+          }
+        }
+      }
+    },
+    "Connect": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свързване"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Připojit"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forbind"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Σύνδεση"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ühenda"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yhdistä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecter"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poveži"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Csatlakoztatás"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connetti"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijungti"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Savienot"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qabbad"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połącz"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligar"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectează"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pripojiť"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poveži"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anslut"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підключити"
+          }
+        }
+      }
+    },
+    "Connect to AI Agents (MCP)": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свързване с AI агенти (MCP)"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Připojit k AI agentům (MCP)"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forbind til AI-agenter (MCP)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit KI-Agenten verbinden (MCP)"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Σύνδεση με πράκτορες AI (MCP)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar con agentes de IA (MCP)"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ühenda tehisaru agentidega (MCP)"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yhdistä tekoälyagentteihin (MCP)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecter aux agents IA (MCP)"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poveži s AI agentima (MCP)"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Csatlakozás AI-ügynökökhöz (MCP)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connetti agli agenti IA (MCP)"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijungti prie DI agentų (MCP)"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Savienot ar MI aģentiem (MCP)"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qabbad ma’ aġenti tal-AI (MCP)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden met AI-agents (MCP)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połącz z agentami AI (MCP)"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligar a agentes de IA (MCP)"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectează la agenți AI (MCP)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить к ИИ-агентам (MCP)"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pripojiť k AI agentom (MCP)"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poveži z agenti UI (MCP)"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anslut till AI-agenter (MCP)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підключити до ШІ-агентів (MCP)"
+          }
+        }
+      }
+    },
+    "Connected": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свързано"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Připojeno"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forbundet"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Συνδεδεμένο"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ühendatud"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yhdistetty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Povezano"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Csatlakoztatva"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijungta"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Savienots"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konness"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbonden"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połączono"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligado"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключено"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pripojené"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Povezano"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ansluten"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підключено"
+          }
+        }
+      }
+    },
+    "Connected agents": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свързани агенти"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Připojení agenti"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forbundne agenter"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbundene Agenten"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Συνδεδεμένοι πράκτορες"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agentes conectados"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ühendatud agendid"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yhdistetyt agentit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents connectés"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Povezani agenti"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Csatlakoztatott ügynökök"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenti connessi"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijungti agentai"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Savienotie aģenti"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aġenti konnessi"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbonden agents"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połączeni agenci"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agentes ligados"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenți conectați"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключённые агенты"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pripojení agenti"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Povezani agenti"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anslutna agenter"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підключені агенти"
           }
         }
       }
@@ -10427,6 +11915,154 @@
           "stringUnit": {
             "state": "translated",
             "value": "Копіює сказане, до очищення"
+          }
+        }
+      }
+    },
+    "Copy Config JSON": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копирай JSON конфигурацията"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopírovat konfigurační JSON"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopier konfigurations-JSON"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfigurations-JSON kopieren"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αντιγραφή JSON ρυθμίσεων"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar JSON de configuración"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopeeri seadistuse JSON"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopioi määritysten JSON"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier le JSON de configuration"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiraj konfiguracijski JSON"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfigurációs JSON másolása"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia JSON di configurazione"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopijuoti konfigūracijos JSON"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopēt konfigurācijas JSON"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikkopja l-JSON tal-konfigurazzjoni"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuratie-JSON kopiëren"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiuj JSON konfiguracji"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar JSON de configuração"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiază JSON de configurare"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копировать JSON конфигурации"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopírovať konfiguračný JSON"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiraj konfiguracijski JSON"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiera konfigurations-JSON"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копіювати JSON конфігурації"
           }
         }
       }
@@ -13867,6 +15503,303 @@
         }
       }
     },
+    "Detected": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открито"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zjištěno"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fundet"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erkannt"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εντοπίστηκε"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detectado"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuvastatud"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Havaittu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détecté"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otkriveno"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Észlelve"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rilevato"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aptikta"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atrasts"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Misjub"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gedetecteerd"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wykryto"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detetado"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detectat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обнаружено"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zistené"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaznano"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upptäckt"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виявлено"
+          }
+        }
+      }
+    },
+    "Detects the language automatically, or pick one of the 14 supported languages.": {
+      "comment": "Explanation under Language in Settings for Cohere Transcribe 2.0 models.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разпознава езика автоматично или изберете един от 14-те поддържани езика."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozpozná jazyk automaticky, nebo vyberte jeden ze 14 podporovaných jazyků."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registrerer sproget automatisk, eller vælg et af de 14 understøttede sprog."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erkennt die Sprache automatisch, oder wähle eine der 14 unterstützten Sprachen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εντοπίζει αυτόματα τη γλώσσα ή επιλέξτε μία από τις 14 υποστηριζόμενες γλώσσες."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detecta el idioma automáticamente o elige uno de los 14 idiomas compatibles."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuvastab keele automaatselt või vali üks 14 toetatud keelest."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnistaa kielen automaattisesti, tai valitse yksi 14 tuetusta kielestä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détecte automatiquement la langue, ou choisissez l’une des 14 langues prises en charge."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski prepoznaje jezik ili odaberite jedan od 14 podržanih jezika."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatikusan felismeri a nyelvet, vagy válasszon a 14 támogatott nyelv közül."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rileva automaticamente la lingua, oppure scegli una delle 14 lingue supportate."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiškai atpažįsta kalbą arba pasirinkite vieną iš 14 palaikomų kalbų."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nosaka valodu automātiski vai izvēlieties vienu no 14 atbalstītajām valodām."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jinduna bil-lingwa awtomatikament, jew agħżel waħda mill-14-il lingwa appoġġjati."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herkent de taal automatisch, of kies een van de 14 ondersteunde talen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatycznie wykrywa język lub pozwala wybrać jeden z 14 obsługiwanych języków."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deteta o idioma automaticamente ou escolha um dos 14 idiomas suportados."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detectează automat limba sau alege una dintre cele 14 limbi acceptate."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Определяет язык автоматически или позволяет выбрать один из 14 поддерживаемых языков."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozpozná jazyk automaticky alebo si vyberte jeden zo 14 podporovaných jazykov."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samodejno zazna jezik ali izberite enega od 14 podprtih jezikov."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identifierar språket automatiskt, eller välj ett av de 14 språk som stöds."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Визначає мову автоматично або дозволяє вибрати одну з 14 підтримуваних мов."
+          }
+        }
+      }
+    },
     "Diagnostic log": {
       "comment": "Label of the button that exports a private log of what Corvanib was doing, to send when the app crashes.",
       "localizations": {
@@ -14161,6 +16094,154 @@
           "stringUnit": {
             "state": "translated",
             "value": "Діагностика"
+          }
+        }
+      }
+    },
+    "Dictation Log is off — turn it on in Dictionary to index future dictations.": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дневникът на диктовките е изключен — включете го в Речник, за да се индексират бъдещите диктовки."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protokol diktování je vypnutý — zapněte ho ve Slovníku, aby se budoucí diktování indexovala."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikteringsloggen er slået fra — slå den til i Ordbog for at indeksere fremtidige dikteringer."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Diktatprotokoll ist deaktiviert — aktivieren Sie es im Wörterbuch, um künftige Diktate zu indizieren."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το αρχείο καταγραφής υπαγορεύσεων είναι απενεργοποιημένο — ενεργοποιήστε το στο Λεξικό για ευρετηρίαση μελλοντικών υπαγορεύσεων."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El registro de dictados está desactivado — actívalo en Diccionario para indexar dictados futuros."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikteerimispäevik on välja lülitatud — lülita see Sõnastikus sisse, et tulevasi dikteeringuid indekseerida."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saneluloki on pois päältä — ota se käyttöön Sanastossa, jotta tulevat sanelut indeksoidaan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le journal de dictée est désactivé — activez-le dans Dictionnaire pour indexer les prochaines dictées."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapisnik diktiranja je isključen — uključite ga u Rječniku kako bi se buduća diktiranja indeksirala."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A diktálási napló ki van kapcsolva — kapcsolja be a Szótárban a jövőbeli diktálások indexeléséhez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il registro dettature è disattivato — attivalo in Dizionario per indicizzare le future dettature."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktavimo žurnalas išjungtas — įjunkite jį Žodyne, kad būsimi diktavimai būtų indeksuojami."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktēšanas žurnāls ir izslēgts — ieslēdziet to Vārdnīcā, lai indeksētu turpmākos diktējumus."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ir-reġistru tad-dettatura huwa mitfi — ixgħelu f’Dizzjunarju biex jindiċja dettaturi futuri."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dicteerlogboek staat uit — schakel het in bij Woordenboek om toekomstige dicteerteksten te indexeren."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dziennik dyktowania jest wyłączony — włącz go w Słowniku, aby indeksować przyszłe dyktowania."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O registo de ditados está desativado — ative-o no Dicionário para indexar ditados futuros."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jurnalul de dictări este oprit — pornește-l în Dicționar pentru a indexa dictările viitoare."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Журнал диктовок выключен — включите его в Словаре, чтобы индексировать будущие диктовки."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Záznam diktovaní je vypnutý — zapnite ho v Slovníku, aby sa budúce diktovania indexovali."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dnevnik narekovanj je izklopljen — vklopite ga v Slovarju, da se bodo prihodnja narekovanja indeksirala."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikteringsloggen är avstängd — slå på den i Ordlista för att indexera framtida dikteringar."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Журнал диктувань вимкнено — увімкніть його в Словнику, щоб індексувати майбутні диктування."
           }
         }
       }
@@ -14612,6 +16693,154 @@
         }
       }
     },
+    "Dictations": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Диктовки"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktování"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikteringer"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktate"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Υπαγορεύσεις"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictados"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikteeringud"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sanelut"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictées"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktiranja"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktálások"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dettature"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktavimai"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktējumi"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dettaturi"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dicteerteksten"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dyktowania"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ditados"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictări"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Диктовки"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diktovania"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Narekovanja"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikteringar"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Диктування"
+          }
+        }
+      }
+    },
     "Dictionary": {
       "comment": "Settings tab title.",
       "localizations": {
@@ -14906,6 +17135,154 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скасуйте поточне диктування"
+          }
+        }
+      }
+    },
+    "Disconnect": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прекъсни връзката"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odpojit"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afbryd forbindelse"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trennen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αποσύνδεση"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectar"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Katkesta ühendus"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Katkaise yhteys"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déconnecter"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prekini vezu"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leválasztás"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnetti"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atjungti"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atvienot"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skonnettja"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinding verbreken"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozłącz"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desligar"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deconectează"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отключить"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odpojiť"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prekini povezavo"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Koppla från"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відключити"
           }
         }
       }
@@ -16842,6 +19219,155 @@
           "stringUnit": {
             "state": "translated",
             "value": "Експериментальний"
+          }
+        }
+      }
+    },
+    "Experimental modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.": {
+      "comment": "Footer under the Labs section in Settings › Labs.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Експерименталните модули са изключени по подразбиране. Включете тези, които искате да се показват в лентата с менюта и да активирате техните клавишни комбинации. Изключването на модул запазва файловете ви на диска."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentální moduly jsou ve výchozím nastavení vypnuté. Zapněte ty, které chcete zobrazit v řádku nabídek a aktivovat jejich zkratky. Vypnutím modulu zůstanou uložené soubory na disku."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentelle moduler er slået fra som standard. Slå dem til, som du vil vise i menulinjen og aktivere genveje for. Når du slår et modul fra, beholdes dine gemte filer på disken."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentelle Module sind standardmäßig deaktiviert. Aktivieren Sie die gewünschten Module, um sie in der Menüleiste anzuzeigen und ihre Kurzbefehle einzuschalten. Beim Deaktivieren bleiben Ihre gespeicherten Dateien auf dem Datenträger erhalten."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Οι πειραματικές ενότητες είναι απενεργοποιημένες από προεπιλογή. Ενεργοποιήστε όσες θέλετε να εμφανίζονται στη γραμμή μενού και να ενεργοποιούνται οι συντομεύσεις τους. Η απενεργοποίηση μιας ενότητας διατηρεί τα αποθηκευμένα αρχεία σας στον δίσκο."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los módulos experimentales están desactivados de forma predeterminada. Activa los que quieras mostrar en la barra de menús y habilitar sus atajos. Al desactivar un módulo se conservan tus archivos guardados en el disco."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentaalsed moodulid on vaikimisi välja lülitatud. Lülita sisse need, mida soovid menüüribal näha ja mille otseteid kasutada. Mooduli väljalülitamisel jäävad salvestatud failid kettale alles."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kokeelliset moduulit ovat oletuksena pois päältä. Ota käyttöön ne, jotka haluat näkyviin valikkoriville ja joiden pikanäppäimet haluat käyttöön. Moduulin poistaminen käytöstä säilyttää tallennetut tiedostot levyllä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les modules expérimentaux sont désactivés par défaut. Activez ceux que vous souhaitez afficher dans la barre des menus et dont vous voulez activer les raccourcis. Désactiver un module conserve vos fichiers enregistrés sur le disque."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentalni moduli zadano su isključeni. Uključite one koje želite prikazati na traci izbornika i aktivirati njihove prečace. Isključivanjem modula spremljene datoteke ostaju na disku."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A kísérleti modulok alapértelmezés szerint ki vannak kapcsolva. Kapcsolja be azokat, amelyeket szeretne megjeleníteni a menüsorban, és aktiválni a billentyűparancsaikat. Egy modul kikapcsolása megtartja a mentett fájlokat a lemezen."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I moduli sperimentali sono disattivati per impostazione predefinita. Attiva quelli che vuoi mostrare nella barra dei menu e di cui vuoi abilitare le scorciatoie. Disattivando un modulo, i file salvati restano sul disco."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentiniai moduliai pagal numatytuosius nustatymus yra išjungti. Įjunkite tuos, kuriuos norite matyti meniu juostoje ir naudoti jų sparčiuosius klavišus. Išjungus modulį, išsaugoti failai lieka diske."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentālie moduļi pēc noklusējuma ir izslēgti. Ieslēdziet tos, kurus vēlaties redzēt izvēļņu joslā un aktivizēt to īsinājumtaustiņus. Izslēdzot moduli, saglabātie faili paliek diskā."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il-moduli sperimentali huma mitfija b’mod awtomatiku. Ixgħel dawk li trid turi fil-menu bar u attiva s-shortcuts tagħhom. Meta titfi modulu, il-fajls salvati tiegħek jibqgħu fuq id-diska."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentele modules staan standaard uit. Schakel de modules in die je in de menubalk wilt tonen en waarvan je de sneltoetsen wilt gebruiken. Als je een module uitschakelt, blijven je opgeslagen bestanden op schijf bewaard."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperymentalne moduły są domyślnie wyłączone. Włącz te, które chcesz widzieć na pasku menu i dla których chcesz aktywować skróty. Wyłączenie modułu zachowuje zapisane pliki na dysku."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os módulos experimentais estão desativados por predefinição. Ative os que quer mostrar na barra de menus e ativar os respetivos atalhos. Ao desativar um módulo, os seus ficheiros guardados permanecem no disco."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modulele experimentale sunt dezactivate implicit. Activați-le pe cele pe care doriți să le afișați în bara de meniuri și să le activați scurtăturile. Dezactivarea unui modul păstrează fișierele salvate pe disc."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспериментальные модули по умолчанию отключены. Включите те, которые хотите видеть в строке меню и для которых хотите активировать сочетания клавиш. При отключении модуля сохранённые файлы остаются на диске."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentálne moduly sú predvolene vypnuté. Zapnite tie, ktoré chcete zobraziť v lište ponúk a aktivovať ich skratky. Vypnutím modulu zostanú uložené súbory na disku."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eksperimentalni moduli so privzeto izklopljeni. Vklopite tiste, ki jih želite prikazati v menijski vrstici in omogočiti njihove bližnjice. Izklop modula ohrani shranjene datoteke na disku."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentella moduler är avstängda som standard. Aktivera dem du vill visa i menyraden och slå på kortkommandon för. När du stänger av en modul finns dina sparade filer kvar på skivan."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Експериментальні модулі за замовчуванням вимкнено. Увімкніть ті, які хочете бачити в рядку меню та для яких хочете активувати комбінації клавіш. Вимкнення модуля зберігає ваші файли на диску."
           }
         }
       }
@@ -22661,6 +25187,154 @@
         }
       }
     },
+    "Keeps your data 100% local on-device via SQLite and stdio MCP.": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Съхранява данните ви 100% локално на устройството чрез SQLite и stdio MCP."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uchovává vaše data 100% lokálně v zařízení pomocí SQLite a stdio MCP."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Holder dine data 100% lokale på enheden via SQLite og stdio MCP."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hält Ihre Daten über SQLite und stdio MCP zu 100% lokal auf dem Gerät."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Διατηρεί τα δεδομένα σας 100% τοπικά στη συσκευή μέσω SQLite και stdio MCP."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantiene tus datos 100% locales en el dispositivo mediante SQLite y stdio MCP."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoiab sinu andmeid 100% lokaalselt seadmes SQLite’i ja stdio MCP abil."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pitää tietosi 100% paikallisina laitteella SQLite- ja stdio MCP -yhteyden kautta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserve vos données 100% en local sur l’appareil via SQLite et stdio MCP."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čuva vaše podatke 100% lokalno na uređaju putem SQLite i stdio MCP."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adatait 100% helyben, az eszközön tárolja SQLite és stdio MCP segítségével."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantiene i tuoi dati al 100% in locale sul dispositivo tramite SQLite e stdio MCP."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saugo jūsų duomenis 100% lokaliai įrenginyje per SQLite ir stdio MCP."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glabā jūsu datus 100% lokāli ierīcē, izmantojot SQLite un stdio MCP."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iżomm id-data tiegħek 100% lokali fuq it-tagħmir permezz ta’ SQLite u stdio MCP."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Houdt je gegevens 100% lokaal op het apparaat via SQLite en stdio MCP."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przechowuje Twoje dane w 100% lokalnie na urządzeniu za pomocą SQLite i stdio MCP."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantém os seus dados 100% locais no dispositivo através de SQLite e stdio MCP."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Păstrează datele tale 100% local pe dispozitiv prin SQLite și stdio MCP."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хранит ваши данные на 100% локально на устройстве через SQLite и stdio MCP."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uchováva vaše údaje 100% lokálne v zariadení cez SQLite a stdio MCP."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohranja vaše podatke 100% lokalno v napravi prek SQLite in stdio MCP."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Håller dina data 100% lokalt på enheten via SQLite och stdio MCP."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зберігає ваші дані на 100% локально на пристрої через SQLite та stdio MCP."
+          }
+        }
+      }
+    },
     "Key": {
       "localizations": {
         "bg": {
@@ -22805,6 +25479,304 @@
           "stringUnit": {
             "state": "translated",
             "value": "Клавіша"
+          }
+        }
+      }
+    },
+    "Labs": {
+      "comment": "Settings tab title.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лаборатория"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratoř"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorium"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labor"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εργαστήριο"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorio"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labor"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labo"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorij"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labor"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorio"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorija"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorija"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorju"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labs"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorium"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratório"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laborator"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лаборатория"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratórium"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laboratorij"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labb"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лабораторія"
+          }
+        }
+      }
+    },
+    "Language": {
+      "comment": "Label for the Cohere Transcribe 2.0 language picker.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Език"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jazyk"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprog"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprache"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Γλώσσα"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keel"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kieli"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langue"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jezik"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyelv"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lingua"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalba"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valoda"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lingwa"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taal"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Język"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limbă"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Язык"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jazyk"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jezik"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Språk"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мова"
           }
         }
       }
@@ -25195,6 +28167,154 @@
         }
       }
     },
+    "Local index": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локален индекс"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Místní index"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokalt indeks"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokaler Index"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Τοπικό ευρετήριο"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Índice local"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kohalik indeks"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paikallinen indeksi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Index local"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokalni indeks"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Helyi index"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indice locale"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vietinis indeksas"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokālais indekss"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indiċi lokali"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokale index"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokalny indeks"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Índice local"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Index local"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальный индекс"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokálny index"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokalni indeks"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokalt index"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальний індекс"
+          }
+        }
+      }
+    },
     "Local models not downloaded": {
       "comment": "Menu header note: the models are not on disk yet.",
       "localizations": {
@@ -26085,6 +29205,154 @@
           "stringUnit": {
             "state": "translated",
             "value": "Врахування регістру зберігає ваші великі літери точно. Скористайтеся •••, щоб імпортувати список (CSV або JSON) чи експортувати його як CSV."
+          }
+        }
+      }
+    },
+    "Meetings": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Срещи"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schůzky"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Møder"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meetings"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Συσκέψεις"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reuniones"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Koosolekud"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kokoukset"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réunions"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sastanci"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Értekezletek"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riunioni"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Susitikimai"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sanāksmes"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laqgħat"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vergaderingen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotkania"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reuniões"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Întâlniri"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встречи"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stretnutia"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sestanki"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Möten"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зустрічі"
           }
         }
       }
@@ -27873,6 +31141,303 @@
           "stringUnit": {
             "state": "translated",
             "value": "Моделі не готові"
+          }
+        }
+      }
+    },
+    "Modules": {
+      "comment": "Settings tab title.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модули"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduly"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduler"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Module"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ενότητες"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Módulos"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moodulid"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduulit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduli"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modulok"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduli"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduliai"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduļi"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduli"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduły"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Módulos"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Module"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модули"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduly"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduli"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moduler"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модулі"
+          }
+        }
+      }
+    },
+    "More options for %@": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Още опции за %@"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Další možnosti pro %@"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flere muligheder for %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Optionen für %@"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Περισσότερες επιλογές για %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más opciones para %@"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rohkem valikuid rakendusele %@"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lisäasetukset kohteelle %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus d’options pour %@"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Više opcija za %@"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "További beállítások: %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altre opzioni per %@"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daugiau parinkčių: %@"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vairāk opciju: %@"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktar għażliet għal %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meer opties voor %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Więcej opcji dla %@"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais opções para %@"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mai multe opțiuni pentru %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другие параметры для %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ďalšie možnosti pre %@"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Več možnosti za %@"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fler alternativ för %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Більше параметрів для %@"
           }
         }
       }
@@ -31153,6 +34718,154 @@
         }
       }
     },
+    "Open Dictionary": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отвори Речник"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otevřít Slovník"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Åbn Ordbog"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wörterbuch öffnen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Άνοιγμα Λεξικού"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Diccionario"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ava Sõnastik"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avaa Sanasto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir Dictionnaire"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otvori Rječnik"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szótár megnyitása"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri Dizionario"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atidaryti Žodyną"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atvērt Vārdnīcu"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iftaħ Dizzjunarju"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Woordenboek"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otwórz Słownik"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Dicionário"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deschide Dicționar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть Словарь"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otvoriť Slovník"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odpri Slovar"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öppna Ordlista"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відкрити Словник"
+          }
+        }
+      }
+    },
     "Open Settings": {
       "comment": "Button in the dictation overlay that opens System Settings.",
       "localizations": {
@@ -31745,6 +35458,155 @@
           "stringUnit": {
             "state": "translated",
             "value": "Відкриється у вашому браузері"
+          }
+        }
+      }
+    },
+    "Optional modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.": {
+      "comment": "Footer under the Modules section in Settings › Modules.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Допълнителните модули са изключени по подразбиране. Включете тези, които искате да се показват в лентата с менюта и да активирате техните клавишни комбинации. Изключването на модул запазва файловете ви на диска."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volitelné moduly jsou ve výchozím nastavení vypnuté. Zapněte ty, které chcete zobrazit v řádku nabídek a aktivovat jejich zkratky. Vypnutím modulu zůstanou uložené soubory na disku."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valgfrie moduler er slået fra som standard. Slå dem til, som du vil vise i menulinjen og aktivere genveje for. Når du slår et modul fra, beholdes dine gemte filer på disken."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optionale Module sind standardmäßig deaktiviert. Aktivieren Sie die gewünschten Module, um sie in der Menüleiste anzuzeigen und ihre Kurzbefehle einzuschalten. Beim Deaktivieren bleiben Ihre gespeicherten Dateien auf dem Datenträger erhalten."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Οι προαιρετικές ενότητες είναι απενεργοποιημένες από προεπιλογή. Ενεργοποιήστε όσες θέλετε να εμφανίζονται στη γραμμή μενού και να ενεργοποιούνται οι συντομεύσεις τους. Η απενεργοποίηση μιας ενότητας διατηρεί τα αποθηκευμένα αρχεία σας στον δίσκο."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los módulos opcionales están desactivados de forma predeterminada. Activa los que quieras mostrar en la barra de menús y habilitar sus atajos. Al desactivar un módulo se conservan tus archivos guardados en el disco."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valikulised moodulid on vaikimisi välja lülitatud. Lülita sisse need, mida soovid menüüribal näha ja mille otseteid kasutada. Mooduli väljalülitamisel jäävad salvestatud failid kettale alles."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valinnaiset moduulit ovat oletuksena pois päältä. Ota käyttöön ne, jotka haluat näkyviin valikkoriville ja joiden pikanäppäimet haluat käyttöön. Moduulin poistaminen käytöstä säilyttää tallennetut tiedostot levyllä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les modules optionnels sont désactivés par défaut. Activez ceux que vous souhaitez afficher dans la barre des menus et dont vous voulez activer les raccourcis. Désactiver un module conserve vos fichiers enregistrés sur le disque."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodatni moduli zadano su isključeni. Uključite one koje želite prikazati na traci izbornika i aktivirati njihove prečace. Isključivanjem modula spremljene datoteke ostaju na disku."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az opcionális modulok alapértelmezés szerint ki vannak kapcsolva. Kapcsolja be azokat, amelyeket szeretne megjeleníteni a menüsorban, és aktiválni a billentyűparancsaikat. Egy modul kikapcsolása megtartja a mentett fájlokat a lemezen."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I moduli opzionali sono disattivati per impostazione predefinita. Attiva quelli che vuoi mostrare nella barra dei menu e di cui vuoi abilitare le scorciatoie. Disattivando un modulo, i file salvati restano sul disco."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papildomi moduliai pagal numatytuosius nustatymus yra išjungti. Įjunkite tuos, kuriuos norite matyti meniu juostoje ir naudoti jų sparčiuosius klavišus. Išjungus modulį, išsaugoti failai lieka diske."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Papildu moduļi pēc noklusējuma ir izslēgti. Ieslēdziet tos, kurus vēlaties redzēt izvēļņu joslā un aktivizēt to īsinājumtaustiņus. Izslēdzot moduli, saglabātie faili paliek diskā."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il-moduli opzjonali huma mitfija b’mod awtomatiku. Ixgħel dawk li trid turi fil-menu bar u attiva s-shortcuts tagħhom. Meta titfi modulu, il-fajls salvati tiegħek jibqgħu fuq id-diska."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optionele modules staan standaard uit. Schakel de modules in die je in de menubalk wilt tonen en waarvan je de sneltoetsen wilt gebruiken. Als je een module uitschakelt, blijven je opgeslagen bestanden op schijf bewaard."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opcjonalne moduły są domyślnie wyłączone. Włącz te, które chcesz widzieć na pasku menu i dla których chcesz aktywować skróty. Wyłączenie modułu zachowuje zapisane pliki na dysku."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os módulos opcionais estão desativados por predefinição. Ative os que quer mostrar na barra de menus e ativar os respetivos atalhos. Ao desativar um módulo, os seus ficheiros guardados permanecem no disco."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modulele opționale sunt dezactivate implicit. Activați-le pe cele pe care doriți să le afișați în bara de meniuri și să le activați scurtăturile. Dezactivarea unui modul păstrează fișierele salvate pe disc."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дополнительные модули по умолчанию отключены. Включите те, которые хотите видеть в строке меню и для которых хотите активировать сочетания клавиш. При отключении модуля сохранённые файлы остаются на диске."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voliteľné moduly sú predvolene vypnuté. Zapnite tie, ktoré chcete zobraziť v lište ponúk a aktivovať ich skratky. Vypnutím modulu zostanú uložené súbory na disku."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izbirni moduli so privzeto izklopljeni. Vklopite tiste, ki jih želite prikazati v menijski vrstici in omogočiti njihove bližnjice. Izklop modula ohrani shranjene datoteke na disku."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valfria moduler är avstängda som standard. Aktivera dem du vill visa i menyraden och slå på kortkommandon för. När du stänger av en modul finns dina sparade filer kvar på skivan."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Додаткові модулі за замовчуванням вимкнено. Увімкніть ті, які хочете бачити в рядку меню та для яких хочете активувати комбінації клавіш. Вимкнення модуля зберігає ваші файли на диску."
           }
         }
       }
@@ -36519,6 +40381,154 @@
         }
       }
     },
+    "Privacy scope": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обхват на поверителност"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozsah soukromí"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privatlivsomfang"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datenschutzumfang"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εύρος απορρήτου"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcance de privacidad"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privaatsusulatus"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tietosuoja-alue"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Périmètre de confidentialité"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opseg privatnosti"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adatvédelmi hatókör"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambito privacy"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privatumo sritis"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privātuma tvērums"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamp ta’ privatezza"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacybereik"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zakres prywatności"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Âmbito de privacidade"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domeniu de confidențialitate"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Область конфиденциальности"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozsah súkromia"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obseg zasebnosti"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integritetsomfång"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обсяг приватності"
+          }
+        }
+      }
+    },
     "Private by design": {
       "comment": "Welcome screen feature card title.",
       "localizations": {
@@ -37115,151 +41125,299 @@
         }
       }
     },
-    "Queued. Starts after Parakeet.": {
+    "Queued. Starts after the speech model.": {
       "comment": "Model row note: this download waits for the speech model.",
       "localizations": {
         "bg": {
           "stringUnit": {
             "state": "translated",
-            "value": "На опашка. Започва след Parakeet."
+            "value": "На опашка. Започва след модела за разпознаване на реч."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ve frontě. Spustí se po Parakeetu."
+            "value": "Ve frontě. Spustí se po modelu pro přepis."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "I kø. Starter efter Parakeet."
+            "value": "I kø. Starter efter talemodellen."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Warteschlange. Startet nach Parakeet."
+            "value": "In Warteschlange. Startet nach dem Sprachmodell."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Σε αναμονή. Ξεκινά μετά το Parakeet."
+            "value": "Σε αναμονή. Ξεκινά μετά το μοντέλο ομιλίας."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En cola. Empieza después de Parakeet."
+            "value": "En cola. Empieza después del modelo de voz."
           }
         },
         "et": {
           "stringUnit": {
             "state": "translated",
-            "value": "Järjekorras. Algab pärast mudelit Parakeet."
+            "value": "Järjekorras. Algab pärast kõnemudelit."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jonossa. Alkaa Parakeetin jälkeen."
+            "value": "Jonossa. Alkaa puhemallin jälkeen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "En file d’attente. Démarre après Parakeet."
+            "value": "En file d’attente. Démarre après le modèle vocal."
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "U redu čekanja. Počinje nakon modela Parakeet."
+            "value": "U redu čekanja. Počinje nakon modela za prepoznavanje govora."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sorban áll. A Parakeet után indul."
+            "value": "Sorban áll. A beszédmodell után indul."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In coda. Inizia dopo Parakeet."
+            "value": "In coda. Inizia dopo il modello vocale."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eilėje. Prasidės po Parakeet."
+            "value": "Eilėje. Prasidės po kalbos modelio."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rindā. Sāksies pēc Parakeet."
+            "value": "Rindā. Sāksies pēc runas modeļa."
           }
         },
         "mt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fil-kju. Jibda wara Parakeet."
+            "value": "Fil-kju. Jibda wara l-mudell tad-diskors."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "In de wachtrij. Start na Parakeet."
+            "value": "In de wachtrij. Start na het spraakmodel."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "W kolejce. Zacznie się po Parakeet."
+            "value": "W kolejce. Zacznie się po modelu mowy."
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Em fila. Começa depois do Parakeet."
+            "value": "Em fila. Começa depois do modelo de voz."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "În așteptare. Începe după Parakeet."
+            "value": "În așteptare. Începe după modelul vocal."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "В очереди. Начнётся после Parakeet."
+            "value": "В очереди. Начнётся после модели распознавания речи."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "V poradí. Spustí sa po Parakeet."
+            "value": "V poradí. Spustí sa po modeli reči."
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "V čakalni vrsti. Začne se po Parakeet."
+            "value": "V čakalni vrsti. Začne se po modelu za govor."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "I kö. Startar efter Parakeet."
+            "value": "I kö. Startar efter talmodellen."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "У черзі. Почнеться після Parakeet."
+            "value": "У черзі. Почнеться після моделі мовлення."
+          }
+        }
+      }
+    },
+    "Quill notes": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бележки в Quill"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poznámky v Quill"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill-noter"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill-Notizen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Σημειώσεις Quill"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notas de Quill"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quilli märkmed"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill-muistiinpanot"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes Quill"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilješke u Quillu"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill-jegyzetek"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note di Quill"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill pastabos"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill piezīmes"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noti ta’ Quill"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill-notities"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notatki Quill"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notas do Quill"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note Quill"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заметки Quill"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poznámky v Quill"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapiski Quill"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quill-anteckningar"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нотатки Quill"
           }
         }
       }
@@ -37859,6 +42017,154 @@
         }
       }
     },
+    "Rebuild Index": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изгради индекса наново"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znovu sestavit index"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genopbyg indeks"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Index neu erstellen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αναδόμηση ευρετηρίου"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconstruir índice"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ehita indeks uuesti"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rakenna indeksi uudelleen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconstruire l’index"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponovno izgradi indeks"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Index újraépítése"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricostruisci indice"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perkurti indeksą"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pārbūvēt indeksu"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erġa’ ibni l-indiċi"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Index opnieuw opbouwen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przebuduj indeks"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconstruir índice"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconstruiește indexul"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пересобрать индекс"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znova zostaviť index"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znova zgradi indeks"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bygg om index"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перебудувати індекс"
+          }
+        }
+      }
+    },
     "Recent Dictations": {
       "comment": "Menu row that expands to list the last few dictations, each one copyable.",
       "localizations": {
@@ -38153,6 +42459,154 @@
           "stringUnit": {
             "state": "translated",
             "value": "Недавні диктування для копіювання з рядка меню. Зберігаються лише в пам’яті й забуваються, коли Corvanib закривається."
+          }
+        }
+      }
+    },
+    "Reconnect": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свържи отново"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znovu připojit"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forbind igen"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut verbinden"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Επανασύνδεση"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconectar"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ühenda uuesti"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yhdistä uudelleen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnecter"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponovno poveži"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Újracsatlakozás"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riconnetti"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijungti iš naujo"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Savienot vēlreiz"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erġa’ qabbad"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opnieuw verbinden"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połącz ponownie"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar a ligar"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconectează"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переподключить"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znova pripojiť"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znova poveži"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anslut igen"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підключити знову"
           }
         }
       }
@@ -44563,6 +49017,155 @@
         }
       }
     },
+    "Speech recognition by Cohere Labs (2.0 and Nano) · Apache 2.0": {
+      "comment": "Subtitle under Cohere Transcribe 2.0 in Settings › About.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разпознаване на реч от Cohere Labs (2.0 и Nano) · Apache 2.0"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozpoznávání řeči od Cohere Labs (2.0 a Nano) · Apache 2.0"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talegenkendelse fra Cohere Labs (2.0 og Nano) · Apache 2.0"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spracherkennung von Cohere Labs (2.0 und Nano) · Apache 2.0"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αναγνώριση ομιλίας από την Cohere Labs (2.0 και Nano) · Apache 2.0"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconocimiento de voz de Cohere Labs (2.0 y Nano) · Apache 2.0"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kõnetuvastus ettevõttelt Cohere Labs (2.0 ja Nano) · Apache 2.0"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puheentunnistus: Cohere Labs (2.0 ja Nano) · Apache 2.0"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnaissance vocale par Cohere Labs (2.0 et Nano) · Apache 2.0"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepoznavanje govora: Cohere Labs (2.0 i Nano) · Apache 2.0"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beszédfelismerés: Cohere Labs (2.0 és Nano) · Apache 2.0"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riconoscimento vocale di Cohere Labs (2.0 e Nano) · Apache 2.0"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalbos atpažinimas: „Cohere Labs“ (2.0 ir Nano) · Apache 2.0"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Labs runas atpazīšana (2.0 un Nano) · Apache 2.0"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rikonoxximent tad-diskors minn Cohere Labs (2.0 u Nano) · Apache 2.0"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spraakherkenning door Cohere Labs (2.0 en Nano) · Apache 2.0"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozpoznawanie mowy od Cohere Labs (2.0 i Nano) · Apache 2.0"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconhecimento de voz da Cohere Labs (2.0 e Nano) · Apache 2.0"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recunoaștere vocală de la Cohere Labs (2.0 și Nano) · Apache 2.0"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распознавание речи от Cohere Labs (2.0 и Nano) · Apache 2.0"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozpoznávanie reči od Cohere Labs (2.0 a Nano) · Apache 2.0"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepoznavanje govora Cohere Labs (2.0 in Nano) · Apache 2.0"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taligenkänning från Cohere Labs (2.0 och Nano) · Apache 2.0"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Розпізнавання мовлення від Cohere Labs (2.0 і Nano) · Apache 2.0"
+          }
+        }
+      }
+    },
     "Speech recognition by NVIDIA · CC BY 4.0": {
       "comment": "Subtitle of the Parakeet model row in About.",
       "localizations": {
@@ -47392,6 +51995,154 @@
         }
       }
     },
+    "Talon captures": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заснемания в Talon"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snímky v Talonu"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talon-skærmoptagelser"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talon-Aufnahmen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Καταγραφές Talon"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capturas de Talon"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taloni jäädvustused"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talon-kaappaukset"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captures Talon"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snimke u Talonu"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talon-képernyőképek"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Catture di Talon"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talon fiksavimai"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talon tvērumi"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qabdiet ta’ Talon"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talon-vastleggingen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zrzuty Talon"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capturas do Talon"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capturi Talon"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Снимки Talon"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snímky v Talone"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zajemi Talon"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talon-skärmbilder"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Знімки Talon"
+          }
+        }
+      }
+    },
     "Tap what Corvanib misheard": {
       "localizations": {
         "bg": {
@@ -47834,6 +52585,154 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ось і все. Corvanib запитає один раз і запам’ятає."
+          }
+        }
+      }
+    },
+    "The bundled MCP server binary was not found. Rebuild Corvanib to connect agents.": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вграденият изпълним файл на MCP сървъра не е намерен. Изградете Corvanib наново, за да свържете агенти."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vestavěný binární soubor serveru MCP nebyl nalezen. Pro připojení agentů znovu sestavte Corvanib."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den indbyggede MCP-serverfil blev ikke fundet. Genbyg Corvanib for at forbinde agenter."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die integrierte MCP-Server-Binärdatei wurde nicht gefunden. Erstellen Sie Corvanib neu, um Agenten zu verbinden."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το ενσωματωμένο εκτελέσιμο αρχείο του διακομιστή MCP δεν βρέθηκε. Αναδομήστε το Corvanib για να συνδέσετε πράκτορες."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró el binario integrado del servidor MCP. Recompila Corvanib para conectar agentes."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaasasolevat MCP-serveri käivitusfaili ei leitud. Agentide ühendamiseks ehita Corvanib uuesti."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sisäänrakennettua MCP-palvelintiedostoa ei löytynyt. Käännä Corvanib uudelleen agenttien yhdistämiseksi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le binaire intégré du serveur MCP est introuvable. Recompilez Corvanib pour connecter des agents."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ugrađena binarna datoteka MCP poslužitelja nije pronađena. Ponovno izgradite Corvanib za povezivanje agenata."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A beépített MCP-kiszolgáló bináris fájl nem található. Építse újra a Corvanibet az ügynökök csatlakoztatásához."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il binario integrato del server MCP non è stato trovato. Ricompila Corvanib per connettere gli agenti."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integruotas MCP serverio dvejetainis failas nerastas. Perkurkite Corvanib, kad prijungtumėte agentus."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iebūvētais MCP servera binārais fails netika atrasts. Pārbūvējiet Corvanib, lai savienotu aģentus."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il-fajl eżegwibbli integrat tas-server MCP ma nstabx. Erġa’ ibni Corvanib biex tqabbad l-aġenti."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Het meegeleverde binaire bestand van de MCP-server is niet gevonden. Bouw Corvanib opnieuw om agents te verbinden."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie znaleziono wbudowanego pliku binarnego serwera MCP. Przebuduj Corvanib, aby połączyć agentów."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O binário integrado do servidor MCP não foi encontrado. Recompile o Corvanib para ligar agentes."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fișierul binar integrat al serverului MCP nu a fost găsit. Recompilează Corvanib pentru a conecta agenți."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроенный бинарный файл сервера MCP не найден. Пересоберите Corvanib, чтобы подключить агентов."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vstavaný binárny súbor servera MCP sa nenašiel. Na pripojenie agentov znova zostavte Corvanib."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vgrajene binarne datoteke strežnika MCP ni bilo mogoče najti. Znova zgradite Corvanib za povezavo agentov."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den inbyggda MCP-serverfilen hittades inte. Bygg om Corvanib för att ansluta agenter."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вбудований виконуваний файл сервера MCP не знайдено. Перезберіть Corvanib, щоб підключити агентів."
           }
         }
       }
@@ -49178,6 +54077,155 @@
         }
       }
     },
+    "Transcript mode": {
+      "comment": "Label for choosing between Verbatim and Clean modes on Cohere Transcribe 2.0 models.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим на транскрипция"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Režim přepisu"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transskriptionstilstand"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkriptionsmodus"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Λειτουργία μεταγραφής"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo de transcripción"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkriptsioonirežiim"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puhtaaksikirjoitustila"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode de transcription"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Način prijepisa"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Átírási mód"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modalità di trascrizione"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkribavimo režimas"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkripcijas režīms"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod tat-traskrizzjoni"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcriptiemodus"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb transkrypcji"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo de transcrição"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod de transcriere"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим расшифровки"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Režim prepisu"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Način prepisa"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkriberingsläge"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим розшифрування"
+          }
+        }
+      }
+    },
     "Turn on": {
       "comment": "Label in the illustration of System Settings, next to the app the user must switch on.",
       "localizations": {
@@ -49768,6 +54816,154 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вирізати з пам’яті в режимі очікування"
+          }
+        }
+      }
+    },
+    "Update": {
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Актуализирай"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualizovat"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opdater"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisieren"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ενημέρωση"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizar"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uuenda"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Päivitä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre à jour"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ažuriraj"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frissítés"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atnaujinti"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atjaunināt"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aġġorna"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bijwerken"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualizuj"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizează"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualizovať"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posodobi"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uppdatera"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оновити"
           }
         }
       }
@@ -50363,6 +55559,304 @@
           "stringUnit": {
             "state": "translated",
             "value": "Використати"
+          }
+        }
+      }
+    },
+    "Verbatim": {
+      "comment": "Cohere transcript mode that keeps filler words and repetitions as spoken.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дословен"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovný"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordret"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wörtlich"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Κατά λέξη"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal"
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sõnasõnaline"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sanatarkka"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbatim"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovni"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szó szerinti"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alla lettera"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pažodinis"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burtisks"
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kelma b’kelma"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letterlijk"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosłowny"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дословный"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovný"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dobeseden"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordagrant"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дослівний"
+          }
+        }
+      }
+    },
+    "Verbatim keeps filler words and repetitions as spoken. Works best alongside Corvanib Clean-up.": {
+      "comment": "Explanation under Transcript mode when Verbatim is selected.",
+      "localizations": {
+        "bg": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дословният режим запазва паразитните думи и повторенията точно както са казани. Работи най-добре с Изчистване в Corvanib."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovný režim zachovává výplňková slova a opakování přesně tak, jak zazněla. Nejlépe funguje s funkcí Úprava v Corvanib."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordret bevarer fyldord og gentagelser præcis som talt. Fungerer bedst sammen med Oprydning i Corvanib."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wörtlich behält Füllwörter und Wiederholungen wie gesprochen bei. Funktioniert am besten zusammen mit der Corvanib-Bereinigung."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η Κατά λέξη λειτουργία διατηρεί λέξεις γεμίσματος και επαναλήψεις όπως ειπώθηκαν. Λειτουργεί καλύτερα μαζί με τον Καθαρισμό του Corvanib."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal conserva las muletillas y repeticiones tal como se dijeron. Funciona mejor junto con la Limpieza de Corvanib."
+          }
+        },
+        "et": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sõnasõnaline režiim säilitab täitesõnad ja kordused täpselt nii, nagu öeldi. Töötab kõige paremini koos Corvanibi korrastamisega."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sanatarkka säilyttää täytesanat ja toistot sellaisinaan. Toimii parhaiten Corvanibin Siistinnän kanssa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbatim conserve les tics de langage et répétitions tels que prononcés. Fonctionne au mieux avec le Nettoyage de Corvanib."
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovni način čuva poštapalice i ponavljanja točno kako su izgovoreni. Najbolje radi uz Čišćenje u Corvanibu."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Szó szerinti mód megtartja a töltelékszavakat és ismétléseket. A Corvanib Tisztítás funkciójával működik a legjobban."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alla lettera mantiene intercalari e ripetizioni così come pronunciati. Funziona al meglio insieme alla Pulizia di Corvanib."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pažodinis režimas išlaiko pertarų žodžius ir pasikartojimus taip, kaip pasakyta. Geriausiai veikia su „Corvanib“ valymu."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burtiskais režīms saglabā liekvārdus un atkārtojumus tieši tā, kā teikts. Vislabāk darbojas kopā ar Corvanib sakārtošanu."
+          }
+        },
+        "mt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kelma b’kelma jżomm il-kliem żejjed u r-ripetizzjonijiet kif intqalu. Jaħdem l-aħjar mat-Tindif ta’ Corvanib."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letterlijk behoudt stopwoorden en herhalingen zoals uitgesproken. Werkt het best samen met Opschonen van Corvanib."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb Dosłowny zachowuje wtrącenia i powtórzenia dokładnie tak, jak zostały wypowiedziane. Najlepiej działa z Korektą Corvanib."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal mantém as palavras de preenchimento e repetições tal como foram ditas. Funciona melhor com a Limpeza do Corvanib."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul Literal păstrează cuvintele de umplutură și repetițiile așa cum au fost rostite. Funcționează cel mai bine cu Curățarea Corvanib."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дословный режим сохраняет слова-паразиты и повторы как сказано. Лучше всего работает вместе с Очисткой Corvanib."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doslovný režim zachováva výplňkové slová a opakovania tak, ako odzneli. Najlepšie funguje s Úpravou v Corvanib."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dobeseden način ohrani mašila in ponavljanja tako, kot so bila izgovorjena. Najbolje deluje skupaj s Čiščenjem Corvanib."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordagrant behåller fyllnadsord och upprepningar precis som de sägs. Fungerar bäst tillsammans med Corvanibs Städning."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дослівний режим зберігає слова-паразити й повтори як сказано. Найкраще працює разом із Очищенням Corvanib."
           }
         }
       }

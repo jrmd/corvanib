@@ -18,5 +18,12 @@ APP="$DERIVED/Build/Products/Debug/Corvanib (dev).app"
 # Quit a running dev build first; the released Corvanib has a different process name and is left alone.
 pkill -x 'Corvanib \(dev\)' 2>/dev/null || true
 pkill -x 'Murmur \(dev\)' 2>/dev/null || true
+# Wait up to 3s for the previous instance to exit so LaunchServices does not return error -600.
+for _ in $(seq 1 30); do
+    if ! pgrep -x 'Corvanib \(dev\)' >/dev/null 2>&1 && ! pgrep -x 'Murmur \(dev\)' >/dev/null 2>&1; then
+        break
+    fi
+    sleep 0.1
+done
 open "$APP"
 echo "Launched $APP"

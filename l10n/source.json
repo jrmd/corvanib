@@ -167,6 +167,10 @@
       "comment": "Subtitle of the play-sounds toggle."
     },
     {
+      "key": "AI Agents (MCP)",
+      "comment": ""
+    },
+    {
       "key": "About",
       "comment": "Settings tab title."
     },
@@ -251,6 +255,10 @@
       "comment": "Setup footer: ask macOS for microphone access."
     },
     {
+      "key": "Allow agents to create Quill notes",
+      "comment": ""
+    },
+    {
       "key": "Allow the apps below to control your computer.",
       "comment": "Caption in the illustration of System Settings."
     },
@@ -265,6 +273,10 @@
     {
       "key": "Alternative shortcut",
       "comment": "Label of the optional second dictation shortcut recorder in Settings."
+    },
+    {
+      "key": "Automatic",
+      "comment": "Language picker option that lets the speech model detect the spoken language."
     },
     {
       "key": "Back",
@@ -305,6 +317,14 @@
     {
       "key": "Choose…",
       "comment": "Button that opens the custom clean-up model sheet."
+    },
+    {
+      "key": "Clean",
+      "comment": "Cohere transcript mode that removes filler words and repetitions during transcription."
+    },
+    {
+      "key": "Clean drops filler words and repetitions directly during transcription, across all 14 languages.",
+      "comment": "Explanation under Transcript mode when Clean is selected."
     },
     {
       "key": "Clean up dictation",
@@ -371,8 +391,28 @@
       "comment": "Tooltip on the shortcut recorder."
     },
     {
+      "key": "Cohere Labs speech recognition models (2.0 and Nano) · Apache 2.0",
+      "comment": "Description of Cohere Transcribe 2.0 in Acknowledgements."
+    },
+    {
       "key": "Come back here. This window updates on its own.",
       "comment": "Setup step: the window refreshes once the permission is granted."
+    },
+    {
+      "key": "Connect",
+      "comment": ""
+    },
+    {
+      "key": "Connect to AI Agents (MCP)",
+      "comment": ""
+    },
+    {
+      "key": "Connected",
+      "comment": ""
+    },
+    {
+      "key": "Connected agents",
+      "comment": ""
     },
     {
       "key": "Continue",
@@ -392,6 +432,10 @@
     },
     {
       "key": "Copies what was said, before clean-up",
+      "comment": ""
+    },
+    {
+      "key": "Copy Config JSON",
       "comment": ""
     },
     {
@@ -487,12 +531,24 @@
       "comment": "Button in the menu that reveals the technical detail of a failure."
     },
     {
+      "key": "Detected",
+      "comment": ""
+    },
+    {
+      "key": "Detects the language automatically, or pick one of the 14 supported languages.",
+      "comment": "Explanation under Language in Settings for Cohere Transcribe 2.0 models."
+    },
+    {
       "key": "Diagnostic log",
       "comment": "Label of the button that exports a private log of what Corvanib was doing, to send when the app crashes."
     },
     {
       "key": "Diagnostics",
       "comment": "Section header in About, above the button that exports the diagnostic log."
+    },
+    {
+      "key": "Dictation Log is off — turn it on in Dictionary to index future dictations.",
+      "comment": ""
     },
     {
       "key": "Dictation failed",
@@ -507,12 +563,20 @@
       "comment": "Label of the dictation shortcut recorder."
     },
     {
+      "key": "Dictations",
+      "comment": ""
+    },
+    {
       "key": "Dictionary",
       "comment": "Settings tab title."
     },
     {
       "key": "Discard the current dictation",
       "comment": "Subtitle under the Stop Dictation menu item."
+    },
+    {
+      "key": "Disconnect",
+      "comment": ""
     },
     {
       "key": "Done",
@@ -565,6 +629,10 @@
     {
       "key": "Experimental",
       "comment": "Update channel option and badge for early test builds."
+    },
+    {
+      "key": "Experimental modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.",
+      "comment": "Footer under the Labs section in Settings › Labs."
     },
     {
       "key": "Export local app events and crash summaries to help diagnose a problem. You choose whether to share the file.",
@@ -715,8 +783,20 @@
       "comment": "Lead paragraph on the input monitoring step."
     },
     {
+      "key": "Keeps your data 100% local on-device via SQLite and stdio MCP.",
+      "comment": ""
+    },
+    {
       "key": "Key",
       "comment": ""
+    },
+    {
+      "key": "Labs",
+      "comment": "Settings tab title."
+    },
+    {
+      "key": "Language",
+      "comment": "Label for the Cohere Transcribe 2.0 language picker."
     },
     {
       "key": "Last %lld dictations",
@@ -775,6 +855,10 @@
       "comment": "Overlay label while local models reload after being unloaded."
     },
     {
+      "key": "Local index",
+      "comment": ""
+    },
+    {
       "key": "Local models not downloaded",
       "comment": "Menu header note: the models are not on disk yet."
     },
@@ -797,6 +881,10 @@
     {
       "key": "Match case keeps your capitals exactly. Use ••• to import a list (CSV or JSON) or export it as CSV.",
       "comment": "Footnote of the dictionary tab."
+    },
+    {
+      "key": "Meetings",
+      "comment": ""
     },
     {
       "key": "Merge",
@@ -845,6 +933,14 @@
     {
       "key": "Models not ready",
       "comment": "Title of the dictation overlay when the models are still loading."
+    },
+    {
+      "key": "Modules",
+      "comment": "Settings tab title."
+    },
+    {
+      "key": "More options for %@",
+      "comment": ""
     },
     {
       "key": "Mouse Button %lld",
@@ -935,6 +1031,10 @@
       "comment": "Button in the dictation overlay that brings the app forward."
     },
     {
+      "key": "Open Dictionary",
+      "comment": ""
+    },
+    {
       "key": "Open Settings",
       "comment": "Button in the dictation overlay that opens System Settings."
     },
@@ -949,6 +1049,10 @@
     {
       "key": "Opens in your browser",
       "comment": "Accessibility hint on a link button."
+    },
+    {
+      "key": "Optional modules are off by default. Enable the ones you want to show them in the menu bar and turn on their shortcuts. Turning a module off keeps your saved files on disk.",
+      "comment": "Footer under the Modules section in Settings › Modules."
     },
     {
       "key": "Optional. Does the same as the shortcut above.",
@@ -1079,6 +1183,10 @@
       "comment": "Breadcrumb in the illustration of System Settings."
     },
     {
+      "key": "Privacy scope",
+      "comment": ""
+    },
+    {
       "key": "Private by design",
       "comment": "Welcome screen feature card title."
     },
@@ -1095,8 +1203,12 @@
       "comment": "Explanation of the Q8 version of Corvanib Clean 1.7B."
     },
     {
-      "key": "Queued. Starts after Parakeet.",
+      "key": "Queued. Starts after the speech model.",
       "comment": "Model row note: this download waits for the speech model."
+    },
+    {
+      "key": "Quill notes",
+      "comment": ""
     },
     {
       "key": "Quit Corvanib",
@@ -1115,12 +1227,20 @@
       "comment": "Status pill: the model is downloaded and ready to use."
     },
     {
+      "key": "Rebuild Index",
+      "comment": ""
+    },
+    {
       "key": "Recent Dictations",
       "comment": "Menu row that expands to list the last few dictations, each one copyable."
     },
     {
       "key": "Recent dictations to copy from the menu bar. Kept in memory only, and forgotten when Corvanib quits.",
       "comment": "Subtitle under the dictation history setting. Nothing is written to disk."
+    },
+    {
+      "key": "Reconnect",
+      "comment": ""
     },
     {
       "key": "Record shortcut",
@@ -1295,6 +1415,10 @@
       "comment": "Setup note. The placeholder is a total file size such as 1.5 GB."
     },
     {
+      "key": "Speech recognition by Cohere Labs (2.0 and Nano) · Apache 2.0",
+      "comment": "Subtitle under Cohere Transcribe 2.0 in Settings › About."
+    },
+    {
       "key": "Speech recognition by NVIDIA · CC BY 4.0",
       "comment": "Subtitle of the Parakeet model row in About."
     },
@@ -1371,6 +1495,10 @@
       "comment": "Label of the system prompt editor."
     },
     {
+      "key": "Talon captures",
+      "comment": ""
+    },
+    {
       "key": "Tap what Corvanib misheard",
       "comment": ""
     },
@@ -1381,6 +1509,10 @@
     {
       "key": "That’s it. Corvanib asks once and remembers.",
       "comment": "Setup step: the last instruction on the microphone step."
+    },
+    {
+      "key": "The bundled MCP server binary was not found. Rebuild Corvanib to connect agents.",
+      "comment": ""
     },
     {
       "key": "The chosen microphone isn’t connected, so Corvanib uses the system default.",
@@ -1419,6 +1551,10 @@
       "comment": "Overlay label while speech is being turned into text."
     },
     {
+      "key": "Transcript mode",
+      "comment": "Label for choosing between Verbatim and Clean modes on Cohere Transcribe 2.0 models."
+    },
+    {
       "key": "Turn on",
       "comment": "Label in the illustration of System Settings, next to the app the user must switch on."
     },
@@ -1432,6 +1568,10 @@
     },
     {
       "key": "Unload from memory when idle",
+      "comment": ""
+    },
+    {
+      "key": "Update",
       "comment": ""
     },
     {
@@ -1449,6 +1589,14 @@
     {
       "key": "Use",
       "comment": "Button on a model row that switches dictation to that model."
+    },
+    {
+      "key": "Verbatim",
+      "comment": "Cohere transcript mode that keeps filler words and repetitions as spoken."
+    },
+    {
+      "key": "Verbatim keeps filler words and repetitions as spoken. Works best alongside Corvanib Clean-up.",
+      "comment": "Explanation under Transcript mode when Verbatim is selected."
     },
     {
       "key": "Version",

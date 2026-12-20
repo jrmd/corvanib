@@ -4,6 +4,7 @@ options:
   developmentLanguage: en
   deploymentTarget:
     macOS: "26.0"
+    iOS: "26.0"
   createIntermediateGroups: true
   generateEmptyDirectories: true
 packages:
@@ -19,12 +20,58 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: Sources/Corvanib
+      - path: skills/corvanib-dictionary
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: Sparkle
         product: Sparkle
       - package: CorvanibCore
         product: CorvanibCore
+      - target: ConspiracyHelper
+        embed: false
+        link: false
+      - target: TalonHelper
+        embed: false
+        link: false
+      - target: QuillHelper
+        embed: false
+        link: false
+      - target: CorvanibMCP
+        embed: false
+        link: false
     postBuildScripts:
+      - name: Embed Dock helper apps
+        script: |
+          set -euo pipefail
+          HELPERS_DIR="${TARGET_BUILD_DIR}/${FULL_PRODUCT_NAME}/Contents/Helpers"
+          mkdir -p "$HELPERS_DIR"
+          for NAME in Conspiracy Talon Quill; do
+            SRC="${BUILT_PRODUCTS_DIR}/${NAME}.app"
+            DST="${HELPERS_DIR}/${NAME}.app"
+            if [ ! -d "$SRC" ]; then
+              echo "error: Missing built Dock helper bundle: $SRC" >&2
+              exit 1
+            fi
+            rm -rf "$DST"
+            ditto "$SRC" "$DST"
+          done
+        basedOnDependencyAnalysis: false
+      - name: Embed MCP helper binary
+        script: |
+          set -euo pipefail
+          HELPERS_DIR="${TARGET_BUILD_DIR}/${FULL_PRODUCT_NAME}/Contents/Helpers"
+          mkdir -p "$HELPERS_DIR"
+          SRC="${BUILT_PRODUCTS_DIR}/corvanib-mcp"
+          DST="${HELPERS_DIR}/corvanib-mcp"
+          if [ ! -f "$SRC" ]; then
+            echo "error: Missing built MCP helper binary: $SRC" >&2
+            exit 1
+          fi
+          rm -f "$DST"
+          ditto "$SRC" "$DST"
+          chmod +x "$DST"
+        basedOnDependencyAnalysis: false
       - name: Strip llama development headers from embedded framework
         script: |
           FRAMEWORK_PATH="${TARGET_BUILD_DIR}/${FULL_PRODUCT_NAME}/Contents/Frameworks/llama.framework/Versions/A"
@@ -66,11 +113,185 @@ targets:
           PRODUCT_NAME: "Corvanib (dev)"
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          GCC_OPTIMIZATION_LEVEL: s
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+  ConspiracyHelper:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/CorvanibDockHelper/main.swift
+      - path: Sources/CorvanibDockHelper/Icons/Conspiracy.icns
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Conspiracy
+        PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.conspiracy
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_FILE: Sources/CorvanibDockHelper/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: DQG6RVCCWV
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        ARCHS: arm64
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.conspiracy.dev
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+  TalonHelper:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/CorvanibDockHelper/main.swift
+      - path: Sources/CorvanibDockHelper/Icons/Talon.icns
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Talon
+        PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.talon
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_FILE: Sources/CorvanibDockHelper/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: DQG6RVCCWV
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        ARCHS: arm64
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.talon.dev
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+  QuillHelper:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/CorvanibDockHelper/main.swift
+      - path: Sources/CorvanibDockHelper/Icons/Quill.icns
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Quill
+        PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.quill
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_FILE: Sources/CorvanibDockHelper/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: DQG6RVCCWV
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        ARCHS: arm64
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.quill.dev
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+  CorvanibMCP:
+    type: tool
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/CorvanibMCP
+    dependencies:
+      - package: CorvanibCore
+        product: CorvanibCore
+    settings:
+      base:
+        PRODUCT_NAME: corvanib-mcp
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: DQG6RVCCWV
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        ARCHS: arm64
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+  CorvanibIOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/QuillIOS
+    dependencies:
+      - package: CorvanibCore
+        product: CorvanibCore
+    settings:
+      base:
+        PRODUCT_NAME: Corvanib
+        PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.corvanib.ios
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        INFOPLIST_FILE: Sources/QuillIOS/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        DEVELOPMENT_TEAM: DQG6RVCCWV
+        CODE_SIGN_STYLE: Automatic
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.corvanib.ios.dev
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          DEAD_CODE_STRIPPING: YES
+          GCC_OPTIMIZATION_LEVEL: s
 schemes:
   Corvanib:
     build:
       targets:
         Corvanib: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  "Corvanib iOS":
+    build:
+      targets:
+        CorvanibIOS: all
     run:
       config: Debug
     archive:

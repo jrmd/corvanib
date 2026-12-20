@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(llama)
 import llama
+#endif
 
 public protocol TextTidying: Sendable {
     func prepare() async throws
@@ -8,6 +10,8 @@ public protocol TextTidying: Sendable {
     /// Downloads and verifies the model file on disk without loading it into memory.
     func download(progress: @escaping @Sendable (Double) -> Void) async throws
     func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String
+    /// Cleans up `text` with optional UTF-16 offsets marking softened streaming chunk boundaries.
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int]) async throws -> String
     /// Frees the model's memory (used before its file is removed).
     func unload() async
 }
@@ -18,6 +22,9 @@ public extension TextTidying {
     func prepare(progress: @escaping @Sendable (Double) -> Void) async throws { try await prepare() }
     func download(progress: @escaping @Sendable (Double) -> Void) async throws { try await prepare(progress: progress) }
     func tidy(_ text: String, dictionary: [DictionaryEntry]) async throws -> String { try await tidy(text, dictionary: dictionary, level: .balanced) }
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int]) async throws -> String {
+        try await tidy(text, dictionary: dictionary, level: level)
+    }
     func unload() async {}
 }
 
@@ -66,7 +73,7 @@ public enum TidyPrompt {
         var seen = Set<String>()
         var terms: [String] = []
         var used = 0
-        for entry in dictionary where entry.enabled && !entry.replacement.isEmpty {
+        for entry in dictionary where entry.enabled && !entry.isSnippet && !entry.replacement.isEmpty {
             let term = entry.replacement
             guard seen.insert(term).inserted else { continue }
             let added = term.count + (terms.isEmpty ? 0 : 2)
@@ -84,7 +91,7 @@ public enum TidyPrompt {
         maxOverhead: Int = Limits.maxPromptTokens - Limits.minPromptTokens,
         overhead: ([DictionaryEntry]) -> Int
     ) -> [DictionaryEntry] {
-        let enabled = dictionary.filter { $0.enabled && !$0.replacement.isEmpty }
+        let enabled = dictionary.filter { $0.enabled && !$0.isSnippet && !$0.replacement.isEmpty }
         guard !enabled.isEmpty else { return [] }
         if overhead(enabled) <= maxOverhead { return enabled }
         guard overhead([]) <= maxOverhead else { return [] }
@@ -215,8 +222,8 @@ public enum TidyPrompt {
 
     static func segments(model: CleanupModel, text: String, dictionary: [DictionaryEntry], level: CleanupLevel) -> [Segment] {
         switch model {
-        case .corvanibCleanV2: corvanibCleanV2Segments(text: text, dictionary: dictionary)
         case .corvanibClean1_7B, .corvanibClean1_7BQ4: corvanibClean1_7BSegments(text: text, dictionary: dictionary)
+        case .corvanibCleanV2, .corvanibTagger68M, .corvanibTagger32M: corvanibCleanV2Segments(text: text, dictionary: dictionary)
         case .corvanibClean: corvanibCleanSegments(text: text, dictionary: dictionary)
         case .custom: customSegments(text: text, dictionary: dictionary, template: nil)
         }
@@ -250,6 +257,7 @@ public enum TidyPrompt {
     /// Renders system + user through a model's own chat template. nil when llama.cpp does not recognise the template
     /// (it supports a fixed list of formats, not arbitrary Jinja), so callers can fall back to ChatML.
     static func applyChatTemplate(_ template: String, system: String, user: String) -> String? {
+        #if canImport(llama)
         system.withCString { systemContent in
             user.withCString { userContent in
                 "system".withCString { systemRole in
@@ -268,6 +276,9 @@ public enum TidyPrompt {
                 }
             }
         }
+        #else
+        return nil
+        #endif
     }
 
     /// The user's prompt in the model's own chat format. Thinking-capable templates get an empty think block, as with
@@ -423,20 +434,21 @@ enum CoreError: LocalizedError {
 }
 
 /// Bridges Swift task cancellation into blocking C inference loops running on a dedicated queue.
-private final class CancelFlag: @unchecked Sendable {
+final class CancelFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
     func cancel() { lock.withLock { cancelled = true } }
     var isCancelled: Bool { lock.withLock { cancelled } }
 }
 
+#if canImport(llama)
 /// Exclusive owner of llama.cpp's C handles (`model`, `context`, and `cachedPrefixTokens`).
 /// Every method runs on `LlamaTidier.worker`, so `unload()` can never free handles while `generate` is suspended on the actor.
 /// `deinit` runs only after the last `worker` closure referencing `self` exits.
-private final class LlamaRuntime: @unchecked Sendable {
-    private let cleanupModel: CleanupModel
+final class LlamaRuntime: @unchecked Sendable {
+    let cleanupModel: CleanupModel
     private let modelURL: URL
-    private var model: OpaquePointer?
+    private(set) var model: OpaquePointer?
     private var context: OpaquePointer?
     private var cachedPrefixTokens: [llama_token] = []
 
@@ -523,7 +535,7 @@ private final class LlamaRuntime: @unchecked Sendable {
         return output
     }
 
-    private func tokenize(_ segments: [TidyPrompt.Segment], vocab: OpaquePointer, isStart: Bool = true) -> [llama_token] {
+    func tokenize(_ segments: [TidyPrompt.Segment], vocab: OpaquePointer, isStart: Bool = true) -> [llama_token] {
         var tokens: [llama_token] = []
         for segment in segments where !segment.text.isEmpty {
             let addSpecial = isStart && tokens.isEmpty
@@ -558,7 +570,7 @@ private final class LlamaRuntime: @unchecked Sendable {
         if let context { llama_free(context); self.context = nil }
     }
 
-    private func generate(_ prompt: [llama_token], prefixCount: Int, model: OpaquePointer, vocab: OpaquePointer, cancelFlag: CancelFlag) throws -> String {
+    func generate(_ prompt: [llama_token], prefixCount: Int, model: OpaquePointer, vocab: OpaquePointer, cancelFlag: CancelFlag, maxOutputTokens: Int? = nil, stripThinking: Bool? = nil) throws -> String {
         let context = try ensureContext(model)
         let shortName = cleanupModel.shortName
         let mem = llama_get_memory(context)
@@ -587,17 +599,25 @@ private final class LlamaRuntime: @unchecked Sendable {
         defer { llama_sampler_free(sampler) }
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy())
         var bytes = [UInt8](), ended = false
-        for _ in 0..<TidyPrompt.Limits.outputBudget(promptTokens: prompt.count) {
+        var piece = [CChar](repeating: 0, count: 256)
+        let budget = maxOutputTokens ?? TidyPrompt.Limits.outputBudget(promptTokens: prompt.count)
+        for step in 0..<budget {
             if cancelFlag.isCancelled { cachedPrefixTokens = []; throw CancellationError() }
             var token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { ended = true; break }
-            var piece = [CChar](repeating: 0, count: 256)
             var n = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false)
-            if n < 0 { piece = [CChar](repeating: 0, count: Int(-n)); n = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false) }
+            if n < 0 {
+                piece = [CChar](repeating: 0, count: Int(-n))
+                n = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false)
+            }
             guard n >= 0 else { discardContext(); throw CoreError.message("\(shortName) token decoding failed.") }
-            bytes.append(contentsOf: piece.prefix(Int(n)).map { UInt8(bitPattern: $0) })
+            if n > 0 {
+                piece.withUnsafeBytes { raw in
+                    bytes.append(contentsOf: raw.prefix(Int(n)))
+                }
+            }
             // A model that starts repeating a phrase consecutively is looping; fail cleanly so the raw transcript survives.
-            if TidyPrompt.isRepeating(bytes) {
+            if bytes.count >= 72 && (step & 3) == 0 && TidyPrompt.isRepeating(bytes) {
                 throw CoreError.message("\(shortName) started repeating itself.")
             }
             guard llama_decode(context, llama_batch_get_one(&token, 1)) == 0 else {
@@ -606,8 +626,11 @@ private final class LlamaRuntime: @unchecked Sendable {
                 throw CoreError.message("\(shortName) generation failed.")
             }
         }
+        if bytes.count >= 72 && TidyPrompt.isRepeating(bytes) {
+            throw CoreError.message("\(shortName) started repeating itself.")
+        }
         var output = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleanupModel == .custom { output = TidyPrompt.strippingThinking(output) }
+        if stripThinking ?? (cleanupModel == .custom) { output = TidyPrompt.strippingThinking(output) }
         if !ended {
             throw CoreError.message("\(shortName) output exceeded its token limit.")
         }
@@ -625,14 +648,14 @@ public actor LlamaTidier: TextTidying {
     private let worker = DispatchQueue(label: "corvanib.llama", qos: .userInitiated)
     private let runtime: LlamaRuntime
 
-    public init(model: CleanupModel = .corvanibCleanV2, modelURL: URL? = nil) {
+    public init(model: CleanupModel = .corvanibClean1_7B, modelURL: URL? = nil) {
         self.cleanupModel = model
         let resolvedURL = modelURL ?? model.url
         self.modelURL = resolvedURL
         self.runtime = LlamaRuntime(model: model, modelURL: resolvedURL)
     }
 
-    private func runOnWorker<T: Sendable>(_ body: @escaping @Sendable (LlamaRuntime, CancelFlag) throws -> T) async throws -> T {
+    func runOnWorker<T: Sendable>(_ body: @escaping @Sendable (LlamaRuntime, CancelFlag) throws -> T) async throws -> T {
         let runtime = self.runtime
         let flag = CancelFlag()
         if Task.isCancelled { throw CancellationError() }
@@ -691,3 +714,17 @@ public actor LlamaTidier: TextTidying {
         }
     }
 }
+#else
+/// Fallback tidier used on platforms without llama.cpp (e.g. iOS) if a GGUF cleanup model is ever selected.
+struct UnavailableTidier: TextTidying {
+    let model: CleanupModel
+
+    func prepare(progress: @escaping @Sendable (Double) -> Void) async throws {
+        throw CoreError.message("\(model.displayName) is not supported on this platform.")
+    }
+
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String {
+        throw CoreError.message("\(model.displayName) is not supported on this platform.")
+    }
+}
+#endif

@@ -15,6 +15,10 @@ public struct DictationError: LocalizedError, Equatable, Sendable {
         case modelChanged
         /// The operation was attempted in the wrong state.
         case busy
+        /// Voice Rewrite needs an installed local GGUF language model.
+        case rewriteModelUnavailable
+        /// Voice Rewrite was triggered without any text selected in the focused app.
+        case noSelectedText
         case other
     }
     public let kind: Kind

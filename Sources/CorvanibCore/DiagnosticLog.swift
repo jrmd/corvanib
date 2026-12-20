@@ -12,7 +12,7 @@ import Darwin
 /// marker file lives for the length of a session; if it is still there at the next launch, the previous run
 /// ended without a clean quit.
 public final class DiagnosticLog: @unchecked Sendable {
-    public enum Category: String { case app, settings, models, audio, pipeline, cleanup, insert, hotkey, crash }
+    public enum Category: String { case app, settings, models, audio, pipeline, cleanup, insert, hotkey, meeting, crash }
 
     public static let shared = DiagnosticLog()
     /// A log that has not begun a session ignores everything, so tests and previews never touch the real file.
@@ -76,7 +76,9 @@ public final class DiagnosticLog: @unchecked Sendable {
     // MARK: Writing
 
     public func log(_ category: Category, _ message: @autoclosure () -> String) {
-        guard isActive else { return }
+        lock.lock()
+        guard fd >= 0 else { lock.unlock(); return }
+        lock.unlock()
         let text = message()
         lock.lock(); defer { lock.unlock() }
         write(category.rawValue, text)
@@ -166,8 +168,12 @@ public final class DiagnosticLog: @unchecked Sendable {
     }
 
     public static var defaultCrashReportDirectories: [URL] {
+        #if os(macOS)
         let logs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports")
         return [logs, logs.appendingPathComponent("Retired")]
+        #else
+        return []
+        #endif
     }
 
     /// Apple IPS reports have a one-line JSON header followed by a separate JSON document.
@@ -219,19 +225,30 @@ public struct Scrubber: Sendable {
         let words = ([user] + fullName.split(whereSeparator: \.isWhitespace).map(String.init)).filter { $0.count >= 3 }
         names = words.isEmpty ? nil : try? NSRegularExpression(pattern: "\\b(?:" + Set(words).map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|") + ")\\b", options: .caseInsensitive)
     }
+    #if os(macOS)
     public static let current = Scrubber(home: NSHomeDirectory(), user: NSUserName(), fullName: NSFullUserName())
+    #else
+    public static let current = Scrubber(home: NSHomeDirectory(), user: "", fullName: "")
+    #endif
 
     public func scrub(_ text: String) -> String {
-        var result = home.count > 1 ? text.replacingOccurrences(of: home, with: "~") : text
+        var result = (home.count > 1 && text.contains(home)) ? text.replacingOccurrences(of: home, with: "~") : text
         // Emails first: a name pass would otherwise leave "<user>@example.com" behind.
-        result = Self.email.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "<email>")
+        if result.contains("@") {
+            result = Self.email.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "<email>")
+        }
         guard let names else { return result }
         return names.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "<user>")
     }
 
     /// One scrubbed line: newlines folded away so a message can never forge a second log entry, and a bounded length.
     public func oneLine(_ text: String) -> String {
-        let flat = scrub(text).replacingOccurrences(of: "\r\n", with: " ¶ ").replacingOccurrences(of: "\n", with: " ¶ ").replacingOccurrences(of: "\r", with: " ¶ ")
+        var flat = scrub(text)
+        if flat.contains("\n") || flat.contains("\r") {
+            flat = flat.replacingOccurrences(of: "\r\n", with: " ¶ ")
+                .replacingOccurrences(of: "\n", with: " ¶ ")
+                .replacingOccurrences(of: "\r", with: " ¶ ")
+        }
         return flat.count > Self.maxLineLength ? String(flat.prefix(Self.maxLineLength)) + "…" : flat
     }
 }
@@ -243,12 +260,19 @@ extension DiagnosticLog {
     public static func systemHeader(appSummary: String) -> [String] {
         let info = ProcessInfo.processInfo
         let memoryGB = Double(info.physicalMemory) / 1_073_741_824
+        #if os(macOS)
+        let osLine = "macOS: \(info.operatingSystemVersionString)"
+        let audioLine = "audio: \(AudioDevices.summary())"
+        #else
+        let osLine = "iOS: \(info.operatingSystemVersionString)"
+        let audioLine = "audio: \(MicrophoneInput.currentRouteSummary())"
+        #endif
         return [
             "app: \(appSummary)",
-            "macOS: \(info.operatingSystemVersionString)",
+            osLine,
             "hardware: \(sysctlString("hw.model") ?? "?") · \(sysctlString("machdep.cpu.brand_string") ?? "?") · \(info.processorCount) cores · \(String(format: "%.0f", memoryGB)) GB",
             "low power mode: \(info.isLowPowerModeEnabled) · thermal: \(info.thermalState.label)",
-            "audio: \(AudioDevices.summary())",
+            audioLine,
         ]
     }
 

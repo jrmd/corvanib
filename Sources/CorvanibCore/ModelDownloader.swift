@@ -122,6 +122,75 @@ public final class ModelDownloader: @unchecked Sendable {
         }
     }
 
+    /// Downloads a `.zip` bundle (such as a Core ML tagger archive), verifies SHA-256 and ZIP magic,
+    /// extracts it to a staging folder with `/usr/bin/ditto`, and moves it atomically to `destinationDirectory`.
+    public func downloadZipBundle(from url: URL, to destinationDirectory: URL, expectedSHA256: String? = nil, progress: ProgressHandler? = nil) async throws {
+        defer { session.finishTasksAndInvalidate() }
+        try Task.checkCancellation()
+        let parent = destinationDirectory.deletingLastPathComponent()
+        try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+        let zipDest = parent.appendingPathComponent(destinationDirectory.lastPathComponent + ".zip")
+        let partURL = Self.partURL(for: zipDest)
+        let etagURL = Self.etagURL(for: partURL)
+        let hasTrustedDigest = !(expectedSHA256 ?? "").isEmpty
+        DiagnosticLog.log(.models, "zip download begin (resuming from \(fileSize(partURL) / 1_048_576) MB)")
+        do {
+            try await transfer(from: url, to: partURL, etagURL: etagURL, hasTrustedDigest: hasTrustedDigest, progress: progress, mayRestart: true)
+            try verifyZip(partURL, etagURL: etagURL, expectedSHA256: expectedSHA256, name: zipDest.lastPathComponent)
+        } catch { DiagnosticLog.log(.models, "zip download failed: \(DiagnosticLog.describe(error))"); throw error }
+        try? fileManager.removeItem(at: etagURL)
+
+        let staging = parent.appendingPathComponent(".\(destinationDirectory.lastPathComponent)-staging-\(UUID().uuidString)")
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer {
+            try? fileManager.removeItem(at: staging)
+            try? fileManager.removeItem(at: partURL)
+        }
+        try extractZip(partURL, to: staging)
+        if fileManager.fileExists(atPath: destinationDirectory.path) {
+            try fileManager.removeItem(at: destinationDirectory)
+        }
+        try fileManager.moveItem(at: staging, to: destinationDirectory)
+        DiagnosticLog.log(.models, "zip bundle installed at \(destinationDirectory.lastPathComponent)")
+    }
+
+    private func verifyZip(_ url: URL, etagURL: URL, expectedSHA256: String?, name: String) throws {
+        if let expected = expectedSHA256?.lowercased(), !expected.isEmpty {
+            guard let actual = try? Self.sha256(of: url), actual == expected else {
+                try? fileManager.removeItem(at: url)
+                try? fileManager.removeItem(at: etagURL)
+                throw CoreError.message("\(name) failed its integrity check, so it was deleted. Try downloading it again.")
+            }
+        }
+        guard Self.isZip(url) else {
+            try? fileManager.removeItem(at: url)
+            try? fileManager.removeItem(at: etagURL)
+            throw CoreError.message("\(name) is not a valid zip archive.")
+        }
+    }
+
+    private func extractZip(_ zipURL: URL, to destination: URL) throws {
+        #if os(macOS)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        process.arguments = ["-x", "-k", zipURL.path, destination.path]
+        let stderr = Pipe()
+        process.standardError = stderr
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let errText = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "unknown error"
+            throw CoreError.message("Could not extract clean-up bundle: \(errText.trimmingCharacters(in: .whitespacesAndNewlines))")
+        }
+        #else
+        do {
+            try ZipExtractor.extract(zipURL: zipURL, to: destination, fileManager: fileManager)
+        } catch {
+            throw CoreError.message("Could not extract clean-up bundle: \(error.localizedDescription)")
+        }
+        #endif
+    }
+
     /// Streams the file through SHA-256 in 1 MB chunks, so a 1 GB model never has to fit in memory.
     static func sha256(of url: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
@@ -136,6 +205,13 @@ public final class ModelDownloader: @unchecked Sendable {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
         return (try? handle.read(upToCount: 4)) == Data("GGUF".utf8)
+    }
+
+    /// ZIP files start with PK\x03\x04.
+    static func isZip(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 4)) == Data([0x50, 0x4B, 0x03, 0x04])
     }
 
     /// `URL.resourceValues` caches, which would report a stale size after the `.part` file is deleted.

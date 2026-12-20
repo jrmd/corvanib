@@ -10,6 +10,12 @@ public final class AppStorage: @unchecked Sendable {
     public static let devFolderName = "Corvanib (dev)"
     public static let legacyFolderName = "Murmur"
     public static let legacyDevFolderName = "Murmur (dev)"
+    public static let meetingsFolderName = "Corvanib Meetings"
+    public static let devMeetingsFolderName = "Corvanib Meetings (dev)"
+    public static let notesFolderName = "Corvanib Notes"
+    public static let devNotesFolderName = "Corvanib Notes (dev)"
+    public static let syncFolderName = "Corvanib Sync"
+    public static let devSyncFolderName = "Corvanib Sync (dev)"
 
     /// Legacy local GGUF file names mapped to their current Corvanib names.
     public static let legacyModelFileNames: [(legacy: String, current: String)] = [
@@ -93,6 +99,84 @@ public final class AppStorage: @unchecked Sendable {
         }
         if let resolvedSharedDirectory { return resolvedSharedDirectory }
         return migrateLocked(isDev: false).sharedDirectory
+    }
+
+    /// Folder holding `stats.json` (separate for Debug builds, matching `dictionary.json`).
+    public func statsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        dictionaryDirectory(isDev: isDev)
+    }
+
+    /// File holding the opt-in local dictation JSONL log (separate for Debug builds, matching `dictionary.json`).
+    public func dictationLogURL(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        dictionaryDirectory(isDev: isDev).appendingPathComponent("dictation-log.jsonl")
+    }
+
+    /// Local SQLite context index (WAL + FTS5) for MCP/agent integration (separate for Debug builds).
+    public func contextIndexURL(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        dictionaryDirectory(isDev: isDev).appendingPathComponent("context-index.sqlite")
+    }
+
+    /// Privacy and scope configuration for local MCP agent access (separate for Debug builds).
+    public func mcpConfigURL(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        dictionaryDirectory(isDev: isDev).appendingPathComponent("mcp-config.json")
+    }
+
+    /// Rolling PNG cache directory for Talon captures exposed to local MCP agents (separate for Debug builds).
+    public func talonCaptureCacheDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        dictionaryDirectory(isDev: isDev).appendingPathComponent("talon-captures", isDirectory: true)
+    }
+
+    /// Default user-visible folder for saved screenshots (`~/Pictures/Corvanib` or `Corvanib (dev)`).
+    public func defaultScreenshotsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        #if os(macOS)
+        let pictures = fileManager.urls(for: .picturesDirectory, in: .userDomainMask).first
+            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Pictures", isDirectory: true)
+        #else
+        let pictures = fileManager.urls(for: .picturesDirectory, in: .userDomainMask).first
+            ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
+        #endif
+        return pictures.appendingPathComponent(isDev ? Self.devFolderName : Self.folderName, isDirectory: true)
+    }
+
+    /// Default user-visible folder for saved Murder Mode meeting Markdown files.
+    public func defaultMeetingsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        let documents = userDocumentsDirectory()
+        return documents.appendingPathComponent(isDev ? Self.devMeetingsFolderName : Self.meetingsFolderName, isDirectory: true)
+    }
+
+    /// Default user-visible folder for saved Quill Markdown notes.
+    public func defaultNotesDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        let documents = userDocumentsDirectory()
+        return documents.appendingPathComponent(isDev ? Self.devNotesFolderName : Self.notesFolderName, isDirectory: true)
+    }
+
+    /// Default user-visible folder for Corvanib's local Git Sync repository (`~/Documents/Corvanib Sync`).
+    public func defaultSyncDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        let documents = userDocumentsDirectory()
+        return documents.appendingPathComponent(isDev ? Self.devSyncFolderName : Self.syncFolderName, isDirectory: true)
+    }
+
+    /// Temporary crash-recovery audio scratch directory under `~/Library/Caches/Corvanib`, deleted on save.
+    public func meetingScratchDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        #if os(macOS)
+        let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true)
+        #else
+        let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
+        #endif
+        return caches
+            .appendingPathComponent(Self.folderName, isDirectory: true)
+            .appendingPathComponent(isDev ? "murder-mode-active-dev" : "murder-mode-active", isDirectory: true)
+    }
+
+    private func userDocumentsDirectory() -> URL {
+        #if os(macOS)
+        return fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+        #else
+        return fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
+        #endif
     }
 
     private func migrateLocked(isDev: Bool) -> MigrationReport {

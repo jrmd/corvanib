@@ -92,7 +92,7 @@ final class TidyEngineTests: XCTestCase {
     }
 
     func testFormattedPromptsKeepAngleBracketsIntact() {
-        for model in [CleanupModel.corvanibCleanV2, .corvanibClean1_7B, .corvanibClean1_7BQ4, .corvanibClean] {
+        for model in [CleanupModel.corvanibClean1_7B, .corvanibClean1_7BQ4] {
             let formatted = TidyPrompt.formatted(model: model, text: "a < b", dictionary: [], level: .balanced)
             XCTAssertTrue(formatted.contains("a < b"))
             XCTAssertFalse(formatted.contains("\\u003c"))
@@ -208,7 +208,7 @@ final class TidyEngineTests: XCTestCase {
     }
 
     func testUnloadWaitsForInFlightWorkerOperationToFinish() async {
-        let tidier = LlamaTidier(model: .corvanibClean)
+        let tidier = LlamaTidier(model: .corvanibClean1_7B)
         let release = DispatchSemaphore(value: 0)
         let log = OrderLog()
         let entered = AsyncStream<Void>.makeStream()

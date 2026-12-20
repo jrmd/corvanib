@@ -38,6 +38,8 @@ struct OnboardingView: View {
     @State private var downloadStart: Date?
     /// When the clean-up model's own download started, so its row can show the same ETA as the speech row.
     @State private var cleanupStart: Date?
+    /// Remembered 68M vs 32M choice for Corvanib Clean Tagger while browsing options in onboarding.
+    @State private var preferredTaggerSize: CleanupTaggerSize
     /// Remembered Q8 vs Q4 choice for Corvanib Clean 1.7B while browsing options in onboarding.
     @State private var preferred17BQuant: CleanupQuantization
 
@@ -47,6 +49,7 @@ struct OnboardingView: View {
         let saved = UserDefaults.standard.object(forKey: "onboardingStep") as? Int
         let start = DebugPreview.step ?? (UserDefaults.standard.bool(forKey: "onboardingFinished") ? nil : saved) ?? Self.firstIncomplete(controller).rawValue
         _step = State(initialValue: SetupStep(rawValue: start) ?? .welcome)
+        _preferredTaggerSize = State(initialValue: controller.cleanupModel.taggerSize ?? .m68)
         _preferred17BQuant = State(initialValue: controller.cleanupModel.quantization ?? .q8)
     }
 
@@ -264,7 +267,7 @@ struct OnboardingView: View {
                             Text("Say something to check the level.").font(.system(size: 12.5)).foregroundStyle(OB.secondary)
                         }
                         Spacer()
-                        LevelBars(level: DebugPreview.state == "granted" ? 0.55 : controller.microphoneLevel, count: 14)
+                        MeteredLevelBars(meter: controller.microphoneLevelMeter, overrideLevel: DebugPreview.state == "granted" ? 0.55 : nil, count: 14)
                     }
                     .padding(14).obCard()
                     HStack(spacing: 12) {
@@ -374,7 +377,9 @@ struct OnboardingView: View {
             HStack(spacing: 12) {
                 modeCard("Hold to talk", "Hold the shortcut while you speak. Let go to paste. Best for quick notes.", "hand.tap", .hold)
                 modeCard("Press to toggle", "Press once to start, again to stop. Best for longer dictation.", "switch.2", .toggle)
+                modeCard("Hybrid", "Hold for quick notes, or tap once to keep recording and tap again to stop.", "circle.lefthalf.filled", .hybrid)
             }
+            .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Dictation shortcut").font(.system(size: 14, weight: .semibold)).foregroundStyle(OB.text)
@@ -422,7 +427,7 @@ struct OnboardingView: View {
                 }
                 Text(detail).font(.system(size: 12.5)).foregroundStyle(OB.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(16).frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
+            .padding(14).frame(maxWidth: .infinity, minHeight: 92, maxHeight: .infinity, alignment: .topLeading)
             .obCard(tint: selected ? Color.corvanibAccent.opacity(0.14) : nil)
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected ? Color.corvanibAccent : .clear, lineWidth: 1.5))
             .shadow(color: selected ? Color.corvanibAccent.opacity(0.22) : .clear, radius: 8)
@@ -435,13 +440,12 @@ struct OnboardingView: View {
     // MARK: 6 Models
 
     private enum OnboardingCleanupChoice: String, CaseIterable, Identifiable {
-        case v2, large, v1
+        case tagger, large
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .v2: "Clean 350M v2"
+            case .tagger: "Clean Tagger"
             case .large: "Clean 1.7B"
-            case .v1: "Clean 350M v1"
             }
         }
     }
@@ -449,16 +453,24 @@ struct OnboardingView: View {
     private var cleanupChoiceBinding: Binding<OnboardingCleanupChoice> {
         Binding(
             get: {
-                if controller.cleanupModel.is1_7B { return .large }
-                return controller.cleanupModel == .corvanibClean ? .v1 : .v2
+                controller.cleanupModel.is1_7B ? .large : .tagger
             },
             set: { choice in
                 let target: CleanupModel = switch choice {
-                case .v2: .corvanibCleanV2
+                case .tagger: preferredTaggerSize.model
                 case .large: preferred17BQuant.model
-                case .v1: .corvanibClean
                 }
                 Task { await controller.chooseCleanupModel(target) }
+            }
+        )
+    }
+
+    private var taggerSizeBinding: Binding<CleanupTaggerSize> {
+        Binding(
+            get: { controller.cleanupModel.taggerSize ?? preferredTaggerSize },
+            set: { size in
+                preferredTaggerSize = size
+                Task { await controller.chooseCleanupModel(size.model) }
             }
         )
     }
@@ -476,13 +488,14 @@ struct OnboardingView: View {
     private var modelsStep: some View {
         let pill: PillKind = modelsPhase == .ready ? .ready : modelsPhase == .downloading ? .downloading : .notDownloaded
         let cleanup = controller.cleanupModel
-        let parakeetDone = modelsPhase == .ready || cleanupActive
+        let speechDone = modelsPhase == .ready || cleanupActive
         let debugFraction: Double? = DebugPreview.models == "downloading" ? 0.64 : nil
         let fraction = debugFraction ?? controller.prepareFraction
         let speech = controller.speechModel
         let speechSize = ByteCountFormatter.string(fromByteCount: speech.approximateBytes, countStyle: .file)
         let cleanupSize = ByteCountFormatter.string(fromByteCount: cleanup.approximateBytes, countStyle: .file)
         let locked = modelsPhase == .downloading
+        let taggerSize = cleanup.taggerSize ?? preferredTaggerSize
         let quant = cleanup.quantization ?? preferred17BQuant
         return content(spacing: 10, top: 34) {
             StepHeader(symbol: "arrow.down.circle", eyebrow: "Step 6 of 7 · Local models", title: "Download models", pill: pill)
@@ -490,22 +503,40 @@ struct OnboardingView: View {
             GlassEffectContainer(spacing: 10) {
                 VStack(spacing: 10) {
                     ModelRow(symbol: "waveform", name: "Speech model", detail: "\(speech.detail) · \(speechSize)", size: speechSize,
-                             state: parakeetDone ? .ready : modelsPhase == .downloading ? .downloading(fraction, started: downloadStart) : .idle,
-                             choices: AnyView(ChoiceControl(options: SpeechModel.allCases, selection: Binding(get: { controller.speechModel }, set: { model in Task { await controller.chooseSpeechModel(model) } }),
-                                                            label: \.shortName, enabled: !locked)))
+                             state: speechDone ? .ready : modelsPhase == .downloading ? .downloading(fraction, started: downloadStart) : .idle,
+                             choices: AnyView(speechModelPicker(locked: locked)),
+                             extra: speech.supportsTranscriptModes ? AnyView(cohereOptionsRow(locked: locked)) : nil)
                     ModelRow(symbol: "sparkles", name: "Clean-up model", detail: "\(cleanup.summary) · \(cleanupSize)", size: cleanupSize,
                              state: modelsPhase == .ready ? .ready : cleanupActive ? .downloading(fraction, started: cleanupStart) : modelsPhase == .downloading ? .queued : .idle,
                              choices: AnyView(ChoiceControl(options: OnboardingCleanupChoice.allCases, selection: cleanupChoiceBinding,
                                                             label: \.label, enabled: !locked)),
-                             extra: cleanup.is1_7B ? AnyView(
+                             extra: cleanup.isTagger ? AnyView(
+                                HStack(alignment: .center, spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Size").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OB.text)
+                                        Group {
+                                            if taggerSize == .m68 {
+                                                Text("Better accuracy on complex self-corrections. Still tiny and nearly instant.")
+                                            } else {
+                                                Text("Half the size and even faster, with a small trade-off on complex passages.")
+                                            }
+                                        }
+                                        .font(.system(size: 12)).foregroundStyle(OB.secondary).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer(minLength: 8)
+                                    ChoiceControl(options: CleanupTaggerSize.allCases, selection: taggerSizeBinding, label: \.label, width: 112, enabled: !locked)
+                                }
+                                .padding(.leading, 50)
+                                .padding(.top, 2)
+                             ) : cleanup.is1_7B ? AnyView(
                                 HStack(alignment: .center, spacing: 12) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Version").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OB.text)
                                         Group {
                                             if quant == .q8 {
-                                                Text("Q8 is higher precision and more accurate (~1.85 GB). Choose Q4 for memory-constrained Macs.")
+                                                Text("Full precision for the best accuracy. Choose Q4 on Macs with less memory.")
                                             } else {
-                                                Text("Q4 is quantised for memory-constrained Macs (~1.1 GB) and runs slightly faster, with a small drop in accuracy.")
+                                                Text("Uses less memory and runs slightly faster, with a small drop in accuracy.")
                                             }
                                         }
                                         .font(.system(size: 12)).foregroundStyle(OB.secondary).fixedSize(horizontal: false, vertical: true)
@@ -552,6 +583,92 @@ struct OnboardingView: View {
         }
     }
 
+    private func speechModelPicker(locked: Bool) -> some View {
+        Menu {
+            ForEach(SpeechModel.allCases) { option in
+                let size = ByteCountFormatter.string(fromByteCount: option.approximateBytes, countStyle: .file)
+                Button {
+                    Task { await controller.chooseSpeechModel(option) }
+                } label: {
+                    if option == controller.speechModel {
+                        Label { Text(verbatim: "\(option.displayName) (~\(size))") } icon: { Image(systemName: "checkmark") }
+                    } else {
+                        Text(verbatim: "\(option.displayName) (~\(size))")
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(verbatim: controller.speechModel.shortName)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(OB.text)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(OB.secondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(OB.text.opacity(0.07), in: .capsule)
+            .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 1))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(locked)
+        .opacity(locked ? 0.5 : 1)
+    }
+
+    private func cohereOptionsRow(locked: Bool) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Transcript mode").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OB.text)
+                Group {
+                    if controller.speechTranscriptMode == .verbatim {
+                        Text("Verbatim keeps filler words and repetitions as spoken. Works best alongside Corvanib Clean-up.")
+                    } else {
+                        Text("Clean drops filler words and repetitions directly during transcription, across all 14 languages.")
+                    }
+                }
+                .font(.system(size: 12)).foregroundStyle(OB.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Menu {
+                Button { controller.speechLanguage = .auto } label: {
+                    if controller.speechLanguage == .auto {
+                        Label { Text(verbatim: SpeechLanguage.auto.localizedName) } icon: { Image(systemName: "checkmark") }
+                    } else {
+                        Text(verbatim: SpeechLanguage.auto.localizedName)
+                    }
+                }
+                Divider()
+                ForEach(SpeechLanguage.allCases.filter { $0 != .auto }) { language in
+                    Button { controller.speechLanguage = language } label: {
+                        if controller.speechLanguage == language {
+                            Label { Text(verbatim: language.localizedName) } icon: { Image(systemName: "checkmark") }
+                        } else {
+                            Text(verbatim: language.localizedName)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "globe").font(.system(size: 11)).foregroundStyle(OB.secondary)
+                    Text(verbatim: controller.speechLanguage.localizedName)
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(OB.text)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(OB.secondary)
+                }
+                .padding(.horizontal, 10).frame(height: 30)
+                .background(OB.text.opacity(0.07), in: .capsule)
+                .overlay(Capsule().strokeBorder(OB.cardStroke, lineWidth: 1))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel("Language")
+            ChoiceControl(options: SpeechTranscriptMode.allCases, selection: $controller.speechTranscriptMode, label: \.localizedLabel, width: 156, enabled: !locked)
+        }
+        .padding(.leading, 50)
+        .padding(.top, 2)
+    }
+
     private func isOffline(_ message: String) -> Bool {
         let m = message.lowercased()
         return m.contains("offline") || m.contains("internet") || m.contains("network connection") || m.contains("could not connect")
@@ -581,7 +698,7 @@ struct OnboardingView: View {
 
     private var practiceStep: some View {
         let listening = DebugPreview.practice == "listening" || controller.status == .listening
-        let working = controller.status == .transcribing || controller.status == .tidying
+        let working = controller.status == .transcribing || controller.status == .tidying || controller.status == .rewriting
         let result: DictationResultView? = {
             if DebugPreview.practice == "result" {
                 return DictationResultView(final: "Can you pick up two oat milks and some dog food on the way home?",
@@ -591,9 +708,14 @@ struct OnboardingView: View {
             return DictationResultView(final: r.final, raw: r.raw, seconds: controller.cleanupDuration)
         }()
         let shortcut = ShortcutLabel.name(of: controller.hotkey, separator: " ")
-        let instruction = controller.mode == .toggle
-            ? Text("Give it a go. Press \(Text(shortcut).bold()) to start, say something, then press it again.")
-            : Text("Give it a go. Hold \(Text(shortcut).bold()), say something, then let go.")
+        let instruction: Text = switch controller.mode {
+        case .hold:
+            Text("Give it a go. Hold \(Text(shortcut).bold()), say something, then let go.")
+        case .toggle:
+            Text("Give it a go. Press \(Text(shortcut).bold()) to start, say something, then press it again.")
+        case .hybrid:
+            Text("Give it a go. Hold \(Text(shortcut).bold()) to talk, or tap it once to keep recording and tap again to stop.")
+        }
         return content {
             StepHeader(symbol: "checkmark.seal", eyebrow: "Step 7 of 7 · Try it", title: "You’re all set")
             Lead(instruction)
@@ -603,8 +725,7 @@ struct OnboardingView: View {
                     Spacer()
                     if let seconds = result?.seconds {
                         Label("Cleaned up in \(String(format: "%.1f", seconds)) s", systemImage: "sparkles")
-                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(OB.accentText)
-                            .padding(.horizontal, 10).frame(height: 24).background(Color.corvanibAccent.opacity(0.16), in: .capsule)
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(OB.secondary)
                     }
                 }
                 if let result {
@@ -619,7 +740,12 @@ struct OnboardingView: View {
             .padding(18).frame(maxWidth: .infinity, minHeight: 134, maxHeight: 134, alignment: .topLeading)
             .overlay(alignment: .bottom) {
                 if listening {
-                    ListeningHUD(level: DebugPreview.practice == "listening" ? 0.6 : controller.audioLevel, label: controller.mode == .toggle ? "Listening · press again to paste" : "Listening · release to paste")
+                    let listeningLabel: LocalizedStringKey = switch controller.mode {
+                    case .hold: "Listening · release to paste"
+                    case .toggle: "Listening · press again to paste"
+                    case .hybrid: controller.isRecordingLatched ? "Listening · press again to paste" : "Listening · release to paste"
+                    }
+                    MeteredListeningHUD(meter: controller.audioLevelMeter, overrideLevel: DebugPreview.practice == "listening" ? 0.6 : nil, label: listeningLabel)
                         .padding(.bottom, 14).transition(.opacity.combined(with: .scale(scale: 0.95)))
                 }
             }
@@ -629,7 +755,11 @@ struct OnboardingView: View {
             GlassEffectContainer(spacing: 12) {
                 HStack(spacing: 12) {
                     tip(AnyView(Image("MenuBarIcon").resizable().renderingMode(.template).frame(width: 16, height: 16).foregroundStyle(Color.corvanibAccent)), "Corvanib lives in your menu bar", "Settings, history and models are there.")
-                    let shortcutTip: LocalizedStringKey = controller.mode == .toggle ? "Press \(shortcut) anywhere" : "Hold \(shortcut) anywhere"
+                    let shortcutTip: LocalizedStringKey = switch controller.mode {
+                    case .hold: "Hold \(shortcut) anywhere"
+                    case .toggle: "Press \(shortcut) anywhere"
+                    case .hybrid: "Tap or hold \(shortcut) anywhere"
+                    }
                     tip(shortcutTipIcon(for: controller.hotkey), shortcutTip, "Mail, Slack, Notes, your code editor…")
                 }
             }
@@ -686,7 +816,7 @@ private enum PermissionState {
 // MARK: - Model row
 
 private struct ModelRow: View {
-    enum RowState { case idle, queued, downloading(Double?, started: Date?), ready }
+    enum RowState: Equatable { case idle, queued, downloading(Double?, started: Date?), ready }
     let symbol: String
     let name: LocalizedStringKey
     /// Composed from the model's own description and its size, so it is shown verbatim.
@@ -716,7 +846,7 @@ private struct ModelRow: View {
                 EmptyView()
             case .queued:
                 bar(value: 0, tint: .clear)
-                Text("Queued. Starts after Parakeet.").font(.system(size: 12)).foregroundStyle(OB.tertiary)
+                Text("Queued. Starts after the speech model.").font(.system(size: 12)).foregroundStyle(OB.tertiary)
             case .downloading(let fraction, let started):
                 if let fraction {
                     bar(value: fraction, tint: .corvanibAccent, gradient: true)
@@ -740,7 +870,7 @@ private struct ModelRow: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .obCard()
-        .animation(.easeOut(duration: 0.25), value: String(describing: state))
+        .animation(.easeOut(duration: 0.25), value: state)
         // The model picker inside stays reachable, so the row is a group rather than one merged element.
         .accessibilityElement(children: .contain)
     }
@@ -785,6 +915,26 @@ private struct IndeterminateBar: View {
             withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { phase = true }
         }
         .accessibilityHidden(true)
+    }
+}
+
+private struct MeteredLevelBars: View {
+    @ObservedObject var meter: AudioLevelMeter
+    let overrideLevel: Float?
+    let count: Int
+
+    var body: some View {
+        LevelBars(level: overrideLevel ?? meter.level, count: count)
+    }
+}
+
+private struct MeteredListeningHUD: View {
+    @ObservedObject var meter: AudioLevelMeter
+    let overrideLevel: Float?
+    let label: LocalizedStringKey
+
+    var body: some View {
+        ListeningHUD(level: overrideLevel ?? meter.level, label: label)
     }
 }
 

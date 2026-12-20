@@ -1,6 +1,162 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "NSAudioCaptureUsageDescription" : {
+      "comment" : "The sentence macOS shows in the system audio capture permission prompt for Conspiracy. Keep it short.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib използва системното аудио, за да транскрибира участниците в срещата локално на вашия Mac."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib používá systémový zvuk k lokálnímu přepisu účastníků schůzky na vašem Macu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib bruger systemlyd til at transskribere mødedeltagere lokalt på din Mac."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib verwendet Systemaudio, um Besprechungsteilnehmer lokal auf Ihrem Mac zu transkribieren."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Corvanib χρησιμοποιεί τον ήχο συστήματος για να μεταγράφει τους συμμετέχοντες της σύσκεψης τοπικά στο Mac σας."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib uses system audio to transcribe meeting participants locally on your Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib usa el audio del sistema para transcribir a los participantes de la reunión de forma local en tu Mac."
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib kasutab süsteemiheli, et transkribeerida koosolekul osalejaid kohalikult sinu Macis."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib käyttää järjestelmän ääntä kokouksen osallistujien paikalliseen litterointiin Macillasi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib utilise l’audio système pour transcrire localement les participants aux réunions sur votre Mac."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib koristi sistemski zvuk za lokalnu transkripciju sudionika sastanka na vašem Macu."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Corvanib a rendszerhangot használja a megbeszélés résztvevőinek helyi átírásához a Macjén."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib usa l’audio di sistema per trascrivere localmente i partecipanti alle riunioni sul tuo Mac."
+          }
+        },
+        "lt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib naudoja sistemos garsą susitikimo dalyviams transkribuoti vietoje jūsų Mac kompiuteryje."
+          }
+        },
+        "lv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib izmanto sistēmas audio, lai lokāli transkribētu sapulces dalībniekus jūsu Mac datorā."
+          }
+        },
+        "mt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib juża l-awdjo tas-sistema biex jittraskrivi l-parteċipanti tal-laqgħa lokalment fuq il-Mac tiegħek."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib gebruikt systeemaudio om deelnemers aan vergaderingen lokaal op je Mac te transcriberen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib używa dźwięku systemowego do lokalnej transkrypcji uczestników spotkań na Twoim Macu."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Corvanib utiliza o áudio do sistema para transcrever localmente os participantes das reuniões no seu Mac."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib folosește sunetul de sistem pentru a transcrie local participanții la întâlnire pe Mac-ul tău."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib использует системный звук для локальной расшифровки участников встреч на вашем Mac."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib používa systémový zvuk na lokálny prepis účastníkov stretnutia na vašom Macu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib uporablja sistemski zvok za lokalno prepisovanje udeležencev sestanka na vašem Macu."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib använder systemljud för att transkribera mötesdeltagare lokalt på din Mac."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corvanib використовує системний звук для локальної транскрипції учасників зустрічі на вашому Mac."
+          }
+        }
+      }
+    },
     "NSMicrophoneUsageDescription" : {
       "comment" : "The sentence macOS shows in the microphone permission prompt. Keep it short.",
       "extractionState" : "manual",

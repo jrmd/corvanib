@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A menu-bar popover closes the moment another window takes focus, so quick-add lives in its own small floating panel.
 @MainActor
-final class QuickDictionaryPresenter: NSObject {
+final class QuickDictionaryPresenter: NSObject, NSWindowDelegate {
     static let shared = QuickDictionaryPresenter()
     private var panel: NSPanel?
 
@@ -20,21 +20,34 @@ final class QuickDictionaryPresenter: NSObject {
                             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         panel.title = String(localized: "Add to Dictionary", comment: "Title of the quick-add panel, also used as its accessibility title.")
         panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
+        panel.titlebarAppearsTransparent = false
+        panel.titlebarSeparatorStyle = .none
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior.insert(.moveToActiveSpace)
         panel.contentView = hosting
+        panel.delegate = self
         panel.center()
         self.panel = panel
-        NSApp.activate()
+        MenuBarController.shared.dismiss()
+        NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
     }
 
     func close() {
-        panel?.orderOut(nil)
+        guard let panel else { return }
+        panel.delegate = nil
+        panel.orderOut(nil)
+        panel.contentView = nil
+        self.panel = nil
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSPanel, closing === panel else { return }
+        closing.delegate = nil
+        closing.contentView = nil
         panel = nil
     }
 }
@@ -71,8 +84,8 @@ struct QuickDictionarySheet: View {
     private var trimmedReplacement: String { replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canAdd: Bool { !trimmedHeard.isEmpty && !trimmedReplacement.isEmpty && !added }
     private var updatesExisting: Bool {
-        (!trimmedReplacement.isEmpty && dictionary.entries.contains { $0.replacement.caseInsensitiveCompare(trimmedReplacement) == .orderedSame })
-        || (!trimmedHeard.isEmpty && dictionary.entries.contains { $0.heard.caseInsensitiveCompare(trimmedHeard) == .orderedSame })
+        (!trimmedReplacement.isEmpty && dictionary.entries.contains { !$0.isSnippet && $0.replacement.caseInsensitiveCompare(trimmedReplacement) == .orderedSame })
+        || (!trimmedHeard.isEmpty && dictionary.entries.contains { !$0.isSnippet && $0.heard.caseInsensitiveCompare(trimmedHeard) == .orderedSame })
     }
 
     var body: some View {
@@ -109,9 +122,9 @@ struct QuickDictionarySheet: View {
     private func chip(_ word: String) -> some View {
         let on = picked.contains(word.lowercased())
         return Button { toggle(word) } label: {
-            Text(verbatim: word).font(.system(size: 13)).padding(.horizontal, 9).padding(.vertical, 4)
-                .background(on ? Color.corvanibAccent.opacity(0.22) : Color.primary.opacity(0.08), in: .capsule)
-                .overlay(Capsule().strokeBorder(on ? Color.corvanibAccent : .clear, lineWidth: 1))
+            Text(verbatim: word).font(.system(size: 13)).padding(.horizontal, 8).padding(.vertical, 4)
+                .background(on ? Color.corvanibAccent.opacity(0.22) : Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? Color.corvanibAccent : .clear, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])

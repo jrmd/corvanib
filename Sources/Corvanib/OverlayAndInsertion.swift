@@ -24,6 +24,18 @@ enum TextInserter {
         NSPasteboard.general.writeDictation(text, concealed: false)
     }
 
+    /// Flushes any pending post-paste clipboard restore immediately so a subsequent clipboard snapshot
+    /// captures the user's real clipboard rather than a transient dictation.
+    static func restorePendingNow() {
+        guard let pending = pendingRestore else { return }
+        pending.workItem.cancel()
+        pendingRestore = nil
+        let pasteboard = NSPasteboard.general
+        if pasteboard.changeCount == pending.changeCount {
+            pending.snapshot.restore(to: pasteboard)
+        }
+    }
+
     /// Pastes the text into the frontmost app. Returns false only when no route managed to post anything.
     @discardableResult
     static func insert(_ text: String) -> Bool {
@@ -81,9 +93,41 @@ enum TextInserter {
               let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return false }
         down.flags = .maskCommand
         up.flags = .maskCommand
+        down.setIntegerValueField(.eventSourceUserData, value: HotkeyMonitor.syntheticEventTag)
+        up.setIntegerValueField(.eventSourceUserData, value: HotkeyMonitor.syntheticEventTag)
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
         return true
+    }
+
+    /// Posts `count` synthetic Backspace (`kVK_Delete`) keystrokes, tagged as synthetic so `HotkeyMonitor` ignores them.
+    @discardableResult
+    static func postBackspaces(_ count: Int) -> Bool {
+        guard count > 0, AXIsProcessTrusted() else { return count == 0 }
+        let source = CGEventSource(stateID: .privateState)
+        let deleteKeyCode: CGKeyCode = 51
+        let paceMicroseconds: useconds_t = count > 8 ? 600 : 0
+        for index in 0..<count {
+            guard let down = CGEvent(keyboardEventSource: source, virtualKey: deleteKeyCode, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: deleteKeyCode, keyDown: false) else {
+                return false
+            }
+            down.setIntegerValueField(.eventSourceUserData, value: HotkeyMonitor.syntheticEventTag)
+            up.setIntegerValueField(.eventSourceUserData, value: HotkeyMonitor.syntheticEventTag)
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+            if paceMicroseconds > 0, index + 1 < count {
+                usleep(paceMicroseconds)
+            }
+        }
+        return true
+    }
+
+    /// Types `text` as synthetic unicode key events, tagged so `HotkeyMonitor` never treats them as user typing.
+    @discardableResult
+    static func typeUnicodeText(_ text: String) -> Bool {
+        guard !text.isEmpty else { return true }
+        return typeUnicode(text)
     }
 
     /// Fallback for apps that ignore synthetic ⌘V: hand the text to the focused element as its selection.
@@ -128,8 +172,12 @@ enum TextInserter {
             return event
         }
         guard let down else { return false }
+        down.setIntegerValueField(.eventSourceUserData, value: HotkeyMonitor.syntheticEventTag)
         down.post(tap: .cghidEventTap)
-        CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)?.post(tap: .cghidEventTap)
+        if let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) {
+            up.setIntegerValueField(.eventSourceUserData, value: HotkeyMonitor.syntheticEventTag)
+            up.post(tap: .cghidEventTap)
+        }
         return true
     }
 }

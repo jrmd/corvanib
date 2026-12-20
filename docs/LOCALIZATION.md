@@ -96,8 +96,9 @@ comes from `PRODUCT_NAME`, which differs between the release and dev builds.
 
 These stay as they are in every language:
 
-- Product and model names: Corvanib, Parakeet, Parakeet Ultra, Corvanib Clean 350M,
-  Corvanib Clean 1.7B, Q8, Q4, Hugging Face, GGUF, GitHub, FluidAudio, llama.cpp, Sparkle.
+- Product and model names: Corvanib, Parakeet, Parakeet Ultra, Cohere Transcribe 2.0,
+  Cohere Transcribe 2.0 Nano, Corvanib Clean 350M, Corvanib Clean 1.7B, Q8, Q4,
+  Hugging Face, GGUF, GitHub, FluidAudio, llama.cpp, Sparkle.
 - Keyboard key glyphs and labels: ⌘ ⌥ ⌃ ⇧, fn, and the key names in
   `ShortcutLabel`.
 - Sample dictation text and the dictionary's example rows.

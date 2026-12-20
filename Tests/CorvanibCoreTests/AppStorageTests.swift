@@ -107,6 +107,8 @@ final class AppStorageTests: XCTestCase {
         XCTAssertEqual(CleanupModel(storedRawValue: "corvanibClean1_7B"), .corvanibClean1_7B)
         XCTAssertEqual(CleanupModel(storedRawValue: "corvanibClean1_7BQ4"), .corvanibClean1_7BQ4)
         XCTAssertEqual(CleanupModel(storedRawValue: "corvanibClean"), .corvanibClean)
+        XCTAssertEqual(CleanupModel(storedRawValue: "corvanibTagger68M"), .corvanibTagger68M)
+        XCTAssertEqual(CleanupModel(storedRawValue: "corvanibTagger32M"), .corvanibTagger32M)
         XCTAssertEqual(CleanupModel(storedRawValue: "custom"), .custom)
         XCTAssertNil(CleanupModel(storedRawValue: "unknown"))
     }
