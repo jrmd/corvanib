@@ -167,6 +167,10 @@
       "comment": "Subtitle of the play-sounds toggle."
     },
     {
+      "key": "AI Agents (MCP)",
+      "comment": ""
+    },
+    {
       "key": "About",
       "comment": "Settings tab title."
     },
@@ -249,6 +253,10 @@
     {
       "key": "Allow Microphone",
       "comment": "Setup footer: ask macOS for microphone access."
+    },
+    {
+      "key": "Allow agents to create Quill notes",
+      "comment": ""
     },
     {
       "key": "Allow the apps below to control your computer.",
@@ -391,6 +399,22 @@
       "comment": "Setup step: the window refreshes once the permission is granted."
     },
     {
+      "key": "Connect",
+      "comment": ""
+    },
+    {
+      "key": "Connect to AI Agents (MCP)",
+      "comment": ""
+    },
+    {
+      "key": "Connected",
+      "comment": ""
+    },
+    {
+      "key": "Connected agents",
+      "comment": ""
+    },
+    {
       "key": "Continue",
       "comment": "Setup footer: go to the next step."
     },
@@ -408,6 +432,10 @@
     },
     {
       "key": "Copies what was said, before clean-up",
+      "comment": ""
+    },
+    {
+      "key": "Copy Config JSON",
       "comment": ""
     },
     {
@@ -503,6 +531,10 @@
       "comment": "Button in the menu that reveals the technical detail of a failure."
     },
     {
+      "key": "Detected",
+      "comment": ""
+    },
+    {
       "key": "Detects the language automatically, or pick one of the 14 supported languages.",
       "comment": "Explanation under Language in Settings for Cohere Transcribe 2.0 models."
     },
@@ -513,6 +545,10 @@
     {
       "key": "Diagnostics",
       "comment": "Section header in About, above the button that exports the diagnostic log."
+    },
+    {
+      "key": "Dictation Log is off — turn it on in Dictionary to index future dictations.",
+      "comment": ""
     },
     {
       "key": "Dictation failed",
@@ -527,12 +563,20 @@
       "comment": "Label of the dictation shortcut recorder."
     },
     {
+      "key": "Dictations",
+      "comment": ""
+    },
+    {
       "key": "Dictionary",
       "comment": "Settings tab title."
     },
     {
       "key": "Discard the current dictation",
       "comment": "Subtitle under the Stop Dictation menu item."
+    },
+    {
+      "key": "Disconnect",
+      "comment": ""
     },
     {
       "key": "Done",
@@ -735,6 +779,10 @@
       "comment": "Lead paragraph on the input monitoring step."
     },
     {
+      "key": "Keeps your data 100% local on-device via SQLite and stdio MCP.",
+      "comment": ""
+    },
+    {
       "key": "Key",
       "comment": ""
     },
@@ -799,6 +847,10 @@
       "comment": "Overlay label while local models reload after being unloaded."
     },
     {
+      "key": "Local index",
+      "comment": ""
+    },
+    {
       "key": "Local models not downloaded",
       "comment": "Menu header note: the models are not on disk yet."
     },
@@ -821,6 +873,10 @@
     {
       "key": "Match case keeps your capitals exactly. Use ••• to import a list (CSV or JSON) or export it as CSV.",
       "comment": "Footnote of the dictionary tab."
+    },
+    {
+      "key": "Meetings",
+      "comment": ""
     },
     {
       "key": "Merge",
@@ -869,6 +925,10 @@
     {
       "key": "Models not ready",
       "comment": "Title of the dictation overlay when the models are still loading."
+    },
+    {
+      "key": "More options for %@",
+      "comment": ""
     },
     {
       "key": "Mouse Button %lld",
@@ -957,6 +1017,10 @@
     {
       "key": "Open Corvanib",
       "comment": "Button in the dictation overlay that brings the app forward."
+    },
+    {
+      "key": "Open Dictionary",
+      "comment": ""
     },
     {
       "key": "Open Settings",
@@ -1103,6 +1167,10 @@
       "comment": "Breadcrumb in the illustration of System Settings."
     },
     {
+      "key": "Privacy scope",
+      "comment": ""
+    },
+    {
       "key": "Private by design",
       "comment": "Welcome screen feature card title."
     },
@@ -1123,6 +1191,10 @@
       "comment": "Model row note: this download waits for the speech model."
     },
     {
+      "key": "Quill notes",
+      "comment": ""
+    },
+    {
       "key": "Quit Corvanib",
       "comment": "Menu row that quits the app."
     },
@@ -1139,12 +1211,20 @@
       "comment": "Status pill: the model is downloaded and ready to use."
     },
     {
+      "key": "Rebuild Index",
+      "comment": ""
+    },
+    {
       "key": "Recent Dictations",
       "comment": "Menu row that expands to list the last few dictations, each one copyable."
     },
     {
       "key": "Recent dictations to copy from the menu bar. Kept in memory only, and forgotten when Corvanib quits.",
       "comment": "Subtitle under the dictation history setting. Nothing is written to disk."
+    },
+    {
+      "key": "Reconnect",
+      "comment": ""
     },
     {
       "key": "Record shortcut",
@@ -1399,6 +1479,10 @@
       "comment": "Label of the system prompt editor."
     },
     {
+      "key": "Talon captures",
+      "comment": ""
+    },
+    {
       "key": "Tap what Corvanib misheard",
       "comment": ""
     },
@@ -1409,6 +1493,10 @@
     {
       "key": "That’s it. Corvanib asks once and remembers.",
       "comment": "Setup step: the last instruction on the microphone step."
+    },
+    {
+      "key": "The bundled MCP server binary was not found. Rebuild Corvanib to connect agents.",
+      "comment": ""
     },
     {
       "key": "The chosen microphone isn’t connected, so Corvanib uses the system default.",
@@ -1464,6 +1552,10 @@
     },
     {
       "key": "Unload from memory when idle",
+      "comment": ""
+    },
+    {
+      "key": "Update",
       "comment": ""
     },
     {
