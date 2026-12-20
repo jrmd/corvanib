@@ -268,11 +268,13 @@ final class LiveTextStreamSession {
             to: adjustedFinal,
             sanitizeNewlines: false,
             maxBackspaces: Self.tier2FinalMaxBackspaces,
-            allowTailContinuation: false
+            allowTailContinuation: false,
+            maxBacktrackBackspaces: LiveTextPatcher.defaultMaxBacktrackBackspaces
         )
         if patch.exceededSafetyCap {
             // If an earlier locked-prefix revision (e.g. Cohere comma/casing >120 chars back) blocks a full diff,
-            // fall back to tail-anchored continuation so the final spoken words and ending punctuation still land cleanly.
+            // fall back to tail-anchored continuation so the final spoken words and ending punctuation still land cleanly,
+            // unless the locked prefix lost substantial content (e.g. an unapplied backtrack).
             let tailPatch = LiveTextPatcher.keystrokePatch(
                 from: renderedText,
                 to: adjustedFinal,
@@ -280,7 +282,10 @@ final class LiveTextStreamSession {
                 maxBackspaces: Self.tier2FinalMaxBackspaces,
                 allowTailContinuation: true
             )
-            if tailPatch.exceededSafetyCap {
+            if tailPatch.exceededSafetyCap || !LiveTextPatcher.isAcceptableFinalTailDivergence(
+                resultingText: tailPatch.sanitizedFullText,
+                authoritativeFinal: adjustedFinal
+            ) {
                 DiagnosticLog.log(.insert, "live stream finish · tier2 final diff exceeded safe cap (rendered \(renderedText.count) -> final \(adjustedFinal.count))")
                 return .bailedOutCopyFallback(reason: "final rewrite exceeded safe suffix edit cap")
             }
@@ -507,7 +512,8 @@ final class LiveTextStreamSession {
             from: renderedText,
             to: desired,
             sanitizeNewlines: true,
-            allowTailContinuation: true
+            allowTailContinuation: true,
+            maxBacktrackBackspaces: LiveTextPatcher.defaultMaxBacktrackBackspaces
         )
         if patch.exceededSafetyCap {
             // Completely unrelated rewrite with no shared tail anchor; skip without stalling future updates.

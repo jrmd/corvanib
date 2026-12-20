@@ -726,8 +726,18 @@ final class LiveTextPatcherTests: XCTestCase {
         }
         let phase = Phase()
 
+        let tightWindowConfig = LiveRollingConfig(
+            chunkerConfig: LiveRollingConfig.cohereNano.chunkerConfig,
+            minimumHypothesisSamples: LiveRollingConfig.cohereNano.minimumHypothesisSamples,
+            minimumHypothesisSpeechSamples: LiveRollingConfig.cohereNano.minimumHypothesisSpeechSamples,
+            hypothesisStepSamples: LiveRollingConfig.cohereNano.hypothesisStepSamples,
+            pauseFlushSilenceSamples: LiveRollingConfig.cohereNano.pauseFlushSilenceSamples,
+            minimumPauseFlushDeltaSamples: LiveRollingConfig.cohereNano.minimumPauseFlushDeltaSamples,
+            liveTaggerWindowMaxChars: 60,
+            liveTaggerWindowHardMaxChars: 120
+        )
         let session = LiveRollingTranscriptionSession(
-            config: .cohereNano,
+            config: tightWindowConfig,
             refiner: refiner,
             transcribe: { _ in
                 switch phase.current {
@@ -771,10 +781,254 @@ final class LiveTextPatcherTests: XCTestCase {
             snap.updates.last?.fullText,
             "this is the first spoken chunk here. second chunk after a long pause. third chunk after another long pause."
         )
-        // Verify Tagger only ran on individual segments (never re-tagging chunk 0 once committed)
+        // Verify Tagger only ran within the rolling window (chunk 0 froze past the 60-char budget before chunk 2 arrived)
         XCTAssertFalse(snap.tidied.contains(where: { $0.contains("first spoken chunk") && $0.contains("third chunk") }))
 
         let finalResult = try await session.finishWithChunks()
         XCTAssertEqual(finalResult.chunks.count, 3)
+    }
+
+    func testRollingSessionBacktracksAcrossCommittedChunkBoundaries() async throws {
+        final class Recorder: @unchecked Sendable {
+            private let lock = NSLock()
+            var updates: [LiveTranscriptUpdate] = []
+            func append(_ u: LiveTranscriptUpdate) { lock.withLock { updates.append(u) } }
+            var snapshot: [LiveTranscriptUpdate] { lock.withLock { updates } }
+        }
+        final class Phase: @unchecked Sendable {
+            private let lock = NSLock()
+            var value = 0
+            func set(_ v: Int) { lock.withLock { value = v } }
+            var current: Int { lock.withLock { value } }
+        }
+
+        let recorder = Recorder()
+        let phase = Phase()
+        let detector: LanguageRouter.Detector = { _ in [("en", 0.98)] }
+        let refiner = LiveTranscriptRefiner(
+            dictionary: [],
+            cleanupEnabled: true,
+            cleanupModel: .corvanibTagger68M,
+            tidierPrepared: true,
+            speechModel: .cohereTranscribe2Nano,
+            speechLanguage: .english,
+            autoRouteCleanupByLanguage: true,
+            languageDetector: detector,
+            seamAwareTidyHandler: { text, _, _, _ in
+                // Simulate Tagger deleting the sentence immediately before "Um, not scratch that."
+                let out = text.replacingOccurrences(
+                    of: #"(?i)\s*we need to be able to tweak\.?\s+um,?\s+not scratch that\.?"#,
+                    with: "",
+                    options: .regularExpression
+                )
+                return out.replacingOccurrences(of: "  ", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        )
+
+        let fastChunkerConfig = StreamingChunker.Config(
+            minChunkDuration: 0.6,
+            pauseDuration: 0.3,
+            longPauseDuration: 0.8,
+            softSplitStartDuration: 4.0,
+            softPauseDuration: 0.2,
+            maxChunkDuration: 6.0
+        )
+        let config = LiveRollingConfig(
+            chunkerConfig: fastChunkerConfig,
+            minimumHypothesisSamples: 5_600,
+            minimumHypothesisSpeechSamples: 2_560,
+            hypothesisStepSamples: 5_600,
+            pauseFlushSilenceSamples: 3_200,
+            minimumPauseFlushDeltaSamples: 1_600,
+            liveTaggerWindowMaxChars: 80,
+            liveTaggerWindowHardMaxChars: 200
+        )
+        let session = LiveRollingTranscriptionSession(
+            config: config,
+            refiner: refiner,
+            transcribe: { _ in
+                switch phase.current {
+                case 0: return "We need to be able to do things like power off."
+                case 1: return "We need to be able to tweak."
+                case 2: return "Um, not scratch that."
+                default: return "We need to be able to caffeinate."
+                }
+            },
+            onUpdate: { recorder.append($0) }
+        )
+
+        // Chunk 0
+        phase.set(0)
+        session.enqueue(makeSpeechSamples(durationSeconds: 0.7))
+        session.enqueue(makeSilenceSamples(durationSeconds: 0.4))
+        let d0 = ContinuousClock.now + .seconds(2)
+        while !recorder.snapshot.contains(where: { $0.fullText.contains("power off.") }) && ContinuousClock.now < d0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(recorder.snapshot.contains(where: { $0.fullText.contains("power off.") }))
+
+        // Chunk 1 (abandoned sentence)
+        phase.set(1)
+        session.enqueue(makeSpeechSamples(durationSeconds: 0.7))
+        session.enqueue(makeSilenceSamples(durationSeconds: 0.4))
+        let d1 = ContinuousClock.now + .seconds(2)
+        while !recorder.snapshot.contains(where: { $0.fullText.contains("tweak.") }) && ContinuousClock.now < d1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(recorder.snapshot.contains(where: { $0.fullText.contains("tweak.") }))
+
+        // Chunk 2 (backtrack cue deletes chunk 1 live!)
+        phase.set(2)
+        session.enqueue(makeSpeechSamples(durationSeconds: 0.7))
+        session.enqueue(makeSilenceSamples(durationSeconds: 0.4))
+        let d2 = ContinuousClock.now + .seconds(2)
+        while !(recorder.snapshot.last.map { $0.volatile.isEmpty && !$0.fullText.contains("tweak") && !$0.fullText.contains("scratch that") } ?? false) && ContinuousClock.now < d2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let afterBacktrack = recorder.snapshot.last
+        XCTAssertNotNil(afterBacktrack)
+        XCTAssertFalse(afterBacktrack?.fullText.contains("tweak") ?? true, "Expected backtrack to delete chunk 1 live, got: \(afterBacktrack?.fullText ?? "")")
+        XCTAssertFalse(afterBacktrack?.fullText.contains("scratch that") ?? true, "Expected backtrack cue to be removed live, got: \(afterBacktrack?.fullText ?? "")")
+
+        // Chunk 3 (continuation triggers window eviction; deleted text must never be resurrected!)
+        phase.set(3)
+        session.enqueue(makeSpeechSamples(durationSeconds: 0.7))
+        session.enqueue(makeSilenceSamples(durationSeconds: 0.4))
+        let d3 = ContinuousClock.now + .seconds(2)
+        while !recorder.snapshot.contains(where: { $0.volatile.isEmpty && $0.fullText.contains("caffeinate.") }) && ContinuousClock.now < d3 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let updates = recorder.snapshot
+        let last = updates.last
+        XCTAssertNotNil(last)
+        XCTAssertFalse(last?.fullText.contains("tweak") ?? true)
+        XCTAssertFalse(last?.fullText.contains("scratch that") ?? true)
+        XCTAssertTrue(last?.fullText.contains("power off") ?? false)
+        XCTAssertTrue(last?.fullText.contains("caffeinate.") ?? false)
+
+        // Verify committed + volatile always reconstructs fullText (for Quill live editor compatibility)
+        for u in updates {
+            let reconstructed: String
+            if !u.committed.isEmpty && !u.volatile.isEmpty {
+                reconstructed = u.committed + " " + u.volatile
+            } else if !u.committed.isEmpty {
+                reconstructed = u.committed
+            } else {
+                reconstructed = u.volatile
+            }
+            XCTAssertEqual(reconstructed, u.fullText, "committed + volatile diverged from fullText: \(u)")
+        }
+
+        _ = try await session.finishWithChunks()
+    }
+
+    func testKeystrokePatchBacktrackCapAllowsShorteningAndPreservesEarlyCommaContinuation() {
+        // 1. 75-char backtrack shortening succeeds with expanded backtrack cap
+        let prefix = "We need to be able to do things like power off the system. "
+        let abandoned = "We need to be able to tweak. Um, not scratch that. We need to be able to..."
+        let renderedBacktrack = prefix + abandoned // abandoned is 75 chars
+        let backtrackTarget = prefix
+        let backtrackPatch = LiveTextPatcher.keystrokePatch(
+            from: renderedBacktrack,
+            to: backtrackTarget,
+            maxBackspaces: 48,
+            allowTailContinuation: true,
+            maxBacktrackBackspaces: 160
+        )
+        XCTAssertFalse(backtrackPatch.exceededSafetyCap)
+        XCTAssertEqual(backtrackPatch.backspaceCount, abandoned.count)
+        XCTAssertEqual(backtrackPatch.insertedText, "")
+        XCTAssertEqual(applyKeystrokePatch(backtrackPatch, to: renderedBacktrack), backtrackTarget)
+
+        // 2. 70-char tail replacement with no shared tail anchor succeeds with expanded backtrack cap
+        let oldTail = String(repeating: "a", count: 70)
+        let newTail = String(repeating: "b", count: 70)
+        let replacePatch = LiveTextPatcher.keystrokePatch(
+            from: prefix + oldTail,
+            to: prefix + newTail,
+            maxBackspaces: 48,
+            allowTailContinuation: true,
+            maxBacktrackBackspaces: 160
+        )
+        XCTAssertFalse(replacePatch.exceededSafetyCap)
+        XCTAssertEqual(replacePatch.backspaceCount, 70)
+        XCTAssertEqual(replacePatch.insertedText, newTail)
+        XCTAssertEqual(applyKeystrokePatch(replacePatch, to: prefix + oldTail), prefix + newTail)
+
+        // 3. Early comma insertion AND early comma deletion >48 chars back still use 0-backspace tail continuation
+        let withoutComma = "So I was testing this out in Discord and it seems to be working pretty well so far."
+        let withComma = "So, I was testing this out in Discord and it seems to be working pretty well so far."
+
+        let insertComma = LiveTextPatcher.keystrokePatch(
+            from: withoutComma,
+            to: withComma,
+            maxBackspaces: 48,
+            allowTailContinuation: true,
+            maxBacktrackBackspaces: 160
+        )
+        XCTAssertFalse(insertComma.exceededSafetyCap)
+        XCTAssertEqual(insertComma.backspaceCount, 0)
+        XCTAssertEqual(insertComma.insertedText, "")
+        XCTAssertEqual(insertComma.sanitizedFullText, withoutComma)
+
+        let deleteComma = LiveTextPatcher.keystrokePatch(
+            from: withComma,
+            to: withoutComma,
+            maxBackspaces: 48,
+            allowTailContinuation: true,
+            maxBacktrackBackspaces: 160
+        )
+        XCTAssertFalse(deleteComma.exceededSafetyCap)
+        XCTAssertEqual(deleteComma.backspaceCount, 0)
+        XCTAssertEqual(deleteComma.insertedText, "")
+        XCTAssertEqual(deleteComma.sanitizedFullText, withComma)
+
+        // 4. Backtrack across a newline or multi-scalar ZWJ emoji is still blocked
+        let newlineBacktrack = LiveTextPatcher.keystrokePatch(
+            from: "First line\n" + abandoned,
+            to: "First line ",
+            maxBackspaces: 48,
+            allowTailContinuation: false,
+            maxBacktrackBackspaces: 160
+        )
+        XCTAssertTrue(newlineBacktrack.exceededSafetyCap)
+
+        let zwjBacktrack = LiveTextPatcher.keystrokePatch(
+            from: "Start 👨‍👩‍👧‍👦 " + abandoned,
+            to: "Start ",
+            maxBackspaces: 48,
+            allowTailContinuation: false,
+            maxBacktrackBackspaces: 160
+        )
+        XCTAssertTrue(zwjBacktrack.exceededSafetyCap)
+    }
+
+    func testIsAcceptableFinalTailDivergence() {
+        // Pure punctuation/casing difference (even >20 chars across a long transcript) is acceptable
+        let unpunct = String(repeating: "hello world ", count: 30) + "done"
+        let punct = String(repeating: "Hello, world! ", count: 30) + "Done."
+        XCTAssertTrue(abs(punct.count - unpunct.count) > 20)
+        XCTAssertTrue(LiveTextPatcher.isAcceptableFinalTailDivergence(resultingText: unpunct, authoritativeFinal: punct))
+
+        // Small 1-word filler drop within limits is acceptable
+        XCTAssertTrue(LiveTextPatcher.isAcceptableFinalTailDivergence(
+            resultingText: "we should um ship this tomorrow",
+            authoritativeFinal: "We should ship this tomorrow."
+        ))
+
+        // Dropped 100-char backtrack is NOT acceptable
+        let withAbandoned = "We need power off. We need to be able to tweak. Um, not scratch that. We need to be able to edit. Nope, scratch that. We need caffeinate."
+        let backtracked = "We need power off. We need caffeinate."
+        XCTAssertFalse(LiveTextPatcher.isAcceptableFinalTailDivergence(
+            resultingText: withAbandoned,
+            authoritativeFinal: backtracked
+        ))
+
+        // Same-length 5-word clause replacement is NOT acceptable
+        XCTAssertFalse(LiveTextPatcher.isAcceptableFinalTailDivergence(
+            resultingText: "alpha bravo charlie delta echo end",
+            authoritativeFinal: "one two three four five end"
+        ))
     }
 }

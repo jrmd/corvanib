@@ -5,6 +5,7 @@ import Foundation
 /// and runs `TaggerTidier` live only when Tagger is active, prepared, and language-gated for English.
 public struct LiveTranscriptRefiner: Sendable {
     public typealias TidyHandler = @Sendable (String, [DictionaryEntry], CleanupLevel) async throws -> String
+    public typealias SeamAwareTidyHandler = @Sendable (String, [DictionaryEntry], CleanupLevel, [Int]) async throws -> String
 
     /// Minimum alphabetic words required in `.auto` language mode before trusting English language detection
     /// for live English-only `TaggerTidier` cleanup.
@@ -22,6 +23,7 @@ public struct LiveTranscriptRefiner: Sendable {
     public let minimumAutoWords: Int
     public let languageDetector: LanguageRouter.Detector
     private let tidyHandler: TidyHandler?
+    private let seamAwareTidyHandler: SeamAwareTidyHandler?
 
     public init(
         dictionary: [DictionaryEntry],
@@ -35,7 +37,8 @@ public struct LiveTranscriptRefiner: Sendable {
         autoRouteCleanupByLanguage: Bool = true,
         minimumAutoWords: Int = defaultMinimumAutoWords,
         languageDetector: @escaping LanguageRouter.Detector = LanguageRouter.defaultDetector,
-        tidyHandler: TidyHandler? = nil
+        tidyHandler: TidyHandler? = nil,
+        seamAwareTidyHandler: SeamAwareTidyHandler? = nil
     ) {
         self.spellingEntries = Self.spellingOnlyEntries(from: dictionary)
         self.fuzzyDictionaryMatching = fuzzyDictionaryMatching
@@ -49,6 +52,7 @@ public struct LiveTranscriptRefiner: Sendable {
         self.minimumAutoWords = max(1, minimumAutoWords)
         self.languageDetector = languageDetector
         self.tidyHandler = tidyHandler
+        self.seamAwareTidyHandler = seamAwareTidyHandler
     }
 
     /// Filters dictionary entries down to enabled spelling entries only (excluding snippets so multiline
@@ -71,7 +75,7 @@ public struct LiveTranscriptRefiner: Sendable {
     /// `.auto` word-count and language detection run against `languageContext` while Tagger itself
     /// still runs only on the active segment.
     public func canRunLiveTagger(for text: String, languageContext: String? = nil) -> Bool {
-        guard cleanupEnabled, cleanupModel.isTagger, tidierPrepared, tidyHandler != nil else {
+        guard cleanupEnabled, cleanupModel.isTagger, tidierPrepared, (tidyHandler != nil || seamAwareTidyHandler != nil) else {
             return false
         }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -107,12 +111,77 @@ public struct LiveTranscriptRefiner: Sendable {
         let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let corrected = DictionaryReplacer.apply(trimmed, entries: spellingEntries, fuzzyMatching: fuzzyDictionaryMatching)
-        guard canRunLiveTagger(for: corrected, languageContext: languageContext), let tidyHandler else {
+        guard canRunLiveTagger(for: corrected, languageContext: languageContext) else {
             return corrected
         }
         do {
-            let tidied = try await tidyHandler(corrected, spellingEntries, cleanupLevel)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let tidied: String
+            if let seamAwareTidyHandler {
+                tidied = try await seamAwareTidyHandler(corrected, spellingEntries, cleanupLevel, [])
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if let tidyHandler {
+                tidied = try await tidyHandler(corrected, spellingEntries, cleanupLevel)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                return corrected
+            }
+            return tidied.isEmpty ? corrected : tidied
+        } catch is CancellationError {
+            return nil
+        } catch {
+            DiagnosticLog.log(.cleanup, "live tagger skipped after error: \(DiagnosticLog.describe(error))")
+            return corrected
+        }
+    }
+
+    /// Refines a rolling multi-chunk window (spelling-only dictionary + optional seam-aware live `TaggerTidier`)
+    /// so backtracks and corrections that span chunk boundaries are resolved live.
+    public func refineWindow(
+        _ chunks: [TranscribedChunk],
+        languageContext: String? = nil,
+        preserveLeadingCase: Bool = false
+    ) async -> String? {
+        let nonEmpty = chunks.compactMap { chunk -> TranscribedChunk? in
+            let trimmed = chunk.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : TranscribedChunk(text: trimmed, splitReason: chunk.splitReason)
+        }
+        guard !nonEmpty.isEmpty else { return nil }
+        let rawStitched = TranscriptStitcher.stitchRaw(
+            nonEmpty,
+            dictionary: spellingEntries,
+            preserveLeadingCase: preserveLeadingCase
+        )
+        let corrected = DictionaryReplacer.apply(rawStitched, entries: spellingEntries, fuzzyMatching: fuzzyDictionaryMatching)
+        guard canRunLiveTagger(for: corrected, languageContext: languageContext) else {
+            return corrected
+        }
+        do {
+            let tidied: String
+            if let seamAwareTidyHandler {
+                if nonEmpty.count > 1 {
+                    let stitched = TranscriptStitcher.stitchForCleanup(
+                        nonEmpty,
+                        dictionary: spellingEntries,
+                        preserveLeadingCase: preserveLeadingCase
+                    )
+                    let mapped = DictionaryReplacer.applyMappingOffsets(
+                        stitched.text,
+                        entries: spellingEntries,
+                        fuzzyMatching: fuzzyDictionaryMatching,
+                        utf16Offsets: stitched.softenedSeamUTF16Offsets
+                    )
+                    tidied = try await seamAwareTidyHandler(mapped.text, spellingEntries, cleanupLevel, mapped.utf16Offsets)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                } else {
+                    tidied = try await seamAwareTidyHandler(corrected, spellingEntries, cleanupLevel, [])
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            } else if let tidyHandler {
+                tidied = try await tidyHandler(corrected, spellingEntries, cleanupLevel)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                return corrected
+            }
             return tidied.isEmpty ? corrected : tidied
         } catch is CancellationError {
             return nil
@@ -151,11 +220,19 @@ public struct LiveTranscriptRefiner: Sendable {
         let correctedFull = DictionaryReplacer.apply(rawFull, entries: spellingEntries, fuzzyMatching: fuzzyDictionaryMatching)
 
         var displayText = correctedFull
-        if canRunLiveTagger(for: correctedFull), let tidyHandler {
+        if canRunLiveTagger(for: correctedFull) {
             do {
-                let tidied = try await tidyHandler(correctedFull, spellingEntries, cleanupLevel)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if !tidied.isEmpty {
+                let tidied: String?
+                if let seamAwareTidyHandler {
+                    tidied = try await seamAwareTidyHandler(correctedFull, spellingEntries, cleanupLevel, [])
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                } else if let tidyHandler {
+                    tidied = try await tidyHandler(correctedFull, spellingEntries, cleanupLevel)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                } else {
+                    tidied = nil
+                }
+                if let tidied, !tidied.isEmpty {
                     displayText = tidied
                 }
             } catch is CancellationError {
@@ -190,6 +267,10 @@ public struct LiveRollingConfig: Sendable, Equatable {
     public let pauseFlushSilenceSamples: Int
     /// Minimum new samples since last decode before a pause-flush fires.
     public let minimumPauseFlushDeltaSamples: Int
+    /// Soft character budget for the rolling multi-chunk live Tagger window before older chunks are evicted and frozen.
+    public let liveTaggerWindowMaxChars: Int
+    /// Hard character ceiling for the rolling multi-chunk live Tagger window when suffix alignment repeatedly fails.
+    public let liveTaggerWindowHardMaxChars: Int
 
     public init(
         chunkerConfig: StreamingChunker.Config = LiveRollingConfig.defaultChunkerConfig,
@@ -197,7 +278,9 @@ public struct LiveRollingConfig: Sendable, Equatable {
         minimumHypothesisSpeechSamples: Int = 2_560,
         hypothesisStepSamples: Int = 5_600,
         pauseFlushSilenceSamples: Int = 3_200,
-        minimumPauseFlushDeltaSamples: Int = 1_600
+        minimumPauseFlushDeltaSamples: Int = 1_600,
+        liveTaggerWindowMaxChars: Int = 220,
+        liveTaggerWindowHardMaxChars: Int = 500
     ) {
         self.chunkerConfig = chunkerConfig
         self.minimumHypothesisSamples = max(chunkerConfig.minimumFinalSamples, minimumHypothesisSamples)
@@ -205,6 +288,8 @@ public struct LiveRollingConfig: Sendable, Equatable {
         self.hypothesisStepSamples = max(chunkerConfig.frameSamples, hypothesisStepSamples)
         self.pauseFlushSilenceSamples = max(chunkerConfig.frameSamples, pauseFlushSilenceSamples)
         self.minimumPauseFlushDeltaSamples = max(chunkerConfig.frameSamples, minimumPauseFlushDeltaSamples)
+        self.liveTaggerWindowMaxChars = max(1, liveTaggerWindowMaxChars)
+        self.liveTaggerWindowHardMaxChars = max(self.liveTaggerWindowMaxChars, liveTaggerWindowHardMaxChars)
     }
 
     public static let defaultChunkerConfig = StreamingChunker.Config(
@@ -415,10 +500,71 @@ public final class LiveRollingTranscriptionSession: @unchecked Sendable {
 
         self.workerTask = Task {
             var committedRaw = ""
-            var committedDisplay = ""
+            var frozenDisplay = ""
+            var mutableWindowChunks: [TranscribedChunk] = []
+            var mutableWindowDisplay = ""
             var committedChunks: [TranscribedChunk] = []
             var lastEmittedUpdate: LiveTranscriptUpdate?
             var loggedFirstHypothesis = false
+
+            func joinFrozenAndWindow(_ frozen: String, _ window: String) -> String {
+                if frozen.isEmpty { return window }
+                if window.isEmpty { return frozen }
+                return TranscriptStitcher.append(window, to: frozen)
+            }
+
+            func rawCharCount(_ chunks: [TranscribedChunk]) -> Int {
+                guard !chunks.isEmpty else { return 0 }
+                return chunks.reduce(0) { $0 + $1.text.count } + max(0, chunks.count - 1)
+            }
+
+            func firstCharCaseInsensitiveEqual(_ a: String.SubSequence, _ b: String) -> Bool {
+                guard let firstA = a.first, let firstB = b.first else { return false }
+                return String(firstA).lowercased() == String(firstB).lowercased() && a.dropFirst() == b.dropFirst()
+            }
+
+            func extractAlignedPrefix(windowDisplay: String, suffixDisplay: String) -> String? {
+                if windowDisplay == suffixDisplay {
+                    return ""
+                }
+                if windowDisplay.count == suffixDisplay.count,
+                   firstCharCaseInsensitiveEqual(windowDisplay[...], suffixDisplay) {
+                    return ""
+                }
+                guard windowDisplay.count > suffixDisplay.count else {
+                    return nil
+                }
+                let cutIdx = windowDisplay.index(windowDisplay.endIndex, offsetBy: -suffixDisplay.count)
+                guard windowDisplay[windowDisplay.index(before: cutIdx)].isWhitespace else {
+                    return nil
+                }
+                let tailSlice = windowDisplay[cutIdx...]
+                if tailSlice == suffixDisplay || firstCharCaseInsensitiveEqual(tailSlice, suffixDisplay) {
+                    return String(windowDisplay[..<cutIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                return nil
+            }
+
+            func splitUpdateParts(
+                frozenDisplay: String,
+                committedDisplay: String,
+                windowWithTailDisplay: String,
+                fullDisplay: String
+            ) -> (committed: String, volatile: String) {
+                if committedDisplay.isEmpty {
+                    return ("", fullDisplay)
+                }
+                if fullDisplay == committedDisplay {
+                    return (committedDisplay, "")
+                }
+                if fullDisplay.hasPrefix(committedDisplay) {
+                    let tail = String(fullDisplay.dropFirst(committedDisplay.count))
+                    if tail.first?.isWhitespace == true {
+                        return (committedDisplay, tail.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
+                }
+                return (frozenDisplay, windowWithTailDisplay)
+            }
 
             func publishIfChanged(committed: String, volatile: String, fullText: String, sampleCount: Int) {
                 guard !state.isCancelled, !Task.isCancelled else { return }
@@ -453,7 +599,8 @@ public final class LiveRollingTranscriptionSession: @unchecked Sendable {
                         let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !trimmed.isEmpty {
                             let previousSplitReason = committedChunks.last?.splitReason
-                            committedChunks.append(TranscribedChunk(text: trimmed, splitReason: chunk.splitReason))
+                            let transcribedChunk = TranscribedChunk(text: trimmed, splitReason: chunk.splitReason)
+                            committedChunks.append(transcribedChunk)
                             committedRaw = TranscriptStitcher.append(
                                 trimmed,
                                 to: committedRaw,
@@ -462,22 +609,68 @@ public final class LiveRollingTranscriptionSession: @unchecked Sendable {
                                 preserveLeadingCase: preserveLeadingCase
                             )
                             if !chunk.isFinal {
-                                // Refine ONLY the newly committed chunk and freeze its display text into
-                                // `committedDisplay` so earlier chunks never mutate >48 chars back during live streaming.
-                                if let refinedSegment = await refiner.refineSegment(trimmed, languageContext: committedRaw) {
-                                    committedDisplay = TranscriptStitcher.append(
-                                        refinedSegment,
-                                        to: committedDisplay,
-                                        previousSplitReason: previousSplitReason,
-                                        dictionary: refiner.spellingEntries,
+                                if !refiner.canRunLiveTagger(for: trimmed, languageContext: committedRaw) && mutableWindowChunks.isEmpty {
+                                    if let refinedSegment = await refiner.refineSegment(trimmed, languageContext: committedRaw) {
+                                        frozenDisplay = TranscriptStitcher.append(
+                                            refinedSegment,
+                                            to: frozenDisplay,
+                                            previousSplitReason: previousSplitReason,
+                                            dictionary: refiner.spellingEntries,
+                                            preserveLeadingCase: preserveLeadingCase
+                                        )
+                                        publishIfChanged(
+                                            committed: frozenDisplay,
+                                            volatile: "",
+                                            fullText: frozenDisplay,
+                                            sampleCount: chunk.samples.count
+                                        )
+                                    }
+                                } else {
+                                    mutableWindowChunks.append(transcribedChunk)
+                                    if var windowDisplay = await refiner.refineWindow(
+                                        mutableWindowChunks,
+                                        languageContext: committedRaw,
                                         preserveLeadingCase: preserveLeadingCase
-                                    )
-                                    publishIfChanged(
-                                        committed: committedDisplay,
-                                        volatile: "",
-                                        fullText: committedDisplay,
-                                        sampleCount: chunk.samples.count
-                                    )
+                                    ) {
+                                        while mutableWindowChunks.count >= 2 && rawCharCount(mutableWindowChunks) > config.liveTaggerWindowMaxChars {
+                                            var evicted = false
+                                            for splitIdx in 1..<mutableWindowChunks.count {
+                                                let remaining = Array(mutableWindowChunks[splitIdx...])
+                                                guard let remDisplay = await refiner.refineWindow(
+                                                    remaining,
+                                                    languageContext: committedRaw,
+                                                    preserveLeadingCase: preserveLeadingCase
+                                                ) else {
+                                                    break
+                                                }
+                                                if let prefixToFreeze = extractAlignedPrefix(windowDisplay: windowDisplay, suffixDisplay: remDisplay) {
+                                                    if !prefixToFreeze.isEmpty {
+                                                        frozenDisplay = joinFrozenAndWindow(frozenDisplay, prefixToFreeze)
+                                                    }
+                                                    mutableWindowChunks = remaining
+                                                    windowDisplay = remDisplay
+                                                    evicted = true
+                                                    break
+                                                }
+                                            }
+                                            if !evicted {
+                                                if rawCharCount(mutableWindowChunks) > config.liveTaggerWindowHardMaxChars {
+                                                    frozenDisplay = joinFrozenAndWindow(frozenDisplay, windowDisplay)
+                                                    mutableWindowChunks.removeAll()
+                                                    windowDisplay = ""
+                                                }
+                                                break
+                                            }
+                                        }
+                                        mutableWindowDisplay = windowDisplay
+                                        let committedDisplay = joinFrozenAndWindow(frozenDisplay, mutableWindowDisplay)
+                                        publishIfChanged(
+                                            committed: committedDisplay,
+                                            volatile: "",
+                                            fullText: committedDisplay,
+                                            sampleCount: chunk.samples.count
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -505,22 +698,47 @@ public final class LiveRollingTranscriptionSession: @unchecked Sendable {
                             } else {
                                 languageContext = String(committedRaw.suffix(420)) + " " + trimmed
                             }
-                            guard let refinedTail = await refiner.refineSegment(trimmed, languageContext: languageContext) else {
-                                continue
+                            if !refiner.canRunLiveTagger(for: trimmed, languageContext: languageContext) && mutableWindowChunks.isEmpty {
+                                guard let refinedTail = await refiner.refineSegment(trimmed, languageContext: languageContext) else {
+                                    continue
+                                }
+                                let fullDisplay = TranscriptStitcher.append(
+                                    refinedTail,
+                                    to: frozenDisplay,
+                                    previousSplitReason: committedChunks.last?.splitReason,
+                                    dictionary: refiner.spellingEntries,
+                                    preserveLeadingCase: preserveLeadingCase
+                                )
+                                publishIfChanged(
+                                    committed: frozenDisplay,
+                                    volatile: refinedTail,
+                                    fullText: fullDisplay,
+                                    sampleCount: samples.count
+                                )
+                            } else {
+                                let hypothesisChunks = mutableWindowChunks + [TranscribedChunk(text: trimmed, splitReason: .final)]
+                                guard let windowWithTail = await refiner.refineWindow(
+                                    hypothesisChunks,
+                                    languageContext: languageContext,
+                                    preserveLeadingCase: preserveLeadingCase
+                                ) else {
+                                    continue
+                                }
+                                let committedDisplay = joinFrozenAndWindow(frozenDisplay, mutableWindowDisplay)
+                                let fullDisplay = joinFrozenAndWindow(frozenDisplay, windowWithTail)
+                                let parts = splitUpdateParts(
+                                    frozenDisplay: frozenDisplay,
+                                    committedDisplay: committedDisplay,
+                                    windowWithTailDisplay: windowWithTail,
+                                    fullDisplay: fullDisplay
+                                )
+                                publishIfChanged(
+                                    committed: parts.committed,
+                                    volatile: parts.volatile,
+                                    fullText: fullDisplay,
+                                    sampleCount: samples.count
+                                )
                             }
-                            let fullDisplay = TranscriptStitcher.append(
-                                refinedTail,
-                                to: committedDisplay,
-                                previousSplitReason: committedChunks.last?.splitReason,
-                                dictionary: refiner.spellingEntries,
-                                preserveLeadingCase: preserveLeadingCase
-                            )
-                            publishIfChanged(
-                                committed: committedDisplay,
-                                volatile: refinedTail,
-                                fullText: fullDisplay,
-                                sampleCount: samples.count
-                            )
                         } catch is CancellationError {
                             throw CancellationError()
                         } catch {

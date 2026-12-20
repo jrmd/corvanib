@@ -87,6 +87,9 @@ public struct LiveTextKeystrokePatch: Sendable, Equatable {
 public enum LiveTextPatcher {
     /// Default maximum number of Backspace events allowed in a single Tier 2 live revision.
     public static let defaultMaxBackspaces = 48
+    /// Expanded maximum number of Backspace events allowed in Tier 2 for backtracking/net-shortening revisions
+    /// or full tail replacements without a shared tail anchor.
+    public static let defaultMaxBacktrackBackspaces = 160
 
     /// Computes the minimal UTF-16 range replacement from `previousText` to `nextText`
     /// using grapheme-cluster-aligned LCP + LCS with exact UTF-16 unit matching.
@@ -148,7 +151,8 @@ public enum LiveTextPatcher {
         to nextText: String,
         sanitizeNewlines: Bool = true,
         maxBackspaces: Int = defaultMaxBackspaces,
-        allowTailContinuation: Bool = false
+        allowTailContinuation: Bool = false,
+        maxBacktrackBackspaces: Int? = nil
     ) -> LiveTextKeystrokePatch {
         let targetText = sanitizeNewlines ? sanitizeForLiveKeystrokes(nextText) : nextText
 
@@ -193,6 +197,53 @@ public enum LiveTextPatcher {
             )
         }
 
+        var backtrackStartIndex: String.Index?
+        var backtrackAllowed = false
+        if let maxBacktrackBackspaces, maxBacktrackBackspaces > cap {
+            var idx = editableStartIndex
+            var steps = safeSteps
+            while idx > previousText.startIndex && steps < maxBacktrackBackspaces {
+                let prev = previousText.index(before: idx)
+                if isUnsafeToBackspace(previousText[prev]) {
+                    break
+                }
+                idx = prev
+                steps += 1
+            }
+            backtrackStartIndex = idx
+            if pLCP >= idx {
+                backtrackAllowed = true
+                let removedCount = previousText.distance(from: pLCP, to: previousText.endIndex)
+                let insertedCount = targetText.distance(from: nLCP, to: targetText.endIndex)
+
+                var pSuf = previousText.endIndex
+                var nSuf = targetText.endIndex
+                var commonSuffixLen = 0
+                while pSuf > pLCP && nSuf > nLCP {
+                    let pPrev = previousText.index(before: pSuf)
+                    let nPrev = targetText.index(before: nSuf)
+                    guard previousText.utf16[pPrev..<pSuf].elementsEqual(targetText.utf16[nPrev..<nSuf]) else { break }
+                    pSuf = pPrev
+                    nSuf = nPrev
+                    commonSuffixLen += 1
+                }
+
+                let effectiveRemoved = removedCount - commonSuffixLen
+                let effectiveInserted = insertedCount - commonSuffixLen
+                // Condition A: net backtrack / shortening across the expanded cap before tail continuation swallows it.
+                if effectiveRemoved > effectiveInserted
+                    && (effectiveRemoved - effectiveInserted) >= 8
+                    && commonSuffixLen <= 24 {
+                    return LiveTextKeystrokePatch(
+                        backspaceCount: removedCount,
+                        insertedText: String(targetText[nLCP...]),
+                        sanitizedFullText: targetText,
+                        exceededSafetyCap: false
+                    )
+                }
+            }
+        }
+
         if allowTailContinuation {
             let prevTokens = graphemeSlices(previousText)
             let nextTokens = graphemeSlices(targetText)
@@ -208,12 +259,61 @@ public enum LiveTextPatcher {
             }
         }
 
+        // Condition B: full tail replacement with no shared tail anchor within the expanded safe cap.
+        if backtrackAllowed, backtrackStartIndex != nil {
+            let removedCount = previousText.distance(from: pLCP, to: previousText.endIndex)
+            return LiveTextKeystrokePatch(
+                backspaceCount: removedCount,
+                insertedText: String(targetText[nLCP...]),
+                sanitizedFullText: targetText,
+                exceededSafetyCap: false
+            )
+        }
+
         return LiveTextKeystrokePatch(
             backspaceCount: 0,
             insertedText: "",
             sanitizedFullText: previousText,
             exceededSafetyCap: true
         )
+    }
+
+    /// Checks whether divergence between a tail-anchored Tier 2 final text and the authoritative final transcript
+    /// is minor enough (punctuation/casing or tiny word delta) to safely accept without falling back to clipboard.
+    public static func isAcceptableFinalTailDivergence(
+        resultingText: String,
+        authoritativeFinal: String,
+        maxCharDelta: Int = 20,
+        maxWordDelta: Int = 3
+    ) -> Bool {
+        let resultingWords = normalizedWords(in: resultingText)
+        let authoritativeWords = normalizedWords(in: authoritativeFinal)
+        if resultingWords == authoritativeWords {
+            return true
+        }
+        if abs(resultingText.count - authoritativeFinal.count) > maxCharDelta {
+            return false
+        }
+        var counts: [String: Int] = [:]
+        for w in resultingWords { counts[w, default: 0] += 1 }
+        for w in authoritativeWords { counts[w, default: 0] -= 1 }
+        let symDiff = counts.values.reduce(0) { $0 + abs($1) }
+        return symDiff <= maxWordDelta
+    }
+
+    private static func normalizedWords(in text: String) -> [String] {
+        let parts = text.split { ch in
+            !(ch.isLetter || ch.isNumber || ch == "'" || ch == "\u{2019}")
+        }
+        var words: [String] = []
+        words.reserveCapacity(parts.count)
+        for part in parts {
+            var s = part.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+            while s.hasPrefix("'") { s.removeFirst() }
+            while s.hasSuffix("'") { s.removeLast() }
+            if !s.isEmpty { words.append(s) }
+        }
+        return words
     }
 
     /// Aligns the tail of `prevTokens` against `nextTokens` without touching `prevTokens[0..<editableStart]`,

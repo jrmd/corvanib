@@ -1018,12 +1018,17 @@ public actor DictationPipeline {
                 let activeTidier = self.tidier
                 let canUseTagger = cleanupEnabled && cleanupModel.isTagger && tidierPrepared
                 let tidyHandler: LiveTranscriptRefiner.TidyHandler?
+                let seamAwareTidyHandler: LiveTranscriptRefiner.SeamAwareTidyHandler?
                 if canUseTagger {
                     tidyHandler = { @Sendable (text: String, dict: [DictionaryEntry], level: CleanupLevel) async throws -> String in
                         try await activeTidier.tidy(text, dictionary: dict, level: level)
                     }
+                    seamAwareTidyHandler = { @Sendable (text: String, dict: [DictionaryEntry], level: CleanupLevel, seams: [Int]) async throws -> String in
+                        try await activeTidier.tidy(text, dictionary: dict, level: level, chunkSeamUTF16Offsets: seams)
+                    }
                 } else {
                     tidyHandler = nil
+                    seamAwareTidyHandler = nil
                 }
                 let refiner = LiveTranscriptRefiner(
                     dictionary: liveEntries,
@@ -1036,7 +1041,8 @@ public actor DictationPipeline {
                     speechLanguage: language,
                     autoRouteCleanupByLanguage: autoRouteCleanupByLanguage,
                     languageDetector: languageDetector,
-                    tidyHandler: tidyHandler
+                    tidyHandler: tidyHandler,
+                    seamAwareTidyHandler: seamAwareTidyHandler
                 )
                 let rollingConfig = LiveRollingConfig.forSpeechModel(model)
                 let startedLive = LiveRollingTranscriptionSession(
