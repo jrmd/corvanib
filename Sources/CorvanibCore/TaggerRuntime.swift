@@ -449,6 +449,20 @@ enum TaggerSchema {
         "this", "these", "those", "him", "her", "them", "about", "anyone", "someone", "nothing", "everything",
     ]
     private static let iMeanBefore: Set<String> = ["when", "whenever", "what", "whatever", "if", "that", "which"]
+    private static let likeBefore: Set<String> = [
+        "things", "thing", "stuff", "something", "anything", "nothing", "everything",
+        "someone", "anyone", "everyone", "nobody",
+        "look", "looks", "looked", "looking",
+        "feel", "feels", "felt", "feeling",
+        "sound", "sounds", "sounded", "sounding",
+        "seem", "seems", "seemed", "seeming",
+        "taste", "tastes", "tasted",
+        "smell", "smells", "smelled",
+        "more", "less",
+    ]
+    private static let likeDemonstrativeAfter: Set<String> = ["that", "this", "these", "those"]
+    private static let likeDesireBefore: Set<String> = ["would", "wouldn't", "i'd", "we'd", "you'd", "he'd", "she'd", "they'd"]
+    private static let likeDesireAfter: Set<String> = ["to", "a", "an", "the", "some", "it", "that", "this", "one"]
     private static let basicallyAnswerAfter: Set<String> = ["yes", "no", "yeah", "nope", "fine", "done", "right", "correct", "true", "false"]
     private static let yearPreps: Set<String> = ["in", "since", "until", "till", "from", "before", "after", "by", "around", "during", "year", "circa"]
     private static let months: Set<String> = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
@@ -565,6 +579,29 @@ enum TaggerSchema {
                 if let nextSurvIdx = ((i + 1)..<n).first(where: { keep[$0] }), basicallyAnswerAfter.contains(lows[nextSurvIdx]) {
                     let betweenHasCue = ((i + 1)..<nextSurvIdx).contains(where: { backtrackCueWords.contains(lows[$0]) })
                     if !betweenHasCue { keep[i] = true }
+                }
+            }
+            if lows[i] == "like" && !keep[i] && i > 0 {
+                var delStart = i
+                while delStart > 0 && !keep[delStart - 1] { delStart -= 1 }
+                var delEnd = i
+                while delEnd + 1 < n && !keep[delEnd + 1] { delEnd += 1 }
+                let spanHasCue = (delStart...delEnd).contains(where: { backtrackCueWords.contains(lows[$0]) })
+                if !spanHasCue {
+                    let prevSurv = (0..<i).reversed().first(where: { keep[$0] }).map { lows[$0] } ?? ""
+                    let nextSurv = ((i + 1)..<n).first(where: { keep[$0] }).map { lows[$0] } ?? ""
+                    let prevTr = splitCorePunct(atoms[i - 1].core).trail
+                    if prevTr.isEmpty && prevSurv != "like" && nextSurv != "like" {
+                        let prevW = lows[i - 1]
+                        let nextW = i + 1 < n ? lows[i + 1] : ""
+                        let isProtectedBefore = likeBefore.contains(prevW)
+                        let isProtectedDemoAfter = likeDemonstrativeAfter.contains(nextW) || likeDemonstrativeAfter.contains(nextSurv)
+                        let isProtectedDesire = likeDesireBefore.contains(prevW)
+                            && (likeDesireAfter.contains(nextW) || likeDesireAfter.contains(nextSurv))
+                        if isProtectedBefore || isProtectedDemoAfter || isProtectedDesire {
+                            keep[i] = true
+                        }
+                    }
                 }
             }
         }

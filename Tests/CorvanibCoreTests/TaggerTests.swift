@@ -57,6 +57,33 @@ final class TaggerTests: XCTestCase {
         XCTAssertEqual(keep4, [false, true, true, true])
     }
 
+    func testSafetyProtectsContentLikeWhileDeletingFillerLikeAndBacktracks() {
+        func applyKeep(_ text: String, deleting indices: Set<Int>) -> [String] {
+            let atoms = TaggerSchema.atomize(text)
+            let rawKeep = atoms.indices.map { !indices.contains($0) }
+            let fixed = TaggerSchema.applyActionSafety(atoms: atoms, keep: rawKeep, protected: [])
+            return zip(atoms, fixed).compactMap { $1 ? $0.core : nil }
+        }
+
+        // Protected content uses of "like"
+        XCTAssertEqual(applyKeep("do things like power off", deleting: [2]), ["do", "things", "like", "power", "off"])
+        XCTAssertEqual(applyKeep("other things like that", deleting: [2]), ["other", "things", "like", "that"])
+        XCTAssertEqual(applyKeep("it seems like we are scrolling", deleting: [2]), ["it", "seems", "like", "we", "are", "scrolling"])
+        XCTAssertEqual(applyKeep("do it like this", deleting: [2]), ["do", "it", "like", "this"])
+        XCTAssertEqual(applyKeep("I'd like to start", deleting: [1]), ["I'd", "like", "to", "start"])
+
+        // Filler uses of "like" stay deleted
+        XCTAssertEqual(applyKeep("ummm so like can you send", deleting: [0, 1, 2]), ["can", "you", "send"])
+        XCTAssertEqual(applyKeep("sometimes we like miss a lot", deleting: [2]), ["sometimes", "we", "miss", "a", "lot"])
+        XCTAssertEqual(applyKeep("okay. Like can we do it", deleting: [1]), ["okay.", "can", "we", "do", "it"])
+
+        // Backtrack span containing "like" stays deleted
+        XCTAssertEqual(applyKeep("something like blue actually no green", deleting: [0, 1, 2, 3, 4]), ["green"])
+
+        // Stutter "like like" stays deduplicated
+        XCTAssertEqual(applyKeep("things like like that", deleting: [1]), ["things", "like", "that"])
+    }
+
     func testITNSafetyFixesYearsAndSingleDigits() {
         let bTime = TaggerSchema.spanNames.firstIndex(of: "B_TIME")!
         let iTime = TaggerSchema.spanNames.firstIndex(of: "I_TIME")!
