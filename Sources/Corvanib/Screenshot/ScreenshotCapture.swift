@@ -12,6 +12,21 @@ struct CapturedScreenshot: Sendable {
     let displayScale: CGFloat
     let logicalSize: CGSize // pixelSize / displayScale
     let sourceScreenFrame: CGRect
+    let notice: String?
+
+    init(
+        image: CGImage,
+        displayScale: CGFloat,
+        logicalSize: CGSize,
+        sourceScreenFrame: CGRect,
+        notice: String? = nil
+    ) {
+        self.image = image
+        self.displayScale = displayScale
+        self.logicalSize = logicalSize
+        self.sourceScreenFrame = sourceScreenFrame
+        self.notice = notice
+    }
 }
 
 struct FrozenDisplaySnapshot: Sendable {
@@ -27,11 +42,13 @@ struct FrozenDisplaySnapshot: Sendable {
 enum ScreenshotCaptureMode: String, CaseIterable, Sendable {
     case region
     case window
+    case scrolling
     case fullScreen
 }
 
 enum ScreenshotCaptureError: Error, Equatable, LocalizedError, Sendable {
     case permissionDenied
+    case accessibilityDenied
     case cancelled
     case captureFailed(String)
 
@@ -41,6 +58,11 @@ enum ScreenshotCaptureError: Error, Equatable, LocalizedError, Sendable {
             String(
                 localized: "Screen Recording permission is required to take screenshots.",
                 comment: "Error message when Screen Recording permission has not been granted."
+            )
+        case .accessibilityDenied:
+            String(
+                localized: "Accessibility permission is required for auto-scrolling screenshots.",
+                comment: "Error message when Accessibility permission has not been granted for auto-scrolling."
             )
         case .cancelled:
             String(
@@ -61,6 +83,9 @@ enum ScreenshotPermissionPrompt {
     static let settingsURL = URL(
         string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
     )!
+    static let accessibilitySettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    )!
 
     private static var activePanel: NSPanel?
     private static var activeCloseObserver: NSObjectProtocol?
@@ -69,7 +94,55 @@ enum ScreenshotPermissionPrompt {
         NSWorkspace.shared.open(settingsURL)
     }
 
+    static func openAccessibilitySettings() {
+        NSWorkspace.shared.open(accessibilitySettingsURL)
+    }
+
+    static func showAccessibilityDeniedAlert() {
+        showPermissionAlert(
+            title: String(
+                localized: "Accessibility Access Needed",
+                comment: "Title of the alert explaining why Accessibility permission is required for auto-scrolling."
+            ),
+            subtitle: String(
+                localized: "Auto-scrolling sends scroll gestures locally on your Mac.",
+                comment: "Subtitle explaining how Accessibility is used for auto-scrolling screenshots."
+            ),
+            body: String(
+                localized: "Allow Corvanib in System Settings › Privacy & Security › Accessibility so Talon can auto-scroll web pages and windows.",
+                comment: "Body text explaining how to grant Accessibility permission in System Settings."
+            ),
+            systemImage: "scroll",
+            onOpenSettings: { openAccessibilitySettings() }
+        )
+    }
+
     static func showDeniedAlert() {
+        showPermissionAlert(
+            title: String(
+                localized: "Screen Recording Access Needed",
+                comment: "Title of the alert explaining why Screen Recording permission is required."
+            ),
+            subtitle: String(
+                localized: "Screenshots stay private on your Mac.",
+                comment: "Subtitle reassuring the user that captured screenshots remain local."
+            ),
+            body: String(
+                localized: "Allow Corvanib in System Settings › Privacy & Security › Screen & System Audio Recording to capture regions, windows, or displays.",
+                comment: "Body text explaining how to grant Screen Recording permission in System Settings."
+            ),
+            systemImage: "rectangle.dashed.badge.record",
+            onOpenSettings: { openSystemSettings() }
+        )
+    }
+
+    private static func showPermissionAlert(
+        title: String,
+        subtitle: String,
+        body: String,
+        systemImage: String,
+        onOpenSettings: @escaping () -> Void
+    ) {
         if let existing = activePanel, existing.isVisible {
             NSApp.activate(ignoringOtherApps: true)
             existing.makeKeyAndOrderFront(nil)
@@ -128,8 +201,12 @@ enum ScreenshotPermissionPrompt {
         }
 
         let rootView = ScreenshotPermissionDeniedView(
+            title: title,
+            subtitle: subtitle,
+            bodyText: body,
+            systemImage: systemImage,
             onOpenSettings: {
-                openSystemSettings()
+                onOpenSettings()
                 dismiss()
             },
             onDismiss: dismiss
@@ -144,6 +221,10 @@ enum ScreenshotPermissionPrompt {
 }
 
 private struct ScreenshotPermissionDeniedView: View {
+    let title: String
+    let subtitle: String
+    let bodyText: String
+    let systemImage: String
     let onOpenSettings: () -> Void
     let onDismiss: () -> Void
 
@@ -153,41 +234,26 @@ private struct ScreenshotPermissionDeniedView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color.accentColor.opacity(0.14))
-                    Image(systemName: "rectangle.dashed.badge.record")
+                    Image(systemName: systemImage)
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
                 }
                 .frame(width: 40, height: 40)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(
-                        String(
-                            localized: "Screen Recording Access Needed",
-                            comment: "Title of the alert explaining why Screen Recording permission is required."
-                        )
-                    )
-                    .font(.system(size: 14, weight: .semibold))
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
 
-                    Text(
-                        String(
-                            localized: "Screenshots stay private on your Mac.",
-                            comment: "Subtitle reassuring the user that captured screenshots remain local."
-                        )
-                    )
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            Text(
-                String(
-                    localized: "Allow Corvanib in System Settings › Privacy & Security › Screen & System Audio Recording to capture regions, windows, or displays.",
-                    comment: "Body text explaining how to grant Screen Recording permission in System Settings."
-                )
-            )
-            .font(.system(size: 12.5))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            Text(bodyText)
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
                 Spacer()
@@ -325,6 +391,7 @@ struct CaptureWindowCandidate {
 @MainActor
 final class ScreenshotCaptureCoordinator {
     private static var hasRequestedPermissionThisSession = false
+    private static var hasRequestedAccessibilityThisSession = false
     private static let excludedBundleIDs: Set<String> = [
         "com.apple.dock",
         "com.apple.WindowManager",
@@ -334,11 +401,24 @@ final class ScreenshotCaptureCoordinator {
     ]
 
     private var activeSession: CaptureOverlaySession?
+    private var activeScrollingSession: ScrollingCaptureSession?
     private var activeContinuation: CheckedContinuation<CaptureOverlayOutcome, Never>?
     private var previousActiveApp: NSRunningApplication?
 
     static func hasScreenRecordingPermission() -> Bool {
         CGPreflightScreenCaptureAccess()
+    }
+
+    static func ensureAccessibilityPermission() -> Bool {
+        if AXIsProcessTrusted() {
+            return true
+        }
+        if !hasRequestedAccessibilityThisSession {
+            hasRequestedAccessibilityThisSession = true
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(opts)
+        }
+        return false
     }
 
     /// Checks/requests permission; if denied, returns `.permissionDenied` without looping.
@@ -355,6 +435,10 @@ final class ScreenshotCaptureCoordinator {
                 _ = CGRequestScreenCaptureAccess()
             }
             return .failure(.permissionDenied)
+        }
+
+        if initialMode == .scrolling && !Self.ensureAccessibilityPermission() {
+            return .failure(.accessibilityDenied)
         }
 
         if waitForMenuDismissal {
@@ -423,6 +507,42 @@ final class ScreenshotCaptureCoordinator {
             await waitForOverlayDismissal()
             return await captureWindow(candidate)
 
+        case .scrolling(let appKitRect, let screen):
+            frozenDisplays.removeAll()
+            guard Self.ensureAccessibilityPermission() else {
+                restorePreviousApplication()
+                return .failure(.accessibilityDenied)
+            }
+            guard let display = matchingDisplay(for: screen, in: shareableContent) else {
+                restorePreviousApplication()
+                return .failure(.captureFailed("Could not locate display for scrolling capture."))
+            }
+            let prevApp = previousActiveApp
+            previousActiveApp = nil
+            let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+            let filterScale = CGFloat(filter.pointPixelScale)
+            let fallbackScale = max(1, filterScale > 0 ? filterScale : screen.backingScaleFactor)
+            let displayID = ScreenshotGeometry.displayID(for: screen) ?? display.displayID
+            let native = Self.nativeBackingPixelSize(
+                displayID: displayID,
+                logicalSize: display.frame.size,
+                fallbackScale: fallbackScale
+            )
+            await waitForOverlayDismissal()
+            let scrolling = ScrollingCaptureSession(
+                appKitRect: appKitRect,
+                screen: screen,
+                display: display,
+                scale: native.scale,
+                previousActiveApp: prevApp
+            )
+            activeScrollingSession = scrolling
+            let result = await scrolling.run()
+            if activeScrollingSession === scrolling {
+                activeScrollingSession = nil
+            }
+            return result
+
         case .fullScreen(let screen):
             if let snapshot = frozenSnapshot(for: screen, in: frozenDisplays) {
                 frozenDisplays.removeAll()
@@ -438,6 +558,8 @@ final class ScreenshotCaptureCoordinator {
         let session = activeSession
         activeSession = nil
         session?.teardown()
+        activeScrollingSession?.cancel()
+        activeScrollingSession = nil
         resumeOverlay(with: .cancelled)
     }
 

@@ -23,9 +23,12 @@ struct ScreenshotCanvasView: View {
                 contentBounds: state.document.contentBounds,
                 effectiveRect: state.document.effectiveRect,
                 isCropping: state.selectedTool == .crop,
-                displayScale: state.screenshot.displayScale
+                displayScale: state.screenshot.displayScale,
+                zoomMode: state.zoomMode,
+                scrollOffset: state.scrollOffset
             )
             let layout = dragStartLayout ?? baseLayout
+            let _ = syncScrollMetrics(layout)
             let liveDoc = makeLiveDocument(activeDraft: activeDraft, activeTransform: activeTransform)
             let liveEffectiveRect = (state.selectedTool == .crop) ? liveDoc.contentBounds : liveDoc.effectiveRect
             let liveViewRect = layout.viewRect(for: liveEffectiveRect)
@@ -44,6 +47,7 @@ struct ScreenshotCanvasView: View {
                 isCropping: state.selectedTool == .crop,
                 hiddenItemID: hiddenID
             )
+            let viewportRect = CGRect(origin: .zero, size: proxy.size).insetBy(dx: -100, dy: -200)
 
             ZStack {
                 // 1a. Live studio canvas backdrop (grows smoothly in real time as annotations cross edges)
@@ -63,28 +67,19 @@ struct ScreenshotCanvasView: View {
                     .position(x: liveViewRect.midX, y: liveViewRect.midY)
                     .allowsHitTesting(false)
 
-                // 1b. Rendered screenshot + committed annotations placed at exact rendered doc coordinates
+                // 1b. Tiled rendered screenshot + committed annotations (keeps every Metal texture <= 4096 px tall)
                 if let cachedRender {
                     let imgRect = layout.viewRect(for: cachedRender.docRect)
                     let needsBaseElevation = isLiveExpanded && cachedRender.docRect == baseRect
-                    Image(decorative: cachedRender.image, scale: state.screenshot.displayScale)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: max(1, imgRect.width), height: max(1, imgRect.height))
-                        .shadow(
-                            color: needsBaseElevation ? .black.opacity(0.38) : .clear,
-                            radius: needsBaseElevation ? 12 * layout.fitScale : 0,
-                            y: needsBaseElevation ? 3 * layout.fitScale : 0
-                        )
-                        .overlay {
-                            if needsBaseElevation {
-                                Rectangle()
-                                    .strokeBorder(.white.opacity(0.08), lineWidth: max(0.75, layout.fitScale))
-                                    .frame(width: max(1, imgRect.width) + 1, height: max(1, imgRect.height) + 1)
-                            }
-                        }
-                        .position(x: imgRect.midX, y: imgRect.midY)
-                        .allowsHitTesting(false)
+                    TiledRenderedImageView(
+                        render: cachedRender,
+                        displayScale: state.screenshot.displayScale,
+                        imgRect: imgRect,
+                        viewportRect: viewportRect,
+                        needsBaseElevation: needsBaseElevation,
+                        fitScale: layout.fitScale
+                    )
+                    .allowsHitTesting(false)
                 }
 
                 // 1c. Crisp hairline canvas frame around liveEffectiveRect
@@ -155,7 +150,33 @@ struct ScreenshotCanvasView: View {
                     )
                 }
 
-                // 7. Non-intrusive toast banner (Copied / Saved / Errors)
+                // 7. Slim trailing vertical scroll indicator for tall captures
+                if layout.maxScrollY > 0.5 {
+                    VerticalScrollIndicatorView(
+                        stageSize: proxy.size,
+                        contentHeight: layout.displayRect.height,
+                        visibleHeight: layout.availH,
+                        scrollY: layout.clampedScrollY,
+                        maxScrollY: layout.maxScrollY
+                    )
+                    .allowsHitTesting(false)
+                }
+
+                // 8. Compact Liquid Glass zoom pill when zoomed or scrolling
+                if layout.isScrollable || state.zoomMode != .auto {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            CanvasZoomPill(state: state, currentScale: layout.fitScale)
+                                .padding(.trailing, 18)
+                                .padding(.bottom, 128)
+                        }
+                    }
+                    .transition(.opacity)
+                }
+
+                // 9. Non-intrusive toast banner (Copied / Saved / Errors)
                 if let toast = state.toast {
                     VStack {
                         EditorToastPill(toast: toast)
@@ -177,6 +198,12 @@ struct ScreenshotCanvasView: View {
             dragStartLayout = nil
             isGestureActive = false
         }
+    }
+
+    private func syncScrollMetrics(_ layout: CanvasLayout) {
+        state.lastRenderedScale = layout.fitScale
+        state.lastMaxScroll = CGSize(width: layout.maxScrollX, height: layout.maxScrollY)
+        state.lastAvailableStageHeight = layout.availH
     }
 
     private func makeLiveDocument(
@@ -1747,13 +1774,145 @@ private struct EditorToastPill: View {
 
 // MARK: - Synchronous Render Cache
 
-private struct CachedCanvasRender {
+private struct RenderedImageTile {
     let image: CGImage
+    let pixelY: Int
+    let pixelHeight: Int
+}
+
+private struct CachedCanvasRender {
     let docRect: CGRect
+    let totalPixelHeight: Int
+    let tiles: [RenderedImageTile]
+}
+
+private struct TiledRenderedImageView: View {
+    let render: CachedCanvasRender
+    let displayScale: CGFloat
+    let imgRect: CGRect
+    let viewportRect: CGRect
+    let needsBaseElevation: Bool
+    let fitScale: CGFloat
+
+    var body: some View {
+        let totalPxH = max(1, CGFloat(render.totalPixelHeight))
+        let tileScaleY = imgRect.height / totalPxH
+
+        ZStack {
+            if needsBaseElevation {
+                Rectangle()
+                    .fill(Color.clear)
+                    .frame(width: max(1, imgRect.width), height: max(1, imgRect.height))
+                    .shadow(color: .black.opacity(0.38), radius: 12 * fitScale, y: 3 * fitScale)
+                    .overlay {
+                        Rectangle()
+                            .strokeBorder(.white.opacity(0.08), lineWidth: max(0.75, fitScale))
+                            .frame(width: max(1, imgRect.width) + 1, height: max(1, imgRect.height) + 1)
+                    }
+                    .position(x: imgRect.midX, y: imgRect.midY)
+            }
+
+            ForEach(0..<render.tiles.count, id: \.self) { index in
+                let tile = render.tiles[index]
+                let tileY = imgRect.minY + CGFloat(tile.pixelY) * tileScaleY
+                let tileH = CGFloat(tile.pixelHeight) * tileScaleY
+                let tileRect = CGRect(x: imgRect.minX, y: tileY, width: imgRect.width, height: tileH)
+                if tileRect.intersects(viewportRect) {
+                    Image(decorative: tile.image, scale: displayScale)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: max(1, tileRect.width), height: max(1, tileRect.height))
+                        .position(x: tileRect.midX, y: tileRect.midY)
+                }
+            }
+        }
+    }
+}
+
+private struct VerticalScrollIndicatorView: View {
+    let stageSize: CGSize
+    let contentHeight: CGFloat
+    let visibleHeight: CGFloat
+    let scrollY: CGFloat
+    let maxScrollY: CGFloat
+
+    var body: some View {
+        let trackTop: CGFloat = 16
+        let trackBottomInset: CGFloat = 124
+        let trackHeight = max(60, stageSize.height - trackTop - trackBottomInset)
+        let ratio = min(1.0, max(0.08, visibleHeight / max(1, contentHeight)))
+        let thumbHeight = max(28, trackHeight * ratio)
+        let progress = maxScrollY > 0 ? min(1, max(0, scrollY / maxScrollY)) : 0
+        let thumbY = trackTop + (trackHeight - thumbHeight) * progress
+
+        ZStack(alignment: .topTrailing) {
+            Capsule(style: .continuous)
+                .fill(Color.primary.opacity(0.28))
+                .frame(width: 5, height: thumbHeight)
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                )
+                .offset(x: -7, y: thumbY)
+        }
+        .frame(width: stageSize.width, height: stageSize.height, alignment: .topTrailing)
+    }
+}
+
+private struct CanvasZoomPill: View {
+    @ObservedObject var state: ScreenshotEditorState
+    let currentScale: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button {
+                state.zoomOut()
+            } label: {
+                Image(systemName: "minus")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(String(localized: "Zoom out (⌘−)", comment: "Tooltip for zooming out in the Talon editor."))
+
+            Button {
+                state.cycleZoomPreset()
+            } label: {
+                Text("\(Int((currentScale * 100).rounded()))%")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .frame(minWidth: 44, minHeight: 24)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(String(localized: "Cycle zoom preset (⌘0 to reset)", comment: "Tooltip for cycling between fit-width, fit-all, and 100% zoom."))
+
+            Button {
+                state.zoomIn()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(String(localized: "Zoom in (⌘+)", comment: "Tooltip for zooming in in the Talon editor."))
+        }
+        .foregroundStyle(TalonUI.text)
+        .padding(.horizontal, 5)
+        .frame(height: 30)
+        .glassEffect(.regular, in: .capsule)
+        .background(TalonUI.cardFill, in: .capsule)
+        .overlay(Capsule().strokeBorder(TalonUI.hairline, lineWidth: 0.85))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.34 : 0.12), radius: 12, y: 4)
+    }
 }
 
 @MainActor
 private final class CanvasRenderCache: ObservableObject {
+    private static let maxTilePixelHeight = 4096
+
     private struct Key: Equatable {
         let baseImageID: ObjectIdentifier
         let document: AnnotationDocument
@@ -1795,7 +1954,23 @@ private final class CanvasRenderCache: ObservableObject {
             lastRender = nil
             return nil
         }
-        let result = CachedCanvasRender(image: rendered, docRect: effectiveRect)
+
+        var tiles: [RenderedImageTile] = []
+        if rendered.height <= Self.maxTilePixelHeight {
+            tiles.append(RenderedImageTile(image: rendered, pixelY: 0, pixelHeight: rendered.height))
+        } else {
+            var y = 0
+            while y < rendered.height {
+                let h = min(Self.maxTilePixelHeight, rendered.height - y)
+                let rect = CGRect(x: 0, y: y, width: rendered.width, height: h)
+                if let slice = rendered.cropping(to: rect) {
+                    tiles.append(RenderedImageTile(image: slice, pixelY: y, pixelHeight: h))
+                }
+                y += h
+            }
+        }
+
+        let result = CachedCanvasRender(docRect: effectiveRect, totalPixelHeight: rendered.height, tiles: tiles)
         lastKey = key
         lastRender = result
         return result
@@ -1809,13 +1984,24 @@ private struct CanvasLayout {
     let visibleDocRect: CGRect
     let fitScale: CGFloat
     let displayRect: CGRect
+    let availH: CGFloat
+    let maxScrollX: CGFloat
+    let maxScrollY: CGFloat
+    let clampedScrollX: CGFloat
+    let clampedScrollY: CGFloat
+
+    var isScrollable: Bool {
+        maxScrollX > 0.5 || maxScrollY > 0.5
+    }
 
     init(
         stageSize: CGSize,
         contentBounds: CGRect,
         effectiveRect: CGRect,
         isCropping: Bool,
-        displayScale: CGFloat = 2
+        displayScale: CGFloat = 2,
+        zoomMode: CanvasZoomMode = .auto,
+        scrollOffset: CGPoint = .zero
     ) {
         self.stageSize = stageSize
         let docRect = isCropping ? contentBounds : effectiveRect
@@ -1826,16 +2012,40 @@ private struct CanvasLayout {
         let bottomPad: CGFloat = 124
         let availW = max(1, stageSize.width - horizontalPad * 2)
         let availH = max(1, stageSize.height - topPad - bottomPad)
+        self.availH = availH
 
-        let rawScale = min(availW / max(1, docRect.width), availH / max(1, docRect.height))
-        // Cap at 1.0x native Retina size so small captures never upscale and turn soft/pixelated.
-        self.fitScale = max(0.05, min(1.0, rawScale))
+        let fitAllScale = max(0.05, min(1.0, min(availW / max(1, docRect.width), availH / max(1, docRect.height))))
+        let fitWidthScale = max(0.05, min(1.0, availW / max(1, docRect.width)))
+        let isTall = (docRect.height / max(1, docRect.width)) > 2.0
+
+        // Cap auto/fit modes at 1.0x native Retina size so small captures never upscale and turn soft.
+        switch zoomMode {
+        case .auto:
+            self.fitScale = isTall ? fitWidthScale : fitAllScale
+        case .fitAll:
+            self.fitScale = fitAllScale
+        case .fitWidth:
+            self.fitScale = fitWidthScale
+        case .custom(let s):
+            self.fitScale = max(0.05, min(4.0, s))
+        }
 
         let displayW = docRect.width * fitScale
         let displayH = docRect.height * fitScale
+        let maxScrollX = max(0, displayW - availW)
+        let maxScrollY = max(0, displayH - availH)
+        let clampedScrollX = min(max(0, scrollOffset.x), maxScrollX)
+        let clampedScrollY = min(max(0, scrollOffset.y), maxScrollY)
+        self.maxScrollX = maxScrollX
+        self.maxScrollY = maxScrollY
+        self.clampedScrollX = clampedScrollX
+        self.clampedScrollY = clampedScrollY
+
         let pixelScale = max(1, displayScale)
-        let originX = (((stageSize.width - displayW) * 0.5) * pixelScale).rounded() / pixelScale
-        let originY = ((topPad + (availH - displayH) * 0.5) * pixelScale).rounded() / pixelScale
+        let rawOriginX = maxScrollX > 0 ? (horizontalPad - clampedScrollX) : ((stageSize.width - displayW) * 0.5)
+        let rawOriginY = maxScrollY > 0 ? (topPad - clampedScrollY) : (topPad + (availH - displayH) * 0.5)
+        let originX = (rawOriginX * pixelScale).rounded() / pixelScale
+        let originY = (rawOriginY * pixelScale).rounded() / pixelScale
         self.displayRect = CGRect(x: originX, y: originY, width: displayW, height: displayH)
     }
 

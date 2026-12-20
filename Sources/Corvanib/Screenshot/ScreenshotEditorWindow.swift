@@ -19,6 +19,7 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate, NSTool
     private var toolbarActionsView: TalonToolbarActionsView?
     private var pinnedCancellable: AnyCancellable?
     private var keyMonitor: Any?
+    private var scrollMagnifyMonitor: Any?
     private var isCurrentlyVisible = false
 
     init(
@@ -258,13 +259,21 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate, NSTool
 
         let imgW = max(1, screenshot.logicalSize.width)
         let imgH = max(1, screenshot.logicalSize.height)
-        let fitScale = min(1.0, min(availStageW / imgW, availStageH / imgH))
-
-        let fittedImgW = (imgW * fitScale).rounded(.up)
-        let fittedImgH = (imgH * fitScale).rounded(.up)
-
-        let width = min(maxW, max(minimumSize.width, fittedImgW + stageHorizontalChrome))
-        let height = min(maxH, max(minimumSize.height, fittedImgH + topHeaderHeight + stageVerticalChrome))
+        let isTall = (imgH / imgW) > 2.0
+        let width: CGFloat
+        let height: CGFloat
+        if isTall {
+            let fitWidthScale = min(1.0, availStageW / imgW)
+            let fittedImgW = (imgW * fitWidthScale).rounded(.up)
+            width = min(maxW, max(minimumSize.width, fittedImgW + stageHorizontalChrome))
+            height = maxH
+        } else {
+            let fitScale = min(1.0, min(availStageW / imgW, availStageH / imgH))
+            let fittedImgW = (imgW * fitScale).rounded(.up)
+            let fittedImgH = (imgH * fitScale).rounded(.up)
+            width = min(maxW, max(minimumSize.width, fittedImgW + stageHorizontalChrome))
+            height = min(maxH, max(minimumSize.height, fittedImgH + topHeaderHeight + stageVerticalChrome))
+        }
 
         let originX = visible.minX + ((visible.width - width) * 0.5).rounded()
         let originY = visible.minY + ((visible.height - height) * 0.5).rounded()
@@ -294,10 +303,17 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate, NSTool
     // MARK: - Keyboard Shortcuts
 
     private func installKeyMonitorIfNeeded() {
-        guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            return self.handleKeyDown(event)
+        if keyMonitor == nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self else { return event }
+                return self.handleKeyDown(event)
+            }
+        }
+        if scrollMagnifyMonitor == nil {
+            scrollMagnifyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
+                guard let self else { return event }
+                return self.handleScrollOrMagnify(event)
+            }
         }
     }
 
@@ -305,6 +321,46 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate, NSTool
         if let monitor = keyMonitor {
             NSEvent.removeMonitor(monitor)
             keyMonitor = nil
+        }
+        if let monitor = scrollMagnifyMonitor {
+            NSEvent.removeMonitor(monitor)
+            scrollMagnifyMonitor = nil
+        }
+    }
+
+    private func handleScrollOrMagnify(_ event: NSEvent) -> NSEvent? {
+        guard let window, event.window === window, state.editingTextItemID == nil else { return event }
+        let contentBounds = window.contentLayoutRect
+        let loc = event.locationInWindow
+        let inStage = loc.y < (window.frame.height - Self.topHeaderHeight) && contentBounds.contains(loc)
+        guard inStage else { return event }
+
+        switch event.type {
+        case .magnify:
+            let factor = max(0.5, 1.0 + event.magnification)
+            state.setCustomZoom(state.lastRenderedScale * factor)
+            return nil
+
+        case .scrollWheel:
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if modifiers.contains(.command) {
+                let dy = event.scrollingDeltaY
+                if abs(dy) > 0.01 {
+                    let factor = dy > 0 ? 1.06 : (1.0 / 1.06)
+                    state.setCustomZoom(state.lastRenderedScale * factor)
+                }
+                return nil
+            }
+            let canScroll = state.lastMaxScroll.width > 0.5 || state.lastMaxScroll.height > 0.5
+            guard canScroll else { return event }
+            let mult: CGFloat = event.hasPreciseScrollingDeltas ? 1.0 : 24.0
+            let dx = -event.scrollingDeltaX * mult
+            let dy = -event.scrollingDeltaY * mult
+            state.scrollBy(dx: dx, dy: dy)
+            return nil
+
+        default:
+            return event
         }
     }
 
@@ -385,13 +441,45 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate, NSTool
                 }
                 return nil
             }
+            if chars == "=" || chars == "+" {
+                state.zoomIn()
+                return nil
+            }
+            if chars == "-" || chars == "_" {
+                state.zoomOut()
+                return nil
+            }
+            if chars == "0" && !hasShift {
+                state.resetZoom()
+                return nil
+            }
+            if chars == "1" && !hasShift {
+                state.zoomActualSize()
+                return nil
+            }
             return event
         }
 
         // Ignore shortcuts with Option or Control held.
         guard !hasCommand && !hasOption && !hasControl else { return event }
 
-        // 4. Special keys (Delete, Escape, Return)
+        // 4. Special keys (Delete, Escape, Return, Scroll Navigation)
+        if keyCode == 116 { // Page Up
+            state.scrollPage(direction: -1)
+            return nil
+        }
+        if keyCode == 121 { // Page Down
+            state.scrollPage(direction: 1)
+            return nil
+        }
+        if keyCode == 115 { // Home
+            state.scrollToTop()
+            return nil
+        }
+        if keyCode == 119 { // End
+            state.scrollToBottom()
+            return nil
+        }
         if keyCode == 51 || keyCode == 117 { // Backspace / Forward Delete
             if state.selectedItemID != nil {
                 state.deleteSelected()
@@ -444,6 +532,9 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate, NSTool
 
     deinit {
         if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        if let monitor = scrollMagnifyMonitor {
             NSEvent.removeMonitor(monitor)
         }
     }

@@ -341,6 +341,7 @@ private struct TalonMenuRow: View {
             Menu {
                 Button("Capture Region") { controller.triggerScreenshotCapture(mode: .region, fromMenu: true) }
                 Button("Capture Window") { controller.triggerScreenshotCapture(mode: .window, fromMenu: true) }
+                Button("Scrolling Capture") { controller.triggerScreenshotCapture(mode: .scrolling, fromMenu: true) }
                 Button("Capture Full Screen") { controller.triggerScreenshotCapture(mode: .fullScreen, fromMenu: true) }
             } label: {
                 Image(systemName: "chevron.down")

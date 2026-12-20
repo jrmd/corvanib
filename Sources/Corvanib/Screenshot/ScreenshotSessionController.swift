@@ -76,6 +76,8 @@ final class ScreenshotSessionController: ObservableObject {
                 self.openEditor(with: captured)
             case .failure(.permissionDenied):
                 ScreenshotPermissionPrompt.showDeniedAlert()
+            case .failure(.accessibilityDenied):
+                ScreenshotPermissionPrompt.showAccessibilityDeniedAlert()
             case .failure(.cancelled):
                 break
             case .failure(.captureFailed(let message)):
@@ -280,6 +282,14 @@ enum VoiceAnnotationPhase: Equatable {
     }
 }
 
+enum CanvasZoomMode: Equatable {
+    /// Fits the whole image when aspect ratio <= 2.0, otherwise fits width and starts at the top.
+    case auto
+    case fitAll
+    case fitWidth
+    case custom(CGFloat)
+}
+
 @MainActor
 final class ScreenshotEditorState: ObservableObject {
     let screenshot: CapturedScreenshot
@@ -300,9 +310,16 @@ final class ScreenshotEditorState: ObservableObject {
     @Published var isPinned: Bool = false
     @Published var voicePhase: VoiceAnnotationPhase = .idle
     @Published var toast: EditorToast?
+    @Published var zoomMode: CanvasZoomMode = .auto
+    @Published var scrollOffset: CGPoint = .zero
 
     /// Last known cursor location in document coordinates for hotkey-triggered voice callouts.
     var lastHoverDocumentPoint: CGPoint?
+    /// Updated by `ScreenshotCanvasView` during layout so zoom/scroll commands know current bounds.
+    var lastRenderedScale: CGFloat = 1.0
+    var lastMaxScroll: CGSize = .zero
+    var lastAvailableStageHeight: CGFloat = 500
+    private var isCopying = false
 
     private var lastStandardColor: AnnotationColor = .coralRed
     private var lastHighlighterColor: AnnotationColor = .highlighterYellow
@@ -340,6 +357,84 @@ final class ScreenshotEditorState: ObservableObject {
                     self?.syncTypographyFromDefaultsIfIdle()
                 }
             }
+        if let notice = screenshot.notice, !notice.isEmpty {
+            showToast(notice, systemImage: "info.circle.fill", isError: false)
+        }
+    }
+
+    // MARK: - Zoom & Scroll
+
+    func zoomIn() {
+        let next = min(4.0, max(0.05, lastRenderedScale * 1.25))
+        zoomMode = .custom(next)
+    }
+
+    func zoomOut() {
+        let next = min(4.0, max(0.10, lastRenderedScale / 1.25))
+        zoomMode = .custom(next)
+    }
+
+    func setCustomZoom(_ scale: CGFloat) {
+        let clamped = min(4.0, max(0.10, scale))
+        zoomMode = .custom(clamped)
+    }
+
+    func resetZoom() {
+        zoomMode = .auto
+        scrollOffset = .zero
+    }
+
+    func zoomFitAll() {
+        zoomMode = .fitAll
+        scrollOffset = .zero
+    }
+
+    func zoomFitWidth() {
+        zoomMode = .fitWidth
+        scrollOffset = .zero
+    }
+
+    func zoomActualSize() {
+        zoomMode = .custom(1.0)
+    }
+
+    func cycleZoomPreset() {
+        switch zoomMode {
+        case .auto:
+            let isTall = (document.effectiveRect.height / max(1, document.effectiveRect.width)) > 2.0
+            zoomMode = isTall ? .fitAll : .custom(1.0)
+            scrollOffset = .zero
+        case .fitWidth:
+            zoomMode = .fitAll
+            scrollOffset = .zero
+        case .fitAll:
+            zoomMode = .custom(1.0)
+        case .custom:
+            zoomMode = .auto
+            scrollOffset = .zero
+        }
+    }
+
+    func scrollBy(dx: CGFloat, dy: CGFloat) {
+        let nextX = min(max(0, scrollOffset.x + dx), max(0, lastMaxScroll.width))
+        let nextY = min(max(0, scrollOffset.y + dy), max(0, lastMaxScroll.height))
+        let next = CGPoint(x: nextX, y: nextY)
+        if abs(next.x - scrollOffset.x) > 0.01 || abs(next.y - scrollOffset.y) > 0.01 {
+            scrollOffset = next
+        }
+    }
+
+    func scrollToTop() {
+        scrollOffset = CGPoint(x: scrollOffset.x, y: 0)
+    }
+
+    func scrollToBottom() {
+        scrollOffset = CGPoint(x: scrollOffset.x, y: max(0, lastMaxScroll.height))
+    }
+
+    func scrollPage(direction: CGFloat) {
+        let step = max(120, lastAvailableStageHeight * 0.85) * direction
+        scrollBy(dx: 0, dy: step)
     }
 
     var document: AnnotationDocument { history.current }
@@ -1062,58 +1157,76 @@ final class ScreenshotEditorState: ObservableObject {
     // MARK: - Export: Copy & Save
 
     @discardableResult
-    func copyToClipboard() -> Bool {
+    func copyToClipboard(closeOnSuccess: Bool = false) {
+        guard !isCopying else { return }
         if voicePhase.isActive {
             cancelVoiceAnnotation()
         }
         if editingTextItemID != nil {
             commitEditingText()
         }
-        guard let rendered = ScreenshotRenderer.render(
-            baseImage: screenshot.image,
-            document: document,
-            scale: screenshot.displayScale
-        ),
-        let pngData = ScreenshotRenderer.encodePNG(rendered, scale: screenshot.displayScale) else {
-            showToast(
-                String(localized: "Failed to render screenshot", comment: "Error toast when rendering the annotated screenshot fails."),
-                systemImage: "exclamationmark.triangle.fill",
-                isError: true
-            )
-            return false
-        }
+        isCopying = true
+        let baseImage = screenshot.image
+        let doc = document
+        let scale = screenshot.displayScale
 
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
+        Task { [weak self] in
+            let pngData: Data? = await Task.detached(priority: .userInitiated) {
+                guard let rendered = ScreenshotRenderer.render(
+                    baseImage: baseImage,
+                    document: doc,
+                    scale: scale
+                ) else {
+                    return nil
+                }
+                return ScreenshotRenderer.encodePNG(rendered, scale: scale)
+            }.value
 
-        // Write compact PNG eagerly and fulfill TIFF lazily only if a legacy paste consumer requests it,
-        // avoiding ~50–60 MB uncompressed TIFF encoding & pasteboard IPC on every copy.
-        let item = NSPasteboardItem()
-        item.setData(pngData, forType: .png)
-        let tiffProvider = LazyTIFFPasteboardProvider(pngData: pngData) { finishedProvider in
-            if Self.activePasteboardTIFFProvider === finishedProvider {
-                Self.activePasteboardTIFFProvider = nil
+            guard let self else { return }
+            self.isCopying = false
+
+            guard let pngData else {
+                self.showToast(
+                    String(localized: "Failed to render screenshot", comment: "Error toast when rendering the annotated screenshot fails."),
+                    systemImage: "exclamationmark.triangle.fill",
+                    isError: true
+                )
+                return
+            }
+
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+
+            // Write compact PNG eagerly and fulfill TIFF lazily only if a legacy paste consumer requests it,
+            // avoiding ~50–60 MB uncompressed TIFF encoding & pasteboard IPC on every copy.
+            let item = NSPasteboardItem()
+            item.setData(pngData, forType: .png)
+            let tiffProvider = LazyTIFFPasteboardProvider(pngData: pngData) { finishedProvider in
+                if Self.activePasteboardTIFFProvider === finishedProvider {
+                    Self.activePasteboardTIFFProvider = nil
+                }
+            }
+            item.setDataProvider(tiffProvider, forTypes: [.tiff])
+            Self.activePasteboardTIFFProvider = tiffProvider
+            pasteboard.writeObjects([item])
+
+            if closeOnSuccess {
+                self.onRequestClose()
+            } else {
+                self.showToast(
+                    String(localized: "Copied", comment: "Brief confirmation toast shown after copying an annotated screenshot."),
+                    systemImage: "checkmark.circle.fill",
+                    isError: false
+                )
             }
         }
-        item.setDataProvider(tiffProvider, forTypes: [.tiff])
-        Self.activePasteboardTIFFProvider = tiffProvider
-        pasteboard.writeObjects([item])
-
-        showToast(
-            String(localized: "Copied", comment: "Brief confirmation toast shown after copying an annotated screenshot."),
-            systemImage: "checkmark.circle.fill",
-            isError: false
-        )
-        return true
     }
 
     /// Retained solely so AppKit's weak pasteboard data provider pointer stays valid until the next clipboard write.
     private static var activePasteboardTIFFProvider: LazyTIFFPasteboardProvider?
 
     func copyAndClose() {
-        if copyToClipboard() {
-            onRequestClose()
-        }
+        copyToClipboard(closeOnSuccess: true)
     }
 
     func saveQuick() {

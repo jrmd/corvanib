@@ -8,6 +8,7 @@ import SwiftUI
 enum CaptureOverlayOutcome {
     case region(CGRect, NSScreen)
     case window(CaptureWindowCandidate)
+    case scrolling(CGRect, NSScreen)
     case fullScreen(NSScreen)
     case cancelled
 }
@@ -58,7 +59,7 @@ final class CaptureOverlaySession {
         onOverlayPresented: (@MainActor () -> Void)? = nil,
         onFinish: @escaping (CaptureOverlayOutcome) -> Void
     ) {
-        let normalizedMode: ScreenshotCaptureMode = initialMode == .window ? .window : .region
+        let normalizedMode: ScreenshotCaptureMode = (initialMode == .fullScreen) ? .region : initialMode
         self.hudModel = CaptureOverlayHUDModel(mode: normalizedMode)
         self.windowCandidates = windowCandidates
         self.frozenDisplays = frozenDisplays
@@ -349,6 +350,11 @@ final class CaptureOverlaySession {
             triggerFullScreenCapture()
             return true
 
+        case 1: // S
+            guard !hudModel.isDragging, !hasCommandLikeModifier else { return true }
+            switchMode(to: .scrolling)
+            return true
+
         case 3: // F
             guard !hudModel.isDragging, !hasCommandLikeModifier else { return true }
             triggerFullScreenCapture()
@@ -424,7 +430,7 @@ final class CaptureOverlaySession {
         guard !isPointOverHUD(globalPoint) else { return }
 
         switch hudModel.mode {
-        case .region:
+        case .region, .scrolling:
             dragScreen = screen
             dragOriginGlobal = clamp(globalPoint, to: screen.frame)
             dragCurrentGlobal = dragOriginGlobal
@@ -442,13 +448,13 @@ final class CaptureOverlaySession {
     }
 
     private func handleMouseDragged(to globalPoint: NSPoint) {
-        guard hudModel.mode == .region, let dragScreen else { return }
+        guard (hudModel.mode == .region || hudModel.mode == .scrolling), let dragScreen else { return }
         dragCurrentGlobal = clamp(globalPoint, to: dragScreen.frame)
         syncAllCanvases()
     }
 
     private func handleMouseUp(at globalPoint: NSPoint) {
-        guard hudModel.mode == .region, let origin = dragOriginGlobal, let screen = dragScreen else { return }
+        guard (hudModel.mode == .region || hudModel.mode == .scrolling), let origin = dragOriginGlobal, let screen = dragScreen else { return }
         let clampedEnd = clamp(globalPoint, to: screen.frame)
         let rect = Self.normalizedRect(from: origin, to: clampedEnd)
 
@@ -457,14 +463,19 @@ final class CaptureOverlaySession {
         dragScreen = nil
         hudModel.isDragging = false
 
+        let minSide: CGFloat = hudModel.mode == .scrolling ? 32 : 4
         // Ignore tiny accidental clicks so the user can start a fresh drag.
-        guard rect.width >= 4, rect.height >= 4 else {
+        guard rect.width >= minSide, rect.height >= minSide else {
             syncAllCanvases()
             applyCursor(for: globalPoint)
             return
         }
 
-        finish(with: .region(rect, screen))
+        if hudModel.mode == .scrolling {
+            finish(with: .scrolling(rect, screen))
+        } else {
+            finish(with: .region(rect, screen))
+        }
     }
 
     // MARK: - Rendering & Helpers
@@ -510,7 +521,7 @@ final class CaptureOverlaySession {
             return
         }
         switch hudModel.mode {
-        case .region:
+        case .region, .scrolling:
             NSCursor.crosshair.set()
         case .window:
             if hoveredWindow != nil {
@@ -725,11 +736,15 @@ private final class CaptureCanvasView: NSView {
     }
 
     private func activeCutoutLocalRect() -> (rect: CGRect, badgeText: String)? {
-        if mode == .region, let globalRect = selectionRectGlobal, globalRect.width >= 1, globalRect.height >= 1 {
+        if (mode == .region || mode == .scrolling), let globalRect = selectionRectGlobal, globalRect.width >= 1, globalRect.height >= 1 {
             let local = localRect(fromGlobal: globalRect).intersection(bounds)
             guard !local.isNull, local.width >= 1, local.height >= 1 else { return nil }
             let w = Int(round(globalRect.width))
             let h = Int(round(globalRect.height))
+            if mode == .scrolling {
+                let scrollTag = String(localized: "Scroll", comment: "Short suffix shown on the selection size badge in scrolling capture mode.")
+                return (local, "\(w) × \(h) · \(scrollTag)")
+            }
             return (local, "\(w) × \(h)")
         }
 
@@ -903,6 +918,15 @@ private struct CaptureModeHUDView: View {
                 isActive: model.mode == .window
             ) {
                 onSelectMode(.window)
+            }
+
+            modeButton(
+                title: String(localized: "Scrolling", comment: "Capture overlay HUD button for auto-scrolling screenshot mode."),
+                systemImage: "scroll",
+                shortcut: "S",
+                isActive: model.mode == .scrolling
+            ) {
+                onSelectMode(.scrolling)
             }
 
             modeButton(
