@@ -237,6 +237,18 @@ final class FloaterModel: ObservableObject {
         phase == .listening && !livePreview.isEmpty
     }
 
+    var qaStateString: String {
+        let phaseSlug: String
+        switch phase {
+        case .hidden: phaseSlug = "hidden"
+        case .listening: phaseSlug = "listening"
+        case .working: phaseSlug = "working"
+        case .pasted: phaseSlug = "pasted"
+        case .error: phaseSlug = "error"
+        }
+        return "phase=\(phaseSlug),dragging=\(isDragging),celebrating=\(isCelebratingPaste)"
+    }
+
     var pillSize: CGSize {
         switch phase {
         case .hidden:
@@ -519,6 +531,11 @@ final class FloatingPillController: NSObject {
     private var currentDragBadgeOrigin: NSPoint?
     private var screenObserver: NSObjectProtocol?
     private var activeSpaceObserver: NSObjectProtocol?
+    #if DEBUG
+    private static let qaTriggerPasteNotification = Notification.Name("com.bonusobjective.murmur.dev.qa.triggerPaste")
+    private var qaPasteObserver: NSObjectProtocol?
+    private var qaPasteTask: Task<Void, Never>?
+    #endif
     private var mouseMonitors: [Any] = []
     private var dragState = FloaterDragStateMachine(dragThreshold: 6)
     private var keepAppActiveAfterMenu = false
@@ -526,6 +543,10 @@ final class FloatingPillController: NSObject {
     var onDismissTimerPauseChange: ((Bool) -> Void)?
 
     deinit {
+        #if DEBUG
+        qaPasteTask?.cancel()
+        if let qaPasteObserver { DistributedNotificationCenter.default().removeObserver(qaPasteObserver) }
+        #endif
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         if let activeSpaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(activeSpaceObserver) }
         for monitor in mouseMonitors { NSEvent.removeMonitor(monitor) }
@@ -595,6 +616,14 @@ final class FloatingPillController: NSObject {
         hoverCollapseTask?.cancel()
         hoverCollapseTask = nil
         pasteCelebrationTask?.cancel()
+        #if DEBUG
+        qaPasteTask?.cancel()
+        qaPasteTask = nil
+        if let qaPasteObserver {
+            DistributedNotificationCenter.default().removeObserver(qaPasteObserver)
+            self.qaPasteObserver = nil
+        }
+        #endif
         hidePanelTask?.cancel()
         hidePanelTask = nil
         showGeneration &+= 1
@@ -751,6 +780,25 @@ final class FloatingPillController: NSObject {
         hoverCollapseTask = nil
         model.isHovered = hovered
         hostingView?.refreshTrackingArea()
+    }
+
+    private func handleQATriggerPaste() {
+        guard let controller, controller.overlayStyle == .floater else { return }
+        qaPasteTask?.cancel()
+        ensurePanel(controller)
+        show(
+            .pasted(preview: "QA Paste Check", app: nil, seconds: 0.4, verb: "Pasted"),
+            controller: controller,
+            screen: panel?.screen ?? targetFallbackScreen()
+        )
+        let generation = showGeneration
+        qaPasteTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let self, self.showGeneration == generation else { return }
+            guard self.controller?.overlayStyle == .floater else { return }
+            self.qaPasteTask = nil
+            self.celebratePaste()
+        }
     }
     #endif
 
@@ -988,6 +1036,8 @@ final class FloatingPillController: NSObject {
             backing: .buffered,
             defer: false
         )
+        p.identifier = NSUserInterfaceItemIdentifier("corvanib-floater")
+        p.title = "Corvanib Companion"
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
@@ -1043,6 +1093,20 @@ final class FloatingPillController: NSObject {
                 self.syncMouseInteraction()
             }
         }
+
+        #if DEBUG
+        if qaPasteObserver == nil {
+            qaPasteObserver = DistributedNotificationCenter.default().addObserver(
+                forName: Self.qaTriggerPasteNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.handleQATriggerPaste()
+                }
+            }
+        }
+        #endif
     }
 
     private func notifyDismissTimerPauseState() {
@@ -1519,6 +1583,15 @@ struct FloatingPillView: View {
 
         ZStack(alignment: .topLeading) {
             Color.clear
+
+            Text(verbatim: model.qaStateString)
+                .font(.system(size: 1))
+                .frame(width: 1, height: 1)
+                .opacity(0.01)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("corvanib-floater-state")
+                .accessibilityLabel(Text(verbatim: "corvanib-floater-state"))
+                .accessibilityValue(Text(verbatim: model.qaStateString))
 
             if model.phase != .hidden {
                 activeBarLayer(crowOnRight: model.capsuleOnly ? false : crowOnRight)

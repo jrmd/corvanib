@@ -1235,6 +1235,19 @@ private struct ScreenshotEditorRootView: View {
                 .clipped()
             }
         }
+        .overlay(alignment: .topLeading) {
+            let dimensions = "\(state.screenshot.image.width)x\(state.screenshot.image.height)@\(String(format: "%.1f", Double(state.screenshot.displayScale)))x;logical=\(Int(round(state.screenshot.logicalSize.width)))x\(Int(round(state.screenshot.logicalSize.height)))"
+            Text(verbatim: dimensions)
+                .font(.system(size: 1))
+                .lineLimit(1)
+                .frame(width: 1, height: 1)
+                .clipped()
+                .opacity(0.01)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("talon-capture-dimensions")
+                .accessibilityLabel(Text(verbatim: "talon-capture-dimensions"))
+                .accessibilityValue(Text(verbatim: dimensions))
+        }
         .ignoresSafeArea(.container, edges: .top)
         .tint(.corvanibAccent)
     }

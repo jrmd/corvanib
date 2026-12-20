@@ -49,6 +49,7 @@ struct MenuContent: View {
                 .disabled(!controller.modelsReady).opacity(controller.modelsReady ? 1 : 0.45)
             MenuRow(symbol: "doc.on.clipboard", title: "Paste Last Dictation", subtitle: controller.lastInserted.map { "“\($0.replacingOccurrences(of: "\n", with: " "))”" },
                     shortcut: pasteLastShortcut, enabled: controller.lastInserted != nil) { controller.pasteLastDictation(fromMenu: true) }
+                .accessibilityIdentifier("menu-row-paste-last")
             LastDictationQuickActions(controller: controller)
             if controller.historyLimit > 0 {
                 HistorySubmenu(controller: controller)
@@ -65,6 +66,7 @@ struct MenuContent: View {
                 openSettings()
             }
                 .keyboardShortcut(",")
+                .accessibilityIdentifier("menu-row-settings")
             if !controller.setupComplete {
                 MenuRow(symbol: "checkmark.shield", title: "Setup & Permissions…") {
                     controller.dismissMenuBarWindowIfOpen()
@@ -337,6 +339,7 @@ private struct TalonMenuRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("menu-row-talon")
 
             Menu {
                 Button("Capture Region") { controller.triggerScreenshotCapture(mode: .region, fromMenu: true) }
@@ -403,6 +406,7 @@ private struct QuillMenuRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("menu-row-quill")
 
             Button {
                 controller.openQuillAndStartVoiceNote()

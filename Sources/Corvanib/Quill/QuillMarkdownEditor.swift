@@ -1307,6 +1307,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
 
         let textView = QuillMarkdownTextView(frame: .zero, textContainer: textContainer)
         textView.delegate = context.coordinator
+        textView.setAccessibilityIdentifier("quill-markdown-editor")
         textView.isEditable = !isDictating
         textView.isSelectable = true
         textView.isRichText = false

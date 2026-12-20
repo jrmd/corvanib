@@ -78,6 +78,7 @@ final class MenuBarController: NSObject {
                 button.target = self
                 button.action = #selector(handleStatusButtonClick(_:))
                 button.sendAction(on: [.leftMouseDown, .rightMouseDown])
+                button.setAccessibilityIdentifier("corvanib-menubar-item")
                 #if DEBUG
                 button.title = " dev"
                 button.imagePosition = .imageLeading
@@ -467,7 +468,7 @@ final class MenuBarController: NSObject {
             backing: .buffered,
             defer: false
         )
-        panel.identifier = NSUserInterfaceItemIdentifier("corvanib.menubar")
+        panel.identifier = NSUserInterfaceItemIdentifier("corvanib-menubar-popover")
         panel.isFloatingPanel = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 3)
         panel.isOpaque = false

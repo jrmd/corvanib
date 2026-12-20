@@ -191,6 +191,8 @@ final class CaptureOverlaySession {
             defer: false
         )
         panel.setFrame(screen.frame, display: false)
+        panel.identifier = NSUserInterfaceItemIdentifier("talon-capture-overlay")
+        panel.title = "Talon Capture Overlay"
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isOpaque = false
@@ -960,6 +962,18 @@ private struct CaptureModeHUDView: View {
             Capsule(style: .continuous)
                 .strokeBorder(TalonUI.hairlineStrong, lineWidth: 0.9)
         )
+        .overlay(alignment: .topLeading) {
+            Text(verbatim: model.mode.rawValue)
+                .font(.system(size: 1))
+                .lineLimit(1)
+                .frame(width: 1, height: 1)
+                .clipped()
+                .opacity(0.01)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("talon-hud-mode")
+                .accessibilityLabel(Text(verbatim: "talon-hud-mode"))
+                .accessibilityValue(Text(verbatim: model.mode.rawValue))
+        }
         .shadow(color: .black.opacity(0.42), radius: 18, x: 0, y: 7)
         .environment(\.colorScheme, .dark)
         .fixedSize()
