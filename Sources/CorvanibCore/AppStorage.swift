@@ -111,6 +111,21 @@ public final class AppStorage: @unchecked Sendable {
         dictionaryDirectory(isDev: isDev).appendingPathComponent("dictation-log.jsonl")
     }
 
+    /// Local SQLite context index (WAL + FTS5) for MCP/agent integration (separate for Debug builds).
+    public func contextIndexURL(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        dictionaryDirectory(isDev: isDev).appendingPathComponent("context-index.sqlite")
+    }
+
+    /// Privacy and scope configuration for local MCP agent access (separate for Debug builds).
+    public func mcpConfigURL(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        dictionaryDirectory(isDev: isDev).appendingPathComponent("mcp-config.json")
+    }
+
+    /// Rolling PNG cache directory for Talon captures exposed to local MCP agents (separate for Debug builds).
+    public func talonCaptureCacheDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
+        dictionaryDirectory(isDev: isDev).appendingPathComponent("talon-captures", isDirectory: true)
+    }
+
     /// Default user-visible folder for saved screenshots (`~/Pictures/Corvanib` or `Corvanib (dev)`).
     public func defaultScreenshotsDirectory(isDev: Bool = AppStorage.isDevBundle) -> URL {
         #if os(macOS)
