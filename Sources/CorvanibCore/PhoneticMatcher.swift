@@ -537,6 +537,8 @@ public enum PhoneticMatcher {
         let hasValidLetters: Bool
         /// True when separated from the previous token by horizontal spaces only (no punctuation or newline).
         let spaceAfterPrevious: Bool
+        /// True when separated from the previous token by horizontal spaces or a single hyphen (for split compounds).
+        let joinableAfterPrevious: Bool
         /// True when immediately followed by `'t` / `’t` (e.g. `doesn't`), so contraction stems are never matched.
         let followedByContractionT: Bool
     }
@@ -662,11 +664,34 @@ public enum PhoneticMatcher {
             }
         }
 
-        // 2. Single-word targets matched against 2-word ASR splits (e.g. "corva nip" -> "Corvanib").
+        // 2. Single-word targets matched against 3-word ASR splits (e.g. "cor va nib" -> "Corvanib").
+        if !index.compoundByInitial.isEmpty && tokens.count >= 3 {
+            for start in 0..<(tokens.count - 2) {
+                let first = tokens[start], second = tokens[start + 1], third = tokens[start + 2]
+                guard second.joinableAfterPrevious, third.joinableAfterPrevious,
+                      first.hasValidLetters, second.hasValidLetters, third.hasValidLetters else { continue }
+                guard first.text.count >= 2, second.text.count >= 2, third.text.count >= 2 else { continue }
+                guard !first.followedByContractionT, !second.followedByContractionT, !third.followedByContractionT else { continue }
+                let span = unionRange(first.range, third.range)
+                guard !overlaps(allOccupied, span) else { continue }
+                if exactReplacements.contains(first.text) || exactReplacements.contains(second.text) || exactReplacements.contains(third.text) { continue }
+                guard !(isCommonEnglishWord(first.folded) && isCommonEnglishWord(second.folded) && isCommonEnglishWord(third.folded)) else { continue }
+                let combinedFolded = first.folded + second.folded + third.folded
+                guard combinedFolded.count >= 7 else { continue }
+                if let best = bestCompoundMatch(combinedFolded: combinedFolded, targetsByInitial: index.compoundByInitial, allowPhoneticDist1: false, allowLongCompound: false),
+                   bestSingleWordMatch(for: first, index: index) == nil,
+                   bestSingleWordMatch(for: second, index: index) == nil,
+                   bestSingleWordMatch(for: third, index: index) == nil {
+                    claim(span, replacement: best.replacement)
+                }
+            }
+        }
+
+        // 3. Single-word targets matched against 2-word ASR splits (e.g. "corva nip", "Carver Nib", "corva-nib" -> "Corvanib").
         if !index.compoundByInitial.isEmpty && tokens.count >= 2 {
             for start in 0..<(tokens.count - 1) {
                 let first = tokens[start], second = tokens[start + 1]
-                guard second.spaceAfterPrevious, first.hasValidLetters, second.hasValidLetters else { continue }
+                guard second.joinableAfterPrevious, first.hasValidLetters, second.hasValidLetters else { continue }
                 guard first.text.count >= 2, second.text.count >= 2 else { continue }
                 guard !first.followedByContractionT, !second.followedByContractionT else { continue }
                 let span = unionRange(first.range, second.range)
@@ -677,50 +702,20 @@ public enum PhoneticMatcher {
                 let secondCommon = isCommonEnglishWord(second.folded)
                 guard !(firstCommon && secondCommon) else { continue }
                 let combinedFolded = first.folded + second.folded
-                if let best = bestCompoundMatch(combinedFolded: combinedFolded, targetsByInitial: index.compoundByInitial) {
+                let allowLongCompound = first.text.count >= 3 && second.text.count >= 3
+                if let best = bestCompoundMatch(combinedFolded: combinedFolded, targetsByInitial: index.compoundByInitial, allowLongCompound: allowLongCompound),
+                   bestSingleWordMatch(for: first, index: index) == nil,
+                   bestSingleWordMatch(for: second, index: index) == nil {
                     claim(span, replacement: best.replacement)
                 }
             }
         }
 
-        // 3. Single-word phonetic matches.
+        // 4. Single-word phonetic matches.
         if !index.singleWordByInitial.isEmpty {
             for token in tokens {
-                guard token.hasValidLetters, !token.followedByContractionT else { continue }
-                let t = token.folded
-                guard t.count >= minimumWordLength else { continue }
-                guard !isCommonEnglishWord(t) else { continue }
                 guard !overlaps(allOccupied, token.range) else { continue }
-                guard !exactReplacements.contains(token.text) else { continue }
-
-                let tCode = doubleMetaphone(t)
-                guard let pFirst = tCode.primary.first else { continue }
-
-                var bestMatch: (score: Double, entryIndex: Int, replacement: String)?
-                func scan(_ candidates: [FuzzyTarget]) {
-                    for target in candidates {
-                        guard target.foldedWords[0].count >= minimumWordLength else { continue }
-                        guard let score = matchScoreFromPrecomputed(
-                            token: token.text,
-                            foldedToken: t,
-                            tokenCode: tCode,
-                            target: target.words[0],
-                            foldedTarget: target.foldedWords[0],
-                            targetCode: target.wordCodes[0]
-                        ) else { continue }
-                        if bestMatch == nil || score > bestMatch!.score || (score == bestMatch!.score && target.entryIndex < bestMatch!.entryIndex) {
-                            bestMatch = (score, target.entryIndex, target.replacement)
-                        }
-                    }
-                }
-
-                if let bucket = index.singleWordByInitial[pFirst] {
-                    scan(bucket)
-                }
-                if let aFirst = tCode.alternate.first, aFirst != pFirst, let bucket = index.singleWordByInitial[aFirst] {
-                    scan(bucket)
-                }
-                if let bestMatch, token.text != bestMatch.replacement {
+                if let bestMatch = bestSingleWordMatch(for: token, index: index) {
                     claim(token.range, replacement: bestMatch.replacement)
                 }
             }
@@ -839,7 +834,51 @@ public enum PhoneticMatcher {
         return best
     }
 
-    private static func bestCompoundMatch(combinedFolded t: String, targetsByInitial: [Character: [FuzzyTarget]]) -> (score: Double, entryIndex: Int, replacement: String)? {
+    private static func bestSingleWordMatch(for token: WordToken, index: CachedTargetIndex) -> (score: Double, entryIndex: Int, replacement: String)? {
+        guard !index.singleWordByInitial.isEmpty else { return nil }
+        guard token.hasValidLetters, !token.followedByContractionT else { return nil }
+        let t = token.folded
+        guard t.count >= minimumWordLength else { return nil }
+        guard !isCommonEnglishWord(t) else { return nil }
+        guard !index.exactReplacements.contains(token.text) else { return nil }
+
+        let tCode = doubleMetaphone(t)
+        guard let pFirst = tCode.primary.first else { return nil }
+
+        var bestMatch: (score: Double, entryIndex: Int, replacement: String)?
+        func scan(_ candidates: [FuzzyTarget]) {
+            for target in candidates {
+                guard target.foldedWords[0].count >= minimumWordLength else { continue }
+                guard let score = matchScoreFromPrecomputed(
+                    token: token.text,
+                    foldedToken: t,
+                    tokenCode: tCode,
+                    target: target.words[0],
+                    foldedTarget: target.foldedWords[0],
+                    targetCode: target.wordCodes[0]
+                ) else { continue }
+                if bestMatch == nil || score > bestMatch!.score || (score == bestMatch!.score && target.entryIndex < bestMatch!.entryIndex) {
+                    bestMatch = (score, target.entryIndex, target.replacement)
+                }
+            }
+        }
+
+        if let bucket = index.singleWordByInitial[pFirst] {
+            scan(bucket)
+        }
+        if let aFirst = tCode.alternate.first, aFirst != pFirst, let bucket = index.singleWordByInitial[aFirst] {
+            scan(bucket)
+        }
+        guard let bestMatch, token.text != bestMatch.replacement else { return nil }
+        return bestMatch
+    }
+
+    private static func bestCompoundMatch(
+        combinedFolded t: String,
+        targetsByInitial: [Character: [FuzzyTarget]],
+        allowPhoneticDist1: Bool = true,
+        allowLongCompound: Bool = false
+    ) -> (score: Double, entryIndex: Int, replacement: String)? {
         guard t.count >= 6, isPureLetters(t), !isCommonEnglishWord(t) else { return nil }
         let tCode = doubleMetaphone(t)
         guard let pFirst = tCode.primary.first else { return nil }
@@ -851,11 +890,24 @@ public enum PhoneticMatcher {
                 guard g.count >= 6 else { continue }
                 let maxLen = max(t.count, g.count)
                 guard abs(t.count - g.count) <= max(2, maxLen / 3) else { continue }
-                let (phoneticDist, _, sameInitial) = bestPhoneticPair(tCode, target.joinedCode)
-                guard sameInitial, phoneticDist == 0 else { continue }
-                let charSim = normalizedSimilarity(t, g)
-                guard charSim >= 0.75 else { continue }
-                let score = 0.5 + 0.5 * charSim
+                let (phoneticDist, phoneticMaxLen, sameInitial) = bestPhoneticPair(tCode, target.joinedCode)
+                guard sameInitial else { continue }
+                let score: Double
+                if phoneticDist == 0 {
+                    let charSim = normalizedSimilarity(t, g)
+                    guard charSim >= 0.75 else { continue }
+                    score = 0.5 + 0.5 * charSim
+                } else if allowPhoneticDist1 && phoneticDist == 1 && phoneticMaxLen >= 4 && t.count >= 6 && g.count >= 6 {
+                    let phoneticSim = 1.0 - Double(phoneticDist) / Double(phoneticMaxLen)
+                    let editDist = damerauLevenshteinDistance(t, g)
+                    let charSim = 1.0 - Double(editDist) / Double(maxLen)
+                    let standardMatch = phoneticSim >= 0.75 && editDist <= 2 && charSim >= 0.75
+                    let longCompoundMatch = allowLongCompound && t.count >= 8 && g.count >= 8 && abs(t.count - g.count) <= 1 && phoneticMaxLen >= 5 && phoneticSim >= 0.80 && editDist <= 3 && charSim >= 0.65
+                    guard standardMatch || longCompoundMatch else { continue }
+                    score = 0.45 * phoneticSim + 0.55 * charSim
+                } else {
+                    continue
+                }
                 if best == nil || score > best!.score || (score == best!.score && target.entryIndex < best!.entryIndex) {
                     best = (score, target.entryIndex, target.replacement)
                 }
@@ -893,6 +945,7 @@ public enum PhoneticMatcher {
             let range = match.range
             let piece = ns.substring(with: range)
             let spaceAfterPrevious: Bool
+            let joinableAfterPrevious: Bool
             if index > 0 {
                 let prev = matches[index - 1].range
                 let gapStart = prev.location + prev.length
@@ -900,11 +953,14 @@ public enum PhoneticMatcher {
                 if gapLen > 0 {
                     let gap = ns.substring(with: NSRange(location: gapStart, length: gapLen))
                     spaceAfterPrevious = gap.allSatisfy { $0 == " " || $0 == "\t" }
+                    joinableAfterPrevious = spaceAfterPrevious || gap == "-"
                 } else {
                     spaceAfterPrevious = false
+                    joinableAfterPrevious = false
                 }
             } else {
                 spaceAfterPrevious = false
+                joinableAfterPrevious = false
             }
 
             let end = range.location + range.length
@@ -924,6 +980,7 @@ public enum PhoneticMatcher {
                 range: range,
                 hasValidLetters: valid,
                 spaceAfterPrevious: spaceAfterPrevious,
+                joinableAfterPrevious: joinableAfterPrevious,
                 followedByContractionT: followedByContractionT
             ))
         }

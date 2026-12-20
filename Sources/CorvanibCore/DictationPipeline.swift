@@ -1020,11 +1020,12 @@ public actor DictationPipeline {
                 let tidyHandler: LiveTranscriptRefiner.TidyHandler?
                 let seamAwareTidyHandler: LiveTranscriptRefiner.SeamAwareTidyHandler?
                 if canUseTagger {
+                    let fuzzy = self.fuzzyDictionaryMatching
                     tidyHandler = { @Sendable (text: String, dict: [DictionaryEntry], level: CleanupLevel) async throws -> String in
-                        try await activeTidier.tidy(text, dictionary: dict, level: level)
+                        try await activeTidier.tidy(text, dictionary: dict, level: level, chunkSeamUTF16Offsets: [], fuzzyDictionaryMatching: fuzzy)
                     }
                     seamAwareTidyHandler = { @Sendable (text: String, dict: [DictionaryEntry], level: CleanupLevel, seams: [Int]) async throws -> String in
-                        try await activeTidier.tidy(text, dictionary: dict, level: level, chunkSeamUTF16Offsets: seams)
+                        try await activeTidier.tidy(text, dictionary: dict, level: level, chunkSeamUTF16Offsets: seams, fuzzyDictionaryMatching: fuzzy)
                     }
                 } else {
                     tidyHandler = nil
@@ -1515,7 +1516,8 @@ public actor DictationPipeline {
         _ text: String,
         dictionary: [DictionaryEntry],
         level: CleanupLevel,
-        chunkSeamUTF16Offsets: [Int] = []
+        chunkSeamUTF16Offsets: [Int] = [],
+        fuzzyDictionaryMatching: Bool = true
     ) async throws -> (text: String, failure: String?, duration: TimeInterval) {
         if !tidierPrepared {
             let started = Date()
@@ -1537,7 +1539,8 @@ public actor DictationPipeline {
             using: tidier,
             dictionary: dictionary,
             level: level,
-            chunkSeamUTF16Offsets: chunkSeamUTF16Offsets
+            chunkSeamUTF16Offsets: chunkSeamUTF16Offsets,
+            fuzzyDictionaryMatching: fuzzyDictionaryMatching
         )
     }
     /// A failed clean-up must never lose the dictation: fall back to the transcript and say why.
@@ -1546,7 +1549,8 @@ public actor DictationPipeline {
         using tidier: any TextTidying,
         dictionary: [DictionaryEntry],
         level: CleanupLevel,
-        chunkSeamUTF16Offsets: [Int] = []
+        chunkSeamUTF16Offsets: [Int] = [],
+        fuzzyDictionaryMatching: Bool = true
     ) async throws -> (text: String, failure: String?, duration: TimeInterval) {
         let started = Date()
         do {
@@ -1554,7 +1558,8 @@ public actor DictationPipeline {
                 text,
                 dictionary: dictionary,
                 level: level,
-                chunkSeamUTF16Offsets: chunkSeamUTF16Offsets
+                chunkSeamUTF16Offsets: chunkSeamUTF16Offsets,
+                fuzzyDictionaryMatching: fuzzyDictionaryMatching
             )
             return (cleaned, nil, Date().timeIntervalSince(started))
         }

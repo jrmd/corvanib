@@ -198,4 +198,47 @@ final class PhoneticMatcherTests: XCTestCase {
         let loaded = await pipeline.isSpeechLoaded
         XCTAssertFalse(loaded)
     }
+
+    func testSplitCompoundsSupportPhoneticDist1HyphensAndThreeWordSplits() {
+        let entries = [
+            DictionaryEntry(heard: "", replacement: "Corvanib"),
+            DictionaryEntry(heard: "", replacement: "Canicross"),
+            DictionaryEntry(heard: "", replacement: "Tailwind"),
+            DictionaryEntry(heard: "", replacement: "FastAPI"),
+            DictionaryEntry(heard: "", replacement: "InVision"),
+            DictionaryEntry(heard: "", replacement: "PyTorch"),
+            DictionaryEntry(heard: "", replacement: "Supabase")
+        ]
+
+        XCTAssertEqual(
+            DictionaryReplacer.apply("Inspired by Carver Nib and Carver-Nib.", entries: entries, fuzzyMatching: true),
+            "Inspired by Corvanib and Corvanib."
+        )
+        XCTAssertEqual(
+            DictionaryReplacer.apply("Check corva-nib and canny-cross today.", entries: entries, fuzzyMatching: true),
+            "Check Corvanib and Canicross today."
+        )
+        XCTAssertEqual(
+            DictionaryReplacer.apply("Try cor va nib and core va nip.", entries: entries, fuzzyMatching: true),
+            "Try Corvanib and Corvanib."
+        )
+
+        // Adjacent prepositions/short words next to a single-word fuzzy match are never swallowed.
+        let prepEntries = [
+            DictionaryEntry(heard: "", replacement: "Corvanib"),
+            DictionaryEntry(heard: "", replacement: "Kubernetes"),
+            DictionaryEntry(heard: "", replacement: "Supabase")
+        ]
+        XCTAssertEqual(
+            DictionaryReplacer.apply("Run Corvanip on Cubernetis for Superbase", entries: prepEntries, fuzzyMatching: true),
+            "Run Corvanib on Kubernetes for Supabase"
+        )
+
+        // Common English phrases remain untouched (2-word and 3-word).
+        let safeSentence = "At the tail end we built a fast app in vision and lit it by torch, pie torch, with a super base and can do it."
+        XCTAssertEqual(
+            DictionaryReplacer.apply(safeSentence, entries: entries, fuzzyMatching: true),
+            safeSentence
+        )
+    }
 }

@@ -87,7 +87,8 @@ extension DictationPipeline {
                 input.text,
                 dictionary: entries,
                 level: cleanupLevel,
-                chunkSeamUTF16Offsets: input.seamOffsets
+                chunkSeamUTF16Offsets: input.seamOffsets,
+                fuzzyDictionaryMatching: fuzzyDictionaryMatching
             )
             return CleanupPassOutcome(
                 final: tidied.failure == nil ? tidied.text : corrected,
@@ -109,7 +110,8 @@ extension DictationPipeline {
                 using: .custom,
                 dictionary: entries,
                 level: cleanupLevel,
-                chunkSeamUTF16Offsets: input.seamOffsets
+                chunkSeamUTF16Offsets: input.seamOffsets,
+                fuzzyDictionaryMatching: fuzzyDictionaryMatching
             )
             return CleanupPassOutcome(
                 final: tidied.failure == nil ? tidied.text : corrected,
@@ -171,9 +173,9 @@ extension DictationPipeline {
 
             let tidied: (text: String, failure: String?, duration: TimeInterval)
             if model == cleanupModel && (cleanupEnabled || !swappableTidier) {
-                tidied = try await tidyPrepared(corrected, dictionary: entries, level: cleanupLevel)
+                tidied = try await tidyPrepared(corrected, dictionary: entries, level: cleanupLevel, fuzzyDictionaryMatching: fuzzyDictionaryMatching)
             } else {
-                tidied = try await tidyWithAuxiliary(corrected, using: model, dictionary: entries, level: cleanupLevel)
+                tidied = try await tidyWithAuxiliary(corrected, using: model, dictionary: entries, level: cleanupLevel, fuzzyDictionaryMatching: fuzzyDictionaryMatching)
             }
 
             let summary = tidied.failure.map { "failed: \($0)" } ?? String(format: "finished in %.2f s", tidied.duration)
@@ -205,7 +207,8 @@ extension DictationPipeline {
         using model: CleanupModel,
         dictionary: [DictionaryEntry],
         level: CleanupLevel,
-        chunkSeamUTF16Offsets: [Int] = []
+        chunkSeamUTF16Offsets: [Int] = [],
+        fuzzyDictionaryMatching: Bool = true
     ) async throws -> (text: String, failure: String?, duration: TimeInterval) {
         let started = Date()
         if let existing = auxiliaryTidier, existing.model != model {
@@ -251,7 +254,8 @@ extension DictationPipeline {
             using: target,
             dictionary: dictionary,
             level: level,
-            chunkSeamUTF16Offsets: chunkSeamUTF16Offsets
+            chunkSeamUTF16Offsets: chunkSeamUTF16Offsets,
+            fuzzyDictionaryMatching: fuzzyDictionaryMatching
         )
     }
 }

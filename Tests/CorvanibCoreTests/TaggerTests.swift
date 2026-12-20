@@ -31,6 +31,35 @@ final class TaggerTests: XCTestCase {
         XCTAssertTrue(prot.contains("wrexham"))
     }
 
+    func testVocabInjectorRespectsFuzzyFlagCommonWordsAndCaseSensitivity() {
+        let dict = [
+            DictionaryEntry(heard: "corva nib", replacement: "Corvanib"),
+            DictionaryEntry(heard: "", replacement: "Claude"),
+            DictionaryEntry(heard: "", replacement: "Quill"),
+            DictionaryEntry(heard: "", replacement: "FastAPI"),
+            DictionaryEntry(heard: "", replacement: "Wrexham"),
+            DictionaryEntry(heard: "", replacement: "Tailscale"),
+            DictionaryEntry(heard: "", replacement: "QuillDB"),
+            DictionaryEntry(heard: "", replacement: "Cat", caseSensitive: true),
+        ]
+
+        // useFuzzy: false applies explicit rules only and leaves phonetic near-misses untouched.
+        let (noFuzzy, _) = TaggerVocab.apply("Use corva nib and Corvanip with tail scale.", dictionary: dict, useFuzzy: false)
+        XCTAssertEqual(noFuzzy, "Use Corvanib and Corvanip with Tailscale.")
+
+        // useFuzzy: true guards common English single words and all-common pairs while keeping canonical joins and phonByKey matches.
+        let (withFuzzy, prot) = TaggerVocab.apply(
+            "Check the clause and quilt in our fast app near wrecks ham, tail scale, and quill d b with a cat.",
+            dictionary: dict,
+            useFuzzy: true
+        )
+        XCTAssertEqual(
+            withFuzzy,
+            "Check the clause and quilt in our fast app near Wrexham, Tailscale, and QuillDB with a cat."
+        )
+        XCTAssertTrue(prot.contains("cat"), "case-sensitive entries stay protected for tagger casing")
+    }
+
     func testSafetyVetoesContentDropsAndPreservesBacktracks() {
         // 1. Random unjustified deletion of content words ("the cinema") is vetoed, while hesitation ("uhh") stays deleted
         let atoms1 = TaggerSchema.atomize("what time uhh does the cinema show the film")

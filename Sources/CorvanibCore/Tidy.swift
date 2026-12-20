@@ -12,6 +12,8 @@ public protocol TextTidying: Sendable {
     func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel) async throws -> String
     /// Cleans up `text` with optional UTF-16 offsets marking softened streaming chunk boundaries.
     func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int]) async throws -> String
+    /// Cleans up `text` with optional streaming chunk seams and explicit fuzzy dictionary matching control.
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int], fuzzyDictionaryMatching: Bool) async throws -> String
     /// Frees the model's memory (used before its file is removed).
     func unload() async
 }
@@ -24,6 +26,9 @@ public extension TextTidying {
     func tidy(_ text: String, dictionary: [DictionaryEntry]) async throws -> String { try await tidy(text, dictionary: dictionary, level: .balanced) }
     func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int]) async throws -> String {
         try await tidy(text, dictionary: dictionary, level: level)
+    }
+    func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int], fuzzyDictionaryMatching: Bool) async throws -> String {
+        try await tidy(text, dictionary: dictionary, level: level, chunkSeamUTF16Offsets: chunkSeamUTF16Offsets)
     }
     func unload() async {}
 }

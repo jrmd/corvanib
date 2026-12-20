@@ -45,7 +45,7 @@ enum TaggerVocab {
         let base: String
         let baseOffsets: [Int]
         if applyExplicitReplacements {
-            let replaced = DictionaryReplacer.applyMappingOffsets(text, entries: dictionary, utf16Offsets: utf16Offsets)
+            let replaced = DictionaryReplacer.applyMappingOffsets(text, entries: dictionary, fuzzyMatching: useFuzzy, utf16Offsets: utf16Offsets)
             base = replaced.text
             baseOffsets = replaced.utf16Offsets
         } else {
@@ -181,7 +181,7 @@ enum TaggerVocab {
                 }
 
                 if useFuzzy {
-                    if spanLen == 1 && commonGuard.contains(cores[0].lowercased()) { continue }
+                    if spanLen == 1 && (commonGuard.contains(cores[0].lowercased()) || PhoneticMatcher.isCommonEnglishWord(cores[0])) { continue }
                     if spanLen > 1 && cores.allSatisfy({ commonGuard.contains($0.lowercased()) }) && nk.count < 6 { continue }
                     var candCanon: String?
                     let pk = phoneticKeyFromNorm(nk)
@@ -193,7 +193,7 @@ enum TaggerVocab {
                             }
                         }
                     }
-                    if candCanon == nil && nk.count >= 5 {
+                    if candCanon == nil && nk.count >= 5 && !(spanLen > 1 && cores.allSatisfy({ PhoneticMatcher.isCommonEnglishWord($0) })) {
                         let nkFirst = nk.first
                         let nkCount = nk.count
                         for item in termNorms {
@@ -254,13 +254,25 @@ enum TaggerVocab {
         vocabCacheLock.unlock()
 
         var seen = Set<String>()
-        let terms = dictionary
+        var protected = Set<String>()
+        let enabledSpelling = dictionary
             .filter { $0.enabled && !$0.isSnippet && !$0.replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+        for entry in enabledSpelling {
+            let trimmed = entry.replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+            protected.insert(trimmed.lowercased())
+            for w in trimmed.split(whereSeparator: \.isWhitespace) {
+                protected.insert(w.lowercased())
+            }
+        }
+
+        let terms = enabledSpelling
+            .filter { !$0.caseSensitive }
             .map { $0.replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
             .sorted { $0.count > $1.count }
             .filter { seen.insert($0.lowercased()).inserted }
 
-        guard !terms.isEmpty else {
+        guard !terms.isEmpty || !protected.isEmpty else {
             let empty = VocabTable(isEmpty: true, exactByNorm: [:], phonByKey: [:], termNorms: [], protected: [])
             vocabCacheLock.lock()
             cachedDictKey = dictionary
@@ -272,13 +284,8 @@ enum TaggerVocab {
         var exactByNorm: [String: String] = [:]
         var phonByKey: [String: [(norm: String, canon: String)]] = [:]
         var termNorms: [(norm: String, canon: String)] = []
-        var protected = Set<String>()
 
         for t in terms {
-            protected.insert(t.lowercased())
-            for w in t.split(whereSeparator: \.isWhitespace) {
-                protected.insert(w.lowercased())
-            }
             let nk = normKey(t)
             if nk.count >= 2 && exactByNorm[nk] == nil { exactByNorm[nk] = t }
             let pk = phoneticKeyFromNorm(nk)

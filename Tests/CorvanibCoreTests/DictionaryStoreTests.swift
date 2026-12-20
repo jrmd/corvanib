@@ -274,6 +274,25 @@ final class DictionaryStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
+    func testUpsertAllowsEmptyHeardWhenEnabledAndPreservesExistingVariations() throws {
+        let (store, url) = makeStore()
+        XCTAssertTrue(store.upsert(heard: "", replacement: "Corvanib", allowEmptyHeard: true))
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertEqual(store.entries[0].heard, "")
+        XCTAssertEqual(store.entries[0].replacement, "Corvanib")
+        XCTAssertEqual(try persisted(url), store.entries)
+
+        // Updating casing with empty heard must keep existing variations intact.
+        let (store2, url2) = makeStore()
+        store2.add(DictionaryEntry(heard: "carbonip", replacement: "corvanib"))
+        XCTAssertTrue(store2.upsert(heard: "", replacement: "Corvanib", allowEmptyHeard: true))
+        XCTAssertEqual(store2.entries.count, 1)
+        XCTAssertEqual(store2.entries[0].heard, "carbonip")
+        XCTAssertEqual(store2.entries[0].replacement, "Corvanib")
+        XCTAssertTrue(store2.entries[0].enabled)
+        XCTAssertEqual(try persisted(url2), store2.entries)
+    }
+
     func testDictationWordsStripOuterPunctuationAndKeepInnerMarks() {
         XCTAssertEqual(DictationWords.tokens(in: "Hello, \u{201C}world\u{201D}! It's a well-known (GPU) thing..."),
                        ["Hello", "world", "It's", "a", "well-known", "GPU", "thing"])

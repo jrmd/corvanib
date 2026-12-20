@@ -82,7 +82,7 @@ struct QuickDictionarySheet: View {
     private var picked: Set<String> { Set(heard.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map { $0.lowercased() }) }
     private var trimmedHeard: String { DictionaryEntry.parseVariations(heard).joined(separator: ", ") }
     private var trimmedReplacement: String { replacement.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var canAdd: Bool { !trimmedHeard.isEmpty && !trimmedReplacement.isEmpty && !added }
+    private var canAdd: Bool { !trimmedReplacement.isEmpty && !added }
     private var updatesExisting: Bool {
         (!trimmedReplacement.isEmpty && dictionary.entries.contains { !$0.isSnippet && $0.replacement.caseInsensitiveCompare(trimmedReplacement) == .orderedSame })
         || (!trimmedHeard.isEmpty && dictionary.entries.contains { !$0.isSnippet && $0.heard.caseInsensitiveCompare(trimmedHeard) == .orderedSame })
@@ -101,7 +101,7 @@ struct QuickDictionarySheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 TextField("Word", text: $replacement, prompt: Text("What you meant"))
                     .focused($focus, equals: .replacement).onSubmit { focus = .heard }
-                TextField("Heard as", text: $heard, prompt: Text("variation 1, variation 2"))
+                TextField("Heard as", text: $heard, prompt: Text("Optional: variation 1, variation 2"))
                     .focused($focus, equals: .heard).onSubmit(add)
             }
             .textFieldStyle(.roundedBorder)
@@ -139,7 +139,7 @@ struct QuickDictionarySheet: View {
     }
 
     private func add() {
-        guard canAdd, dictionary.upsert(heard: heard, replacement: replacement, caseSensitive: caseSensitive) else { return }
+        guard canAdd, dictionary.upsert(heard: heard, replacement: replacement, caseSensitive: caseSensitive, allowEmptyHeard: true) else { return }
         added = true
         Task { try? await Task.sleep(for: .milliseconds(450)); done() }
     }

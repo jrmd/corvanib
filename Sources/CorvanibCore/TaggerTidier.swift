@@ -66,7 +66,7 @@ private final class TaggerCoreMLRuntime: @unchecked Sendable {
         return compiledURL
     }
 
-    func tidy(_ text: String, dictionary: [DictionaryEntry], chunkSeamUTF16Offsets: [Int] = []) throws -> String {
+    func tidy(_ text: String, dictionary: [DictionaryEntry], chunkSeamUTF16Offsets: [Int] = [], fuzzyDictionaryMatching: Bool = true) throws -> String {
         guard let mlModel, let tokenizer, let cfg = config else {
             throw CoreError.message("Tagger model is not prepared.")
         }
@@ -76,7 +76,7 @@ private final class TaggerCoreMLRuntime: @unchecked Sendable {
             text,
             dictionary: dictionary,
             applyExplicitReplacements: true,
-            useFuzzy: true,
+            useFuzzy: fuzzyDictionaryMatching,
             utf16Offsets: chunkSeamUTF16Offsets
         )
         let (atoms, chunkSeamAtoms) = TaggerSchema.atomizeMappingSeams(prepped, seamUTF16Offsets: mappedSeamOffsets)
@@ -174,7 +174,7 @@ private final class TaggerCoreMLRuntime: @unchecked Sendable {
             protected: protected
         )
         // Post-pass vocabulary restoration for filler-interrupted compound terms (e.g. "buddy & [um] lola")
-        rendered = TaggerVocab.apply(rendered, dictionary: dictionary, applyExplicitReplacements: true, useFuzzy: true).text
+        rendered = TaggerVocab.apply(rendered, dictionary: dictionary, applyExplicitReplacements: true, useFuzzy: fuzzyDictionaryMatching).text
         return rendered.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -380,5 +380,9 @@ public actor TaggerTidier: TextTidying {
 
     public func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int]) async throws -> String {
         try await runOnWorker { try $0.tidy(text, dictionary: dictionary, chunkSeamUTF16Offsets: chunkSeamUTF16Offsets) }
+    }
+
+    public func tidy(_ text: String, dictionary: [DictionaryEntry], level: CleanupLevel, chunkSeamUTF16Offsets: [Int], fuzzyDictionaryMatching: Bool) async throws -> String {
+        try await runOnWorker { try $0.tidy(text, dictionary: dictionary, chunkSeamUTF16Offsets: chunkSeamUTF16Offsets, fuzzyDictionaryMatching: fuzzyDictionaryMatching) }
     }
 }

@@ -154,22 +154,33 @@ public struct DictionaryEntry: Codable, Identifiable, Equatable, Sendable {
     public func update(_ entry: DictionaryEntry) { if let i = entries.firstIndex(where: { $0.id == entry.id }) { entries[i] = entry } }
 
     /// Adds a spelling or snippet, merges new heard variations into an existing spelling entry for the same word,
-    /// or updates an entry whose `heard` matches ignoring case. Returns false when `heard` has no variations.
+    /// or updates an entry whose `heard` matches ignoring case. Returns false when `heard` has no variations
+    /// (unless `allowEmptyHeard` is true for a non-empty spelling entry).
     @discardableResult
-    public func upsert(heard: String, replacement: String, caseSensitive: Bool = false, kind: DictionaryEntry.Kind = .spelling) -> Bool {
+    public func upsert(
+        heard: String,
+        replacement: String,
+        caseSensitive: Bool = false,
+        kind: DictionaryEntry.Kind = .spelling,
+        allowEmptyHeard: Bool = false
+    ) -> Bool {
         let variations = DictionaryEntry.parseVariations(heard)
         let replacement = kind == .snippet ? replacement : replacement.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !variations.isEmpty else { return false }
+        let canUseEmptyHeard = allowEmptyHeard && kind == .spelling && !replacement.isEmpty
+        guard !variations.isEmpty || canUseEmptyHeard else { return false }
         let normalizedHeard = variations.joined(separator: ", ")
         if kind == .spelling, !replacement.isEmpty,
            var existing = entries.first(where: { $0.kind == .spelling && $0.replacement.caseInsensitiveCompare(replacement) == .orderedSame }) {
-            existing.mergeVariations(from: normalizedHeard)
+            if !normalizedHeard.isEmpty {
+                existing.mergeVariations(from: normalizedHeard)
+            }
             existing.replacement = replacement
             existing.caseSensitive = caseSensitive
             existing.enabled = true
             update(existing)
             flush()
-        } else if var existing = entries.first(where: { $0.kind == kind && $0.heard.caseInsensitiveCompare(normalizedHeard) == .orderedSame }) {
+        } else if !normalizedHeard.isEmpty,
+                  var existing = entries.first(where: { $0.kind == kind && $0.heard.caseInsensitiveCompare(normalizedHeard) == .orderedSame }) {
             existing.replacement = replacement; existing.caseSensitive = caseSensitive; existing.enabled = true
             update(existing)
             flush()
