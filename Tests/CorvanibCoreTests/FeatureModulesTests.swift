@@ -49,10 +49,10 @@ struct FeatureModulesTests {
         #expect(keys.count == CorvanibModule.allCases.count)
     }
 
-    @Test("Talon is promoted to Modules while Conspiracy and Quill remain in Labs")
+    @Test("Conspiracy and Talon are promoted to Modules while Quill remains in Labs")
     func experimentalTier() {
+        #expect(!CorvanibModule.conspiracy.isExperimental)
         #expect(!CorvanibModule.talon.isExperimental)
-        #expect(CorvanibModule.conspiracy.isExperimental)
         #expect(CorvanibModule.quill.isExperimental)
     }
 }

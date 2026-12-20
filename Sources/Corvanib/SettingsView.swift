@@ -22,9 +22,9 @@ struct SettingsView: View {
                 .tabItem { Label("Models", systemImage: "cpu") }.tag(SettingsTab.models.rawValue)
             DictionarySettings(controller: controller, store: controller.dictionary)
                 .tabItem { Label("Dictionary", systemImage: "character.book.closed") }.tag(SettingsTab.dictionary.rawValue)
-            ModulesSettings(controller: controller)
+            ModulesSettings(controller: controller, murderMode: controller.murderMode)
                 .tabItem { Label("Modules", systemImage: "puzzlepiece.extension") }.tag(SettingsTab.modules.rawValue)
-            LabsSettings(controller: controller, murderMode: controller.murderMode)
+            LabsSettings(controller: controller)
                 .tabItem { Label("Labs", systemImage: "flask") }.tag(SettingsTab.labs.rawValue)
             AboutSettings(updates: updates)
                 .tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsTab.about.rawValue)
@@ -591,6 +591,7 @@ private struct SystemAudioPermissionRow: View {
 
 private struct ModulesSettings: View {
     @ObservedObject var controller: AppController
+    @ObservedObject var murderMode: MurderModeController
 
     private var talonFontSizeOptions: [CGFloat] {
         let presets: [CGFloat] = [12, 14, 15, 16, 20, 24, 32]
@@ -602,6 +603,23 @@ private struct ModulesSettings: View {
     var body: some View {
         Form {
             Section {
+                ModuleToggleRow(
+                    title: "Conspiracy",
+                    subtitle: murderMode.isRecording
+                        ? "Stop your active meeting recording before disabling Conspiracy."
+                        : "On-device meeting transcription with speaker separation.",
+                    isOn: $controller.conspiracyEnabled,
+                    disabled: murderMode.isRecording
+                ) {
+                    Image("MurderModeIcon")
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 30, height: 30)
+                        .accessibilityHidden(true)
+                }
+                .accessibilityIdentifier("module-toggle-conspiracy")
+
                 ModuleToggleRow(
                     title: "Talon",
                     subtitle: "Capture and annotate screenshots with voice callouts.",
@@ -695,30 +713,12 @@ private struct ModulesSettings: View {
 
 private struct LabsSettings: View {
     @ObservedObject var controller: AppController
-    @ObservedObject var murderMode: MurderModeController
     @State private var expandGitSyncRepository = false
 
     var body: some View {
         ScrollViewReader { scrollProxy in
             Form {
                 Section {
-                    ModuleToggleRow(
-                        title: "Conspiracy",
-                        subtitle: murderMode.isRecording
-                            ? "Stop your active meeting recording before disabling Conspiracy."
-                            : "On-device meeting transcription with speaker separation.",
-                        isOn: $controller.conspiracyEnabled,
-                        disabled: murderMode.isRecording
-                    ) {
-                        Image("MurderModeIcon")
-                            .resizable()
-                            .interpolation(.none)
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 30, height: 30)
-                            .accessibilityHidden(true)
-                    }
-                    .accessibilityIdentifier("module-toggle-conspiracy")
-
                     ModuleToggleRow(
                         title: "Quill",
                         subtitle: "Voice-ready Markdown notes workspace.",

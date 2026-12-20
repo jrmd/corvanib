@@ -18,11 +18,11 @@ public enum CorvanibModule: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Whether this module is still experimental and lives in Settings › Labs
-    /// (promoted modules such as Talon live in Settings › Modules).
+    /// (promoted modules such as Conspiracy and Talon live in Settings › Modules).
     public var isExperimental: Bool {
         switch self {
-        case .talon: false
-        case .conspiracy, .quill: true
+        case .conspiracy, .talon: false
+        case .quill: true
         }
     }
 

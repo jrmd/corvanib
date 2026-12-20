@@ -487,7 +487,7 @@ final class AppController: ObservableObject {
             save(rewriteHotkey, forKey: "rewriteShortcut")
         }
     }
-    /// Optional modules that can be individually enabled or disabled in Settings › Modules (Talon) or Settings › Labs (Conspiracy, Quill). All are off by default.
+    /// Optional modules that can be individually enabled or disabled in Settings › Modules (Conspiracy, Talon) or Settings › Labs (Quill). All are off by default.
     @Published var conspiracyEnabled = CorvanibModule.isEnabled(.conspiracy) {
         didSet {
             guard conspiracyEnabled != oldValue else { return }
