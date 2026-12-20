@@ -166,3 +166,8 @@ Every UI bug-fix PR on `experimental` appends one 3-line check here (*never fix 
 - **Assert**: <Binary PASS/FAIL condition with exact AX identifier/value or timing>
 - **Cleanup**: <Exact teardown restoring app state and removing temp artifacts>
 ```
+
+### MCP Settings AX Unshadowing & Talon Cache / SQLite Inode Auto-Reopen (`Track 2 hardening`)
+- **Trigger**: Open Settings → `Labs`, inspect AX identifiers for `mcp-settings-header` and `mcp-enable-toggle`, toggle MCP on, capture a Talon screenshot (or remove `context-index.sqlite*` while running and trigger `Rebuild Index` / a new capture).
+- **Assert**: Both `mcp-settings-header` and `mcp-enable-toggle` are individually addressable in `get_window_state` (no parent `Section` ID shadowing child controls), `talon-captures/` PNGs appear once in `Local index` / `get_recent_talon_captures`, and no `disk I/O error` or `talon_captures_fts` vtable errors appear after external DB deletion/replacement.
+- **Cleanup**: Toggle `mcp-enable-toggle` back to its prior state, delete any QA-created `mcp-config.json` / `context-index.sqlite*` / temp Talon PNGs, and confirm `corvanib-mcp` leaves `context-index.sqlite` absent when disabled.

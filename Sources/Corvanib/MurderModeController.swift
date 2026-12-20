@@ -81,6 +81,9 @@ final class MurderModeController: ObservableObject {
     let store: MeetingStore
     let pipeline: MeetingPipeline
     private weak var appController: AppController?
+    var onMeetingsChanged: (() -> Void)?
+    var onActiveMeetingSnapshotChanged: ((ActiveMeetingSnapshot?) -> Void)?
+    private var lastActiveMeetingSnapshotPushAt: Date?
 
     private var stateTask: Task<Void, Never>?
     private var levelsTask: Task<Void, Never>?
@@ -166,6 +169,14 @@ final class MurderModeController: ObservableObject {
     /// True when the Live Studio view should occupy the main workspace.
     var isViewingLiveSession: Bool {
         isRecording && selectedMeetingID == nil && !showSetupView && !holdingPreLiveView
+    }
+
+    var currentActiveMeetingSnapshot: ActiveMeetingSnapshot? {
+        guard recordingState == .recording || recordingState == .paused,
+              let snapshot = liveSnapshot else {
+            return nil
+        }
+        return makeActiveMeetingSnapshot(from: snapshot)
     }
 
     var isDiarizerInstalled: Bool {
@@ -475,6 +486,7 @@ final class MurderModeController: ObservableObject {
                     rawMarkdown = MeetingMarkdownCodec.encode(saved)
                 }
                 appController?.gitSync.noteLocalChange(section: .meetings)
+                onMeetingsChanged?()
             } catch is CancellationError {
                 // Discarded while stopping.
             } catch {
@@ -568,6 +580,7 @@ final class MurderModeController: ObservableObject {
                 rawMarkdown = raw
             }
             appController?.gitSync.noteLocalChange(section: .meetings)
+            onMeetingsChanged?()
             Task { await refreshMeetings() }
         } catch {
             errorMessage = error.localizedDescription
@@ -612,6 +625,7 @@ final class MurderModeController: ObservableObject {
                 }
             }
             appController?.gitSync.noteLocalChange(section: .meetings)
+            onMeetingsChanged?()
             Task { await refreshMeetings() }
         } catch {
             errorMessage = error.localizedDescription
@@ -673,6 +687,7 @@ final class MurderModeController: ObservableObject {
                 rawMarkdown = raw
             }
             appController?.gitSync.noteLocalChange(section: .meetings)
+            onMeetingsChanged?()
             Task { await refreshMeetings() }
         } catch {
             errorMessage = error.localizedDescription
@@ -701,6 +716,7 @@ final class MurderModeController: ObservableObject {
             }
             appController?.gitSync.pruneDeletedConflicts(persist: true)
             appController?.gitSync.noteLocalChange(section: .meetings)
+            onMeetingsChanged?()
             Task { await refreshMeetings() }
         } catch {
             errorMessage = error.localizedDescription
@@ -970,6 +986,7 @@ final class MurderModeController: ObservableObject {
                 #endif
                 self.liveSnapshot = snapshot
                 self.elapsedSeconds = max(self.elapsedSeconds, snapshot.elapsedSeconds)
+                self.pushActiveMeetingSnapshot(force: false)
             }
         }
         alertsTask = Task { [weak self] in
@@ -995,8 +1012,14 @@ final class MurderModeController: ObservableObject {
         case .recording:
             errorMessage = nil
             startElapsedTimer()
+            if liveSnapshot != nil {
+                pushActiveMeetingSnapshot(force: true)
+            }
         case .paused:
             stopElapsedTimer()
+            if liveSnapshot != nil {
+                pushActiveMeetingSnapshot(force: true)
+            }
         case .preparing:
             errorMessage = nil
             elapsedSeconds = 0
@@ -1011,12 +1034,16 @@ final class MurderModeController: ObservableObject {
             liveSnapshot = nil
             systemAudioSilentWarning = false
             isMicMuted = false
+            lastActiveMeetingSnapshotPushAt = nil
+            onActiveMeetingSnapshotChanged?(nil)
             appController?.onMurderModeRecordingEnded()
         case .error(let message):
             stopElapsedTimer()
             errorMessage = message
             micLevel = 0
             remoteLevel = 0
+            lastActiveMeetingSnapshotPushAt = nil
+            onActiveMeetingSnapshotChanged?(nil)
             appController?.onMurderModeRecordingEnded()
         }
     }
@@ -1035,6 +1062,44 @@ final class MurderModeController: ObservableObject {
     private func stopElapsedTimer() {
         elapsedTimerTask?.cancel()
         elapsedTimerTask = nil
+    }
+
+    private func makeActiveMeetingSnapshot(from snapshot: MeetingLiveSnapshot) -> ActiveMeetingSnapshot {
+        let participantNames = Dictionary(
+            uniqueKeysWithValues: snapshot.participants.map { ($0.id, $0.name) }
+        )
+        let recentTurns = snapshot.turns.suffix(25).map { turn in
+            ActiveMeetingTurn(
+                speaker: participantNames[turn.speaker] ?? turn.speaker.defaultDisplayName,
+                startSeconds: turn.startSeconds,
+                text: turn.text,
+                isTentative: turn.isTentative
+            )
+        }
+        return ActiveMeetingSnapshot(
+            isRecording: recordingState == .recording || recordingState == .paused,
+            isPaused: recordingState == .paused,
+            title: snapshot.title,
+            startedAt: snapshot.startedAt,
+            elapsedSeconds: max(elapsedSeconds, snapshot.elapsedSeconds),
+            recentTurns: recentTurns
+        )
+    }
+
+    private func pushActiveMeetingSnapshot(force: Bool) {
+        guard let callback = onActiveMeetingSnapshotChanged else { return }
+        guard recordingState == .recording || recordingState == .paused,
+              let snapshot = liveSnapshot else {
+            return
+        }
+        let now = Date()
+        if !force,
+           let lastPush = lastActiveMeetingSnapshotPushAt,
+           now.timeIntervalSince(lastPush) < 2.0 {
+            return
+        }
+        lastActiveMeetingSnapshotPushAt = now
+        callback(makeActiveMeetingSnapshot(from: snapshot))
     }
 
     private func startWatchingFolder() {

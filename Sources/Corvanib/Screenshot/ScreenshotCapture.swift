@@ -13,19 +13,37 @@ struct CapturedScreenshot: Sendable {
     let logicalSize: CGSize // pixelSize / displayScale
     let sourceScreenFrame: CGRect
     let notice: String?
+    let captureID: UUID
+    let capturedAt: Date
+    let captureMode: ScreenshotCaptureMode
+    let sourceAppName: String?
+    let sourceBundleID: String?
+    let sourceWindowTitle: String?
 
     init(
         image: CGImage,
         displayScale: CGFloat,
         logicalSize: CGSize,
         sourceScreenFrame: CGRect,
-        notice: String? = nil
+        notice: String? = nil,
+        captureID: UUID = UUID(),
+        capturedAt: Date = Date(),
+        captureMode: ScreenshotCaptureMode = .region,
+        sourceAppName: String? = nil,
+        sourceBundleID: String? = nil,
+        sourceWindowTitle: String? = nil
     ) {
         self.image = image
         self.displayScale = displayScale
         self.logicalSize = logicalSize
         self.sourceScreenFrame = sourceScreenFrame
         self.notice = notice
+        self.captureID = captureID
+        self.capturedAt = capturedAt
+        self.captureMode = captureMode
+        self.sourceAppName = sourceAppName
+        self.sourceBundleID = sourceBundleID
+        self.sourceWindowTitle = sourceWindowTitle
     }
 }
 
@@ -462,6 +480,7 @@ final class ScreenshotCaptureCoordinator {
             guard let targetScreen = ScreenshotGeometry.screen(containing: NSEvent.mouseLocation) else {
                 return .failure(.captureFailed("No active display found."))
             }
+            recordPreviousActiveApp()
             return await captureFullScreen(on: targetScreen, content: shareableContent)
         }
 
@@ -565,12 +584,7 @@ final class ScreenshotCaptureCoordinator {
 
     // MARK: - Overlay Lifecycle
 
-    private func runOverlaySelection(
-        initialMode: ScreenshotCaptureMode,
-        candidates: [CaptureWindowCandidate],
-        frozenDisplays: [CGDirectDisplayID: FrozenDisplaySnapshot],
-        onOverlayPresented: (@MainActor () -> Void)?
-    ) async -> CaptureOverlayOutcome {
+    private func recordPreviousActiveApp() {
         let frontmost = NSWorkspace.shared.frontmostApplication
         if let frontmost,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier,
@@ -579,6 +593,56 @@ final class ScreenshotCaptureCoordinator {
         } else {
             previousActiveApp = nil
         }
+    }
+
+    private static func normalizedMetadataString(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Best-effort lookup of the frontmost layer-0 on-screen window title owned by `pid`.
+    static func frontmostWindowTitle(for pid: pid_t) -> String? {
+        guard let infoList = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] else {
+            return nil
+        }
+        for info in infoList {
+            guard let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue, layer == 0,
+                  let ownerPID = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, ownerPID == pid else {
+                continue
+            }
+            if let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+               let rect = CGRect(dictionaryRepresentation: boundsDict),
+               (rect.width < 24 || rect.height < 24) {
+                continue
+            }
+            guard let title = info[kCGWindowName as String] as? String else {
+                return nil
+            }
+            return normalizedMetadataString(title)
+        }
+        return nil
+    }
+
+    private func previousAppMetadata() -> (appName: String?, bundleID: String?, windowTitle: String?) {
+        guard let app = previousActiveApp else { return (nil, nil, nil) }
+        return (
+            appName: Self.normalizedMetadataString(app.localizedName),
+            bundleID: Self.normalizedMetadataString(app.bundleIdentifier),
+            windowTitle: Self.frontmostWindowTitle(for: app.processIdentifier)
+        )
+    }
+
+    private func runOverlaySelection(
+        initialMode: ScreenshotCaptureMode,
+        candidates: [CaptureWindowCandidate],
+        frozenDisplays: [CGDirectDisplayID: FrozenDisplaySnapshot],
+        onOverlayPresented: (@MainActor () -> Void)?
+    ) async -> CaptureOverlayOutcome {
+        recordPreviousActiveApp()
 
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -825,11 +889,16 @@ final class ScreenshotCaptureCoordinator {
             width: CGFloat(cropped.width) / snapshot.displayScale,
             height: CGFloat(cropped.height) / snapshot.displayScale
         )
+        let metadata = previousAppMetadata()
         return CapturedScreenshot(
             image: cropped,
             displayScale: snapshot.displayScale,
             logicalSize: logicalSize,
-            sourceScreenFrame: snapshot.screenFrame
+            sourceScreenFrame: snapshot.screenFrame,
+            captureMode: .region,
+            sourceAppName: metadata.appName,
+            sourceBundleID: metadata.bundleID,
+            sourceWindowTitle: metadata.windowTitle
         )
     }
 
@@ -838,11 +907,16 @@ final class ScreenshotCaptureCoordinator {
             width: CGFloat(snapshot.image.width) / snapshot.displayScale,
             height: CGFloat(snapshot.image.height) / snapshot.displayScale
         )
+        let metadata = previousAppMetadata()
         return CapturedScreenshot(
             image: snapshot.image,
             displayScale: snapshot.displayScale,
             logicalSize: logicalSize,
-            sourceScreenFrame: snapshot.screenFrame
+            sourceScreenFrame: snapshot.screenFrame,
+            captureMode: .fullScreen,
+            sourceAppName: metadata.appName,
+            sourceBundleID: metadata.bundleID,
+            sourceWindowTitle: metadata.windowTitle
         )
     }
 
@@ -880,7 +954,17 @@ final class ScreenshotCaptureCoordinator {
             height: Int(round(alignedSource.height * scale)),
             sourceRect: alignedSource
         )
-        return await performImageCapture(filter: filter, configuration: config, scale: scale, screenFrame: targetScreen.frame)
+        let metadata = previousAppMetadata()
+        return await performImageCapture(
+            filter: filter,
+            configuration: config,
+            scale: scale,
+            screenFrame: targetScreen.frame,
+            captureMode: .region,
+            sourceAppName: metadata.appName,
+            sourceBundleID: metadata.bundleID,
+            sourceWindowTitle: metadata.windowTitle
+        )
     }
 
     private func captureWindow(_ candidate: CaptureWindowCandidate) async -> Result<CapturedScreenshot, ScreenshotCaptureError> {
@@ -905,7 +989,11 @@ final class ScreenshotCaptureCoordinator {
             filter: filter,
             configuration: config,
             scale: scale,
-            screenFrame: screen?.frame ?? candidate.appKitFrame
+            screenFrame: screen?.frame ?? candidate.appKitFrame,
+            captureMode: .window,
+            sourceAppName: Self.normalizedMetadataString(candidate.appName),
+            sourceBundleID: Self.normalizedMetadataString(scWindow.owningApplication?.bundleIdentifier),
+            sourceWindowTitle: Self.normalizedMetadataString(candidate.title)
         )
     }
 
@@ -931,7 +1019,17 @@ final class ScreenshotCaptureCoordinator {
             height: native.height,
             sourceRect: CGRect(origin: .zero, size: display.frame.size)
         )
-        return await performImageCapture(filter: filter, configuration: config, scale: native.scale, screenFrame: screen.frame)
+        let metadata = previousAppMetadata()
+        return await performImageCapture(
+            filter: filter,
+            configuration: config,
+            scale: native.scale,
+            screenFrame: screen.frame,
+            captureMode: .fullScreen,
+            sourceAppName: metadata.appName,
+            sourceBundleID: metadata.bundleID,
+            sourceWindowTitle: metadata.windowTitle
+        )
     }
 
     private static func makeCaptureConfiguration(
@@ -992,7 +1090,11 @@ final class ScreenshotCaptureCoordinator {
         filter: SCContentFilter,
         configuration: SCStreamConfiguration,
         scale: CGFloat,
-        screenFrame: CGRect
+        screenFrame: CGRect,
+        captureMode: ScreenshotCaptureMode,
+        sourceAppName: String? = nil,
+        sourceBundleID: String? = nil,
+        sourceWindowTitle: String? = nil
     ) async -> Result<CapturedScreenshot, ScreenshotCaptureError> {
         do {
             let image = try await SCScreenshotManager.captureImage(
@@ -1008,7 +1110,11 @@ final class ScreenshotCaptureCoordinator {
                     image: image,
                     displayScale: scale,
                     logicalSize: logicalSize,
-                    sourceScreenFrame: screenFrame
+                    sourceScreenFrame: screenFrame,
+                    captureMode: captureMode,
+                    sourceAppName: sourceAppName,
+                    sourceBundleID: sourceBundleID,
+                    sourceWindowTitle: sourceWindowTitle
                 )
             )
         } catch {

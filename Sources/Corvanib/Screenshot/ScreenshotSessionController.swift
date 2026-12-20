@@ -33,6 +33,8 @@ final class ScreenshotSessionController: ObservableObject {
     private let saveDirectoryProvider: () -> URL
     private let onEditorVisibilityChanged: @MainActor (Bool) -> Void
     private let onCaptureOverlayPresented: @MainActor () -> Void
+    private let onCaptureCompleted: @MainActor (CapturedScreenshot) -> Void
+    private let onCaptureExported: @MainActor (CapturedScreenshot, URL?, Bool, Bool, String) -> Void
 
     private var captureCoordinator: ScreenshotCaptureCoordinator?
     private var captureTask: Task<Void, Never>?
@@ -43,12 +45,16 @@ final class ScreenshotSessionController: ObservableObject {
         voiceBridge: ScreenshotVoiceBridge,
         saveDirectoryProvider: @escaping () -> URL,
         onEditorVisibilityChanged: @escaping @MainActor (Bool) -> Void = { _ in },
-        onCaptureOverlayPresented: @escaping @MainActor () -> Void = {}
+        onCaptureOverlayPresented: @escaping @MainActor () -> Void = {},
+        onCaptureCompleted: @escaping @MainActor (CapturedScreenshot) -> Void = { _ in },
+        onCaptureExported: @escaping @MainActor (CapturedScreenshot, URL?, Bool, Bool, String) -> Void = { _, _, _, _, _ in }
     ) {
         self.voiceBridge = voiceBridge
         self.saveDirectoryProvider = saveDirectoryProvider
         self.onEditorVisibilityChanged = onEditorVisibilityChanged
         self.onCaptureOverlayPresented = onCaptureOverlayPresented
+        self.onCaptureCompleted = onCaptureCompleted
+        self.onCaptureExported = onCaptureExported
     }
 
     func startCapture(mode: ScreenshotCaptureMode = .region, waitForMenuDismissal: Bool = false) {
@@ -73,6 +79,7 @@ final class ScreenshotSessionController: ObservableObject {
 
             switch result {
             case .success(let captured):
+                self.onCaptureCompleted(captured)
                 self.openEditor(with: captured)
             case .failure(.permissionDenied):
                 ScreenshotPermissionPrompt.showDeniedAlert()
@@ -103,7 +110,8 @@ final class ScreenshotSessionController: ObservableObject {
             saveDirectoryProvider: saveDirectoryProvider,
             onRequestClose: { [weak self] in
                 self?.closeEditor()
-            }
+            },
+            onExported: onCaptureExported
         )
         editorState = state
 
@@ -296,6 +304,7 @@ final class ScreenshotEditorState: ObservableObject {
     private weak var voiceBridge: ScreenshotVoiceBridge?
     private let saveDirectoryProvider: () -> URL
     private let onRequestClose: () -> Void
+    private let onExported: @MainActor (CapturedScreenshot, URL?, Bool, Bool, String) -> Void
 
     @Published var history: AnnotationHistory
     @Published var selectedTool: AnnotationTool = .arrow
@@ -341,12 +350,14 @@ final class ScreenshotEditorState: ObservableObject {
         screenshot: CapturedScreenshot,
         voiceBridge: ScreenshotVoiceBridge?,
         saveDirectoryProvider: @escaping () -> URL,
-        onRequestClose: @escaping () -> Void
+        onRequestClose: @escaping () -> Void,
+        onExported: @escaping @MainActor (CapturedScreenshot, URL?, Bool, Bool, String) -> Void = { _, _, _, _, _ in }
     ) {
         self.screenshot = screenshot
         self.voiceBridge = voiceBridge
         self.saveDirectoryProvider = saveDirectoryProvider
         self.onRequestClose = onRequestClose
+        self.onExported = onExported
         self.selectedFont = TalonTypographyDefaults.loadFont()
         self.selectedFontSize = TalonTypographyDefaults.loadFontSize()
         self.history = AnnotationHistory(initial: AnnotationDocument(canvasSize: screenshot.logicalSize))
@@ -1210,6 +1221,8 @@ final class ScreenshotEditorState: ObservableObject {
             Self.activePasteboardTIFFProvider = tiffProvider
             pasteboard.writeObjects([item])
 
+            self.onExported(self.screenshot, nil, true, false, self.flattenedAnnotationText(from: doc))
+
             if closeOnSuccess {
                 self.onRequestClose()
             } else {
@@ -1243,7 +1256,7 @@ final class ScreenshotEditorState: ObservableObject {
         let baseName = Self.defaultScreenshotBaseName()
 
         Task { [weak self] in
-            let outcome: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+            let outcome: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
                 guard let pngData = ScreenshotRenderer.renderPNG(baseImage: baseImage, document: doc, scale: scale) else {
                     return .failure(NSError(
                         domain: "CorvanibScreenshot",
@@ -1255,7 +1268,7 @@ final class ScreenshotEditorState: ObservableObject {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                     let fileURL = Self.uniqueScreenshotURL(in: directory, baseName: baseName)
                     try pngData.write(to: fileURL, options: .atomic)
-                    return .success(directory.lastPathComponent)
+                    return .success(fileURL)
                 } catch {
                     return .failure(error)
                 }
@@ -1263,7 +1276,9 @@ final class ScreenshotEditorState: ObservableObject {
 
             guard let self else { return }
             switch outcome {
-            case .success(let folderName):
+            case .success(let fileURL):
+                let folderName = fileURL.deletingLastPathComponent().lastPathComponent
+                self.onExported(self.screenshot, fileURL, false, true, self.flattenedAnnotationText(from: doc))
                 self.showToast(
                     String(
                         localized: "Saved to \(folderName)",
@@ -1319,6 +1334,7 @@ final class ScreenshotEditorState: ObservableObject {
                 guard let self else { return }
                 switch result {
                 case .success:
+                    self.onExported(self.screenshot, url, false, true, self.flattenedAnnotationText(from: doc))
                     self.showToast(
                         String(localized: "Saved", comment: "Toast confirming screenshot was saved via Save As."),
                         systemImage: "checkmark.circle.fill",
@@ -1385,6 +1401,23 @@ final class ScreenshotEditorState: ObservableObject {
             ? (anchor.y - estimatedSize.height - gapY * 0.4)
             : (anchor.y - estimatedSize.height * 0.5)
         return CGPoint(x: x, y: y)
+    }
+
+    private func flattenedAnnotationText(from doc: AnnotationDocument) -> String {
+        doc.items.compactMap { item in
+            let raw: String
+            switch item.kind {
+            case .text(_, let text, _):
+                raw = text
+            case .callout(_, _, let text, _):
+                raw = text
+            case .arrow, .rectangle, .ellipse, .freehand, .highlighter, .blur, .spotlight:
+                return nil
+            }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        .joined(separator: "\n")
     }
 
     private static let filenameDateFormatter: DateFormatter = {

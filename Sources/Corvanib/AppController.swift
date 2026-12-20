@@ -289,6 +289,11 @@ final class AppController: ObservableObject {
     }
     @Published var dictationLogEntryCount = 0
     @Published var dictationLogByteCount: Int64 = 0
+    @Published var mcpConfig: MCPPrivacyConfig = MCPPrivacyConfig.load(from: AppStorage.shared.mcpConfigURL())
+    @Published var contextIndexStats: ContextIndexStats = .empty
+    var contextIndexStore: ContextIndexStore?
+    var contextIndexSyncer: ContextIndexSyncer?
+    var lastActiveMeetingSnapshotAt: Date?
     /// Bumped whenever model files change on disk so views re-read install state and sizes.
     @Published private(set) var storageRevision = 0 {
         didSet { refreshModelStorageSnapshot() }
@@ -406,6 +411,9 @@ final class AppController: ObservableObject {
     @Published var requestedGitSyncFocus = false
     weak var menuBarWindow: NSWindow?
     private var lastTargetApplication: NSRunningApplication?
+    var currentTargetApplicationInfo: (name: String?, bundleID: String?) {
+        (lastTargetApplication?.localizedName, lastTargetApplication?.bundleIdentifier)
+    }
     private var workspaceActivationObserver: NSObjectProtocol?
     @Published var isPracticing = false {
         didSet {
@@ -851,6 +859,7 @@ final class AppController: ObservableObject {
             .store(in: &murderModeCancellables)
         configureScreenshots()
         configureDockHelpers()
+        configureContextIndex()
         talonTypographyDefaultsCancellable = NotificationCenter.default
             .publisher(for: TalonTypographyDefaults.didChangeNotification)
             .sink { [weak self] _ in

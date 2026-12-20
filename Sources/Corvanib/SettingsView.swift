@@ -703,6 +703,8 @@ private struct LabsSettings: View {
                     }
                 }
 
+                MCPSettingsSection(controller: controller)
+
                 SyncSettingsSections(
                     gitSync: controller.gitSync,
                     conspiracyEnabled: controller.conspiracyEnabled,
@@ -753,6 +755,273 @@ private struct LabModuleToggleRow<Icon: View>: View {
             }
         }
         .disabled(disabled)
+    }
+}
+
+private struct MCPSettingsSection: View {
+    @ObservedObject var controller: AppController
+    @State private var statuses: [String: MCPInstallStatus] = [:]
+    @State private var detectedIDs: Set<String> = []
+    @State private var copiedConfig = false
+    @State private var installError: String?
+
+    private var installer: MCPInstaller {
+        MCPInstaller(
+            serverCommand: controller.bundledMCPServerURL.path,
+            serverArgs: controller.mcpServerArgs
+        )
+    }
+
+    private var indexSummary: String {
+        let stats = controller.contextIndexStats
+        return "\(stats.dictationCount) dictations · \(stats.meetingCount) meetings · \(stats.noteCount) notes · \(stats.captureCount) captures"
+    }
+
+    var body: some View {
+        Section {
+            Toggle(isOn: configBinding(\.enabled)) {
+                SettingLabel(
+                    title: "Connect to AI Agents (MCP)",
+                    subtitle: "Keeps your data 100% local on-device via SQLite and stdio MCP."
+                )
+            }
+            .accessibilityIdentifier("mcp-enable-toggle")
+
+            if controller.mcpConfig.enabled {
+                privacyScopeRows
+                connectedAgentsRows
+                localIndexRow
+            }
+        } header: {
+            Text("AI Agents (MCP)")
+                .accessibilityIdentifier("mcp-settings-header")
+        }
+        .onAppear {
+            if controller.mcpConfig.enabled {
+                refreshStatuses()
+                controller.refreshContextIndexStats()
+            }
+        }
+        .onChange(of: controller.mcpConfig.enabled) { _, enabled in
+            if enabled {
+                refreshStatuses()
+                controller.refreshContextIndexStats()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var privacyScopeRows: some View {
+        Text("Privacy scope")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+
+        Toggle("Dictations", isOn: configBinding(\.allowDictations))
+        if !controller.dictationLogEnabled {
+            HStack(spacing: 8) {
+                Text("Dictation Log is off — turn it on in Dictionary to index future dictations.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button("Open Dictionary") {
+                    controller.requestedSettingsTab = .dictionary
+                }
+                .controlSize(.small)
+            }
+            .padding(.leading, 18)
+        }
+
+        Toggle("Meetings", isOn: configBinding(\.allowMeetings))
+        Toggle("Talon captures", isOn: configBinding(\.allowTalonCaptures))
+        Toggle("Quill notes", isOn: configBinding(\.allowQuillNotes))
+        Toggle("Allow agents to create Quill notes", isOn: configBinding(\.allowQuillWrites))
+            .disabled(!controller.mcpConfig.allowQuillNotes)
+            .padding(.leading, 18)
+    }
+
+    @ViewBuilder
+    private var connectedAgentsRows: some View {
+        Text("Connected agents")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+
+        if !controller.isMCPServerBinaryPresent {
+            Label("The bundled MCP server binary was not found. Rebuild Corvanib to connect agents.", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(OB.amberText)
+                .font(.caption)
+        }
+
+        ForEach(MCPClientTarget.all) { target in
+            let status = statuses[target.id] ?? .notInstalled
+            let detected = detectedIDs.contains(target.id)
+            LabeledContent {
+                targetControls(for: target, status: status)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: target.name)
+                        if detected {
+                            Text("Detected")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(OB.accentText)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(Color.corvanibAccent.opacity(0.14), in: .capsule)
+                        }
+                    }
+                    Text(verbatim: target.displayPath)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        HStack(spacing: 8) {
+            Button {
+                copyConfigJSON()
+            } label: {
+                if copiedConfig {
+                    Label("Copied", systemImage: "checkmark")
+                } else {
+                    Text("Copy Config JSON")
+                }
+            }
+            .controlSize(.small)
+            Spacer()
+        }
+
+        if let error = installError {
+            Label {
+                Text(verbatim: error)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+            }
+            .foregroundStyle(OB.amberText)
+            .font(.caption)
+        }
+    }
+
+    private var localIndexRow: some View {
+        LabeledContent {
+            HStack(spacing: 6) {
+                Button("Rebuild Index") { controller.rebuildContextIndex() }
+                    .controlSize(.small)
+                Button("Show in Finder") { controller.revealContextIndexInFinder() }
+                    .controlSize(.small)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Local index")
+                Text(verbatim: indexSummary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func targetControls(for target: MCPClientTarget, status: MCPInstallStatus) -> some View {
+        let canConnect = controller.isMCPServerBinaryPresent
+        switch status {
+        case .notInstalled:
+            Button("Connect") { install(to: target) }
+                .controlSize(.small)
+                .disabled(!canConnect)
+        case .installedOutdated:
+            HStack(spacing: 6) {
+                Button("Update") { install(to: target) }
+                    .controlSize(.small)
+                    .disabled(!canConnect)
+                Menu {
+                    Button("Reconnect") { install(to: target) }
+                        .disabled(!canConnect)
+                    Button("Disconnect", role: .destructive) { uninstall(from: target) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("More options for \(target.name)")
+            }
+        case .installedUpToDate:
+            HStack(spacing: 6) {
+                Label("Connected", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(OB.greenText)
+                Menu {
+                    Button("Reconnect") { install(to: target) }
+                        .disabled(!canConnect)
+                    Button("Disconnect", role: .destructive) { uninstall(from: target) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("More options for \(target.name)")
+            }
+        }
+    }
+
+    private func configBinding(_ keyPath: WritableKeyPath<MCPPrivacyConfig, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { controller.mcpConfig[keyPath: keyPath] },
+            set: { value in
+                var updated = controller.mcpConfig
+                updated[keyPath: keyPath] = value
+                controller.updateMCPConfig(updated)
+            }
+        )
+    }
+
+    private func refreshStatuses() {
+        let current = installer
+        Task {
+            let (next, detected) = await Task.detached(priority: .utility) { () -> ([String: MCPInstallStatus], Set<String>) in
+                var next: [String: MCPInstallStatus] = [:]
+                var detected = Set<String>()
+                for target in MCPClientTarget.all {
+                    next[target.id] = current.status(for: target)
+                    if target.isHostInstalled(home: current.homeDirectory) {
+                        detected.insert(target.id)
+                    }
+                }
+                return (next, detected)
+            }.value
+            statuses = next
+            detectedIDs = detected
+        }
+    }
+
+    private func install(to target: MCPClientTarget) {
+        installError = nil
+        do {
+            try installer.install(to: target)
+            refreshStatuses()
+        } catch {
+            installError = error.localizedDescription
+        }
+    }
+
+    private func uninstall(from target: MCPClientTarget) {
+        installError = nil
+        do {
+            try installer.uninstall(from: target)
+            refreshStatuses()
+        } catch {
+            installError = error.localizedDescription
+        }
+    }
+
+    private func copyConfigJSON() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(installer.configSnippetJSON(), forType: .string)
+        copiedConfig = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            copiedConfig = false
+        }
     }
 }
 

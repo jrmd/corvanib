@@ -745,7 +745,13 @@ final class ScrollingCaptureSession {
                 displayScale: scale,
                 logicalSize: logicalSize,
                 sourceScreenFrame: screen.frame,
-                notice: notice
+                notice: notice,
+                captureMode: .scrolling,
+                sourceAppName: previousActiveApp?.localizedName,
+                sourceBundleID: previousActiveApp?.bundleIdentifier,
+                sourceWindowTitle: previousActiveApp.flatMap {
+                    ScreenshotCaptureCoordinator.frontmostWindowTitle(for: $0.processIdentifier)
+                }
             )
         )
     }

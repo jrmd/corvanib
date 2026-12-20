@@ -18,6 +18,18 @@ extension AppController {
             },
             onCaptureOverlayPresented: { [weak self] in
                 self?.dismissMenuBarWindowIfOpen()
+            },
+            onCaptureCompleted: { [weak self] captured in
+                self?.indexTalonCapture(captured)
+            },
+            onCaptureExported: { [weak self] captured, savedFileURL, wasCopied, wasSaved, annotationText in
+                self?.updateTalonCaptureExport(
+                    captured,
+                    savedFileURL: savedFileURL,
+                    wasCopied: wasCopied,
+                    wasSaved: wasSaved,
+                    annotationText: annotationText
+                )
             }
         )
     }

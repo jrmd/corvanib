@@ -73,11 +73,25 @@ final class QuillController: ObservableObject {
     let dictionary: DictionaryStore
     private weak var appController: AppController?
     weak var editorBridge: (any QuillEditorBridge)?
+    var onNotesChanged: (() -> Void)?
+    var onActiveNoteChanged: ((ActiveQuillSnapshot?) -> Void)?
 
     // MARK: - Published State
 
     @Published private(set) var notes: [NoteSummary] = []
-    @Published private(set) var activeDocument: NoteDocument?
+    @Published private(set) var activeDocument: NoteDocument? {
+        didSet {
+            let metadataChanged =
+                activeDocument?.id != oldValue?.id
+                || activeDocument?.title != oldValue?.title
+                || activeDocument?.tags != oldValue?.tags
+                || activeDocument?.isPinned != oldValue?.isPinned
+                || activeDocument?.fileURL != oldValue?.fileURL
+            if metadataChanged {
+                onActiveNoteChanged?(activeDocument.map(Self.makeActiveNoteSnapshot))
+            }
+        }
+    }
     @Published var selectedNoteID: UUID?
     @Published var searchQuery: String = ""
     @Published var selectedTag: String? = nil
@@ -155,6 +169,23 @@ final class QuillController: ObservableObject {
     }
 
     // MARK: - Computed Properties
+
+    var currentActiveNoteSnapshot: ActiveQuillSnapshot? {
+        activeDocument.map(Self.makeActiveNoteSnapshot)
+    }
+
+    private static func makeActiveNoteSnapshot(from document: NoteDocument) -> ActiveQuillSnapshot {
+        ActiveQuillSnapshot(
+            id: document.id.uuidString,
+            title: document.displayTitle,
+            filePath: document.fileURL?.path,
+            tags: document.tags,
+            isPinned: document.isPinned,
+            wordCount: document.wordCount,
+            bodyPreview: String(document.body.prefix(500)),
+            updatedAt: document.updatedAt
+        )
+    }
 
     var isDictating: Bool {
         dictationPhase.isActive
@@ -536,6 +567,7 @@ final class QuillController: ObservableObject {
             editorReloadToken = UUID()
             refreshActiveBacklinks()
             appController?.gitSync.noteLocalChange(section: .notes)
+            onNotesChanged?()
 
             if startDictating {
                 DispatchQueue.main.async { [weak self] in
@@ -583,6 +615,7 @@ final class QuillController: ObservableObject {
             updateSidebarSummaryInPlace(for: renamed)
             refreshActiveBacklinks()
             appController?.gitSync.noteLocalChange(section: .notes)
+            onNotesChanged?()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -658,6 +691,7 @@ final class QuillController: ObservableObject {
             }
             reconcileSelectedTagIfNeeded()
             appController?.gitSync.noteLocalChange(section: .notes)
+            onNotesChanged?()
         } catch {
             errorMessage = error.localizedDescription
             markDirtyAndScheduleSave()
@@ -933,6 +967,7 @@ final class QuillController: ObservableObject {
             }
             updateSidebarSummaryInPlace(for: updated)
             appController?.gitSync.noteLocalChange(section: .notes)
+            onNotesChanged?()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -967,6 +1002,7 @@ final class QuillController: ObservableObject {
             editorReloadToken = UUID()
             refreshActiveBacklinks()
             appController?.gitSync.noteLocalChange(section: .notes)
+            onNotesChanged?()
             showStatusNotice(String(localized: "Duplicated note", comment: "Brief confirmation after duplicating a Quill note."))
         } catch {
             errorMessage = error.localizedDescription
@@ -1012,6 +1048,7 @@ final class QuillController: ObservableObject {
             refreshActiveBacklinks()
             appController?.gitSync.pruneDeletedConflicts(persist: true)
             appController?.gitSync.noteLocalChange(section: .notes)
+            onNotesChanged?()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1123,6 +1160,8 @@ final class QuillController: ObservableObject {
             lastSavedAt = saved.updatedAt
             updateSidebarSummaryInPlace(for: saved)
             appController?.gitSync.noteLocalChange(section: .notes)
+            onNotesChanged?()
+            onActiveNoteChanged?(Self.makeActiveNoteSnapshot(from: saved))
         } catch {
             errorMessage = error.localizedDescription
         }

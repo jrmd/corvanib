@@ -36,24 +36,48 @@ extension AppController {
             wasCleaned: result.cleanupModelUsed != nil || result.routingOutcome?.isCohereHandled == true
         )
         let store = dictationLogStore
+        let targetApp = currentTargetApplicationInfo
+        let indexStore: ContextIndexStore? = mcpConfig.enabled ? ensureContextIndexStore() : nil
         Task { [weak self] in
-            let stats = await Task.detached(priority: .utility) {
+            let (stats, indexStats) = await Task.detached(priority: .utility) { () -> ((entryCount: Int, byteCount: Int64), ContextIndexStats?) in
                 try? store.append(entry)
-                return store.stats()
+                let logStats = store.stats()
+                guard let indexStore else {
+                    return (logStats, nil)
+                }
+                let indexed = IndexedDictation(
+                    entry: entry,
+                    sourceApp: targetApp.name,
+                    sourceBundleID: targetApp.bundleID
+                )
+                try? indexStore.upsertDictation(indexed)
+                return (logStats, indexStore.stats())
             }.value
             self?.applyDictationLogStats(stats)
+            if let indexStats {
+                self?.applyContextIndexStats(indexStats)
+            }
         }
     }
 
     func pruneDictationLogIfNeeded() {
         let retention = dictationLogRetention
         let store = dictationLogStore
+        let syncer: ContextIndexSyncer? = mcpConfig.enabled ? currentContextIndexSyncer() : nil
         Task { [weak self] in
-            let stats = await Task.detached(priority: .utility) {
+            let (stats, indexStats) = await Task.detached(priority: .utility) { () -> ((entryCount: Int, byteCount: Int64), ContextIndexStats?) in
                 try? store.prune(retention: retention)
-                return store.stats()
+                let logStats = store.stats()
+                guard let syncer else {
+                    return (logStats, nil)
+                }
+                try? syncer.syncDictations(force: false)
+                return (logStats, syncer.store.stats())
             }.value
             self?.applyDictationLogStats(stats)
+            if let indexStats {
+                self?.applyContextIndexStats(indexStats)
+            }
         }
     }
 
@@ -69,12 +93,21 @@ extension AppController {
 
     func clearDictationLog() {
         let store = dictationLogStore
+        let syncer: ContextIndexSyncer? = mcpConfig.enabled ? currentContextIndexSyncer() : nil
         Task { [weak self] in
-            let stats = await Task.detached(priority: .utility) {
+            let (stats, indexStats) = await Task.detached(priority: .utility) { () -> ((entryCount: Int, byteCount: Int64), ContextIndexStats?) in
                 try? store.clear()
-                return store.stats()
+                let logStats = store.stats()
+                guard let syncer else {
+                    return (logStats, nil)
+                }
+                try? syncer.syncDictations(force: false)
+                return (logStats, syncer.store.stats())
             }.value
             self?.applyDictationLogStats(stats)
+            if let indexStats {
+                self?.applyContextIndexStats(indexStats)
+            }
         }
     }
 
