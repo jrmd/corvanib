@@ -79,12 +79,9 @@ final class MenuBarController: NSObject {
                 button.action = #selector(handleStatusButtonClick(_:))
                 button.sendAction(on: [.leftMouseDown, .rightMouseDown])
                 button.setAccessibilityIdentifier("corvanib-menubar-item")
-                #if DEBUG
-                button.title = " dev"
-                button.imagePosition = .imageLeading
-                button.font = .systemFont(ofSize: 12, weight: .medium)
-                #else
                 button.imagePosition = .imageOnly
+                #if DEBUG
+                button.toolTip = "Corvanib (dev)"
                 #endif
             }
             statusItem = item
@@ -372,6 +369,14 @@ final class MenuBarController: NSObject {
         panel.alphaValue = 1
         panel.ignoresMouseEvents = false
         activeAnchorRect = anchorRect ?? statusButtonScreenRect()
+        if let hostingView {
+            hostingView.invalidateIntrinsicContentSize()
+            hostingView.layoutSubtreeIfNeeded()
+            let fitted = ceil(hostingView.fittingSize.height)
+            if fitted > 0 {
+                measuredContentHeight = fitted
+            }
+        }
         updatePanelGeometry(animated: false, anchorRect: activeAnchorRect)
         isPresented = true
         panel.orderFrontRegardless()
@@ -395,12 +400,10 @@ final class MenuBarController: NSObject {
         let rounded = ceil(height)
         guard abs(rounded - measuredContentHeight) > 0.5 else { return }
         measuredContentHeight = rounded
-        if isPresented {
-            updatePanelGeometry(animated: false, anchorRect: activeAnchorRect)
-        } else if let panel {
-            var frame = panel.frame
-            frame.size.height = rounded
-            panel.setFrame(frame, display: false, animate: false)
+        guard isPresented else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isPresented else { return }
+            self.updatePanelGeometry(animated: false, anchorRect: self.activeAnchorRect)
         }
     }
 
@@ -418,6 +421,22 @@ final class MenuBarController: NSObject {
                 self?.updateStatusItemAppearance()
             }
             .store(in: &cancellables)
+        Publishers.Merge3(
+            controller.$conspiracyEnabled.dropFirst(),
+            controller.$talonEnabled.dropFirst(),
+            controller.$quillEnabled.dropFirst()
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in
+            guard let self else { return }
+            self.measuredContentHeight = 0
+            guard self.isPresented else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isPresented else { return }
+                self.updatePanelGeometry(animated: false, anchorRect: self.activeAnchorRect)
+            }
+        }
+        .store(in: &cancellables)
     }
 
     private func updateStatusItemAppearance() {
@@ -484,11 +503,12 @@ final class MenuBarController: NSObject {
 
         let rootView = MenuContent(controller: controller, updates: updates)
         let hosting = MenuBarHostingView(rootView: rootView)
-        hosting.sizingOptions = []
+        hosting.sizingOptions = [.intrinsicContentSize]
         hosting.frame = initialRect
         hosting.autoresizingMask = [.width, .height]
 
         let glass = NSGlassEffectView(frame: initialRect)
+        glass.autoresizingMask = [.width, .height]
         glass.cornerRadius = Self.cornerRadius
         glass.tintColor = NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -542,6 +562,7 @@ final class MenuBarController: NSObject {
         if measuredContentHeight > 0 {
             rawHeight = measuredContentHeight
         } else {
+            hostingView.invalidateIntrinsicContentSize()
             hostingView.layoutSubtreeIfNeeded()
             rawHeight = max(120, ceil(hostingView.fittingSize.height))
         }
@@ -574,13 +595,29 @@ final class MenuBarController: NSObject {
         let originY = round(topY - targetHeight)
 
         let targetFrame = NSRect(x: clampedX, y: originY, width: Self.popoverWidth, height: targetHeight)
-        if abs(panel.frame.origin.x - targetFrame.origin.x) > 0.5
+        let contentBounds = NSRect(origin: .zero, size: targetFrame.size)
+        let panelChanged = abs(panel.frame.origin.x - targetFrame.origin.x) > 0.5
             || abs(panel.frame.origin.y - targetFrame.origin.y) > 0.5
             || abs(panel.frame.width - targetFrame.width) > 0.5
-            || abs(panel.frame.height - targetFrame.height) > 0.5 {
+            || abs(panel.frame.height - targetFrame.height) > 0.5
+        let glassChanged = glassView.map {
+            abs($0.frame.origin.x - contentBounds.origin.x) > 0.5
+                || abs($0.frame.origin.y - contentBounds.origin.y) > 0.5
+                || abs($0.frame.width - contentBounds.width) > 0.5
+                || abs($0.frame.height - contentBounds.height) > 0.5
+        } ?? false
+        let hostingChanged = abs(hostingView.frame.origin.x - contentBounds.origin.x) > 0.5
+            || abs(hostingView.frame.origin.y - contentBounds.origin.y) > 0.5
+            || abs(hostingView.frame.width - contentBounds.width) > 0.5
+            || abs(hostingView.frame.height - contentBounds.height) > 0.5
+        if panelChanged || glassChanged || hostingChanged {
             CATransaction.begin()
             CATransaction.setDisableActions(!animated)
             panel.setFrame(targetFrame, display: true, animate: animated)
+            glassView?.frame = contentBounds
+            hostingView.frame = contentBounds
+            glassView?.layoutSubtreeIfNeeded()
+            hostingView.layoutSubtreeIfNeeded()
             CATransaction.commit()
             panel.invalidateShadow()
         }

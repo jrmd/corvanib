@@ -21,9 +21,28 @@ enum BrandAssets {
 
     static func menuBarImage(recording: Bool) -> NSImage {
         let name = recording ? "MenuBarIcon-Recording" : "MenuBarIcon"
-        let image = NSImage(named: NSImage.Name(name)) ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "Corvanib")!
-        image.isTemplate = true
-        return image
+        let base = NSImage(named: NSImage.Name(name)) ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "Corvanib")!
+        #if DEBUG
+        let tinted = NSImage(size: base.size, flipped: false) { rect in
+            guard let cg = NSGraphicsContext.current?.cgContext else { return false }
+            let isDark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let tintColor = isDark
+                ? NSColor(srgbRed: 0.96, green: 0.72, blue: 0.28, alpha: 1.0)
+                : NSColor(srgbRed: 0.78, green: 0.45, blue: 0.04, alpha: 1.0)
+            cg.beginTransparencyLayer(auxiliaryInfo: nil)
+            base.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            tintColor.setFill()
+            rect.fill(using: .sourceIn)
+            cg.endTransparencyLayer()
+            return true
+        }
+        tinted.isTemplate = false
+        tinted.accessibilityDescription = "Corvanib (dev)"
+        return tinted
+        #else
+        base.isTemplate = true
+        return base
+        #endif
     }
 
     /// Padded macOS app icon (824×824 squircle on 1024×1024 canvas) for the Dock and ⌘-Tab switcher.

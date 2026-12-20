@@ -86,7 +86,7 @@ struct MenuContent: View {
             MenuStatsFooter(stats: controller.stats)
         }
         .padding(10)
-        .frame(width: 340)
+        .frame(width: 340, alignment: .top)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
             MenuBarController.shared.updateContentHeight(height)
