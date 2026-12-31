@@ -62,6 +62,35 @@ enum ScreenshotCaptureMode: String, CaseIterable, Sendable {
     case window
     case scrolling
     case fullScreen
+
+    var dto: TalonCaptureModeDTO {
+        switch self {
+        case .region: .region
+        case .window: .window
+        case .scrolling: .scrolling
+        case .fullScreen: .fullScreen
+        }
+    }
+}
+
+// MARK: - Fast Lossless Temp Image Writer
+
+enum TalonTempImageWriter {
+    /// Writes a `CGImage` losslessly in native pixel format (zero BGRA<->RGBA swizzle, full
+    /// Retina resolution and embedded ICC color space preserved) with `0600` POSIX permissions
+    /// inside a `0700` session directory.
+    static func writeRawBitmap(_ image: CGImage, to fileURL: URL) -> Bool {
+        RawBitmapTransfer.write(image, to: fileURL)
+    }
+
+    @MainActor
+    static func makeSessionDirectory(prefix: String) throws -> URL {
+        let base = DockHelperManager.shared.tempMediaDirectory
+        try WorkspaceIPCSocketPath.ensurePrivateDirectory(at: base)
+        let sessionDir = base.appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        try WorkspaceIPCSocketPath.ensurePrivateDirectory(at: sessionDir)
+        return sessionDir
+    }
 }
 
 enum ScreenshotCaptureError: Error, Equatable, LocalizedError, Sendable {
@@ -422,6 +451,7 @@ final class ScreenshotCaptureCoordinator {
     private var activeScrollingSession: ScrollingCaptureSession?
     private var activeContinuation: CheckedContinuation<CaptureOverlayOutcome, Never>?
     private var previousActiveApp: NSRunningApplication?
+    private var previousAppForFocusRestore: NSRunningApplication?
 
     static func hasScreenRecordingPermission() -> Bool {
         CGPreflightScreenCaptureAccess()
@@ -513,9 +543,11 @@ final class ScreenshotCaptureCoordinator {
         case .region(let appKitRect, let screen):
             if let cropped = cropFrozenRegion(appKitRect, on: screen, from: frozenDisplays) {
                 frozenDisplays.removeAll()
+                previousAppForFocusRestore = nil
                 return .success(cropped)
             }
             frozenDisplays.removeAll()
+            previousAppForFocusRestore = nil
             // Fallback if the target display had no frozen snapshot.
             await waitForOverlayDismissal()
             return await captureRegion(appKitRect, on: screen, content: shareableContent)
@@ -538,6 +570,7 @@ final class ScreenshotCaptureCoordinator {
             }
             let prevApp = previousActiveApp
             previousActiveApp = nil
+            previousAppForFocusRestore = nil
             let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
             let filterScale = CGFloat(filter.pointPixelScale)
             let fallbackScale = max(1, filterScale > 0 ? filterScale : screen.backingScaleFactor)
@@ -565,9 +598,11 @@ final class ScreenshotCaptureCoordinator {
         case .fullScreen(let screen):
             if let snapshot = frozenSnapshot(for: screen, in: frozenDisplays) {
                 frozenDisplays.removeAll()
+                previousAppForFocusRestore = nil
                 return .success(makeCapturedScreenshot(from: snapshot))
             }
             frozenDisplays.removeAll()
+            previousAppForFocusRestore = nil
             await waitForOverlayDismissal()
             return await captureFullScreen(on: screen, content: shareableContent)
         }
@@ -586,12 +621,17 @@ final class ScreenshotCaptureCoordinator {
 
     private func recordPreviousActiveApp() {
         let frontmost = NSWorkspace.shared.frontmostApplication
-        if let frontmost,
-           frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-           !DockHelperManager.shared.isHelperApplication(frontmost) {
-            previousActiveApp = frontmost
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        if let frontmost, frontmost.processIdentifier != ownPID {
+            previousAppForFocusRestore = frontmost
+            if !DockHelperManager.shared.isHelperApplication(frontmost) {
+                previousActiveApp = frontmost
+            } else {
+                previousActiveApp = nil
+            }
         } else {
             previousActiveApp = nil
+            previousAppForFocusRestore = nil
         }
     }
 
@@ -674,11 +714,12 @@ final class ScreenshotCaptureCoordinator {
     }
 
     private func restorePreviousApplication() {
-        guard let previous = previousActiveApp else { return }
+        let target = previousAppForFocusRestore ?? previousActiveApp
         previousActiveApp = nil
-        if !previous.isTerminated {
-            NSApp.yieldActivation(to: previous)
-            previous.activate()
+        previousAppForFocusRestore = nil
+        if let target, !target.isTerminated {
+            NSApp.yieldActivation(to: target)
+            target.activate()
         }
     }
 

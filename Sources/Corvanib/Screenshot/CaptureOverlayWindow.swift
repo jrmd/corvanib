@@ -138,9 +138,9 @@ final class CaptureOverlaySession {
         entry.panel.makeKeyAndOrderFront(nil)
         entry.panel.makeFirstResponder(entry.canvas)
 
-        // Verify on the next runloop turn in case an asynchronous transition (such as menu bar
-        // dismissal or activation handoff) raced with initial focus.
-        DispatchQueue.main.async { [weak self, weak panel = entry.panel, weak canvas = entry.canvas] in
+        // Verify on the next runloop turn and shortly after in case an asynchronous transition
+        // (such as menu bar dismissal or activation handoff) raced with initial focus.
+        let verifyFocus: @MainActor () -> Void = { [weak self, weak panel = entry.panel, weak canvas = entry.canvas] in
             guard let self, !self.isTornDown, let panel, panel.isVisible else { return }
             if !(panel.isKeyWindow && NSApp.isActive) {
                 NSApp.activate(ignoringOtherApps: true)
@@ -150,6 +150,8 @@ final class CaptureOverlaySession {
                 panel.makeFirstResponder(canvas)
             }
         }
+        DispatchQueue.main.async(execute: verifyFocus)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: verifyFocus)
     }
 
     func teardown() {
@@ -876,6 +878,17 @@ private final class CaptureCanvasView: NSView {
 }
 
 // MARK: - Floating Mode Switcher HUD
+
+private enum TalonUI {
+    static let text = OB.text
+    static let secondaryText = OB.secondary
+    static let primaryForeground = OB.primaryForeground
+    static let primaryGradient = OB.primaryGradient
+    static let hairlineStrong = Color(
+        light: Color.black.opacity(0.14),
+        dark: Color.white.opacity(0.18)
+    )
+}
 
 private struct CaptureModeHUDView: View {
     @ObservedObject var model: CaptureOverlayHUDModel

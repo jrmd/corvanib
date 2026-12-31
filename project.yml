@@ -123,15 +123,24 @@ targets:
     platform: macOS
     deploymentTarget: "26.0"
     sources:
-      - path: Sources/CorvanibDockHelper/main.swift
+      - path: Sources/ConspiracyApp
+      - path: Sources/Corvanib/OnboardingKit.swift
+      - path: Sources/Corvanib/CorvidCompanion.swift
+      - path: Sources/Corvanib/CorvidFlockTransition.swift
+      - path: Sources/Corvanib/DitheredAudioWave.swift
+      - path: Sources/Corvanib/Assets.xcassets
       - path: Sources/CorvanibDockHelper/Icons/Conspiracy.icns
         buildPhase: resources
+    dependencies:
+      - package: CorvanibCore
+        product: CorvanibCore
     settings:
       base:
         PRODUCT_NAME: Conspiracy
         PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.conspiracy
         MACOSX_DEPLOYMENT_TARGET: "26.0"
         SWIFT_VERSION: "5.0"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: CORVANIB_HELPER
         INFOPLIST_FILE: Sources/CorvanibDockHelper/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
@@ -140,13 +149,19 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         ARCHS: arm64
         SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+          - "@executable_path/../../../../Frameworks"
       configs:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG CORVANIB_HELPER"
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.conspiracy.dev
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
           SWIFT_COMPILATION_MODE: wholemodule
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: CORVANIB_HELPER
           DEAD_CODE_STRIPPING: YES
           DEPLOYMENT_POSTPROCESSING: YES
           STRIP_INSTALLED_PRODUCT: YES
@@ -155,16 +170,24 @@ targets:
     platform: macOS
     deploymentTarget: "26.0"
     sources:
-      - path: Sources/CorvanibDockHelper/main.swift
+      - path: Sources/TalonApp
+      - path: Sources/Corvanib/OnboardingKit.swift
+      - path: Sources/Corvanib/DitheredAudioWave.swift
+      - path: Sources/Corvanib/PixelTalonIcon.swift
+      - path: Sources/Corvanib/Assets.xcassets
       - path: Sources/CorvanibDockHelper/Icons/Talon.icns
         buildPhase: resources
+    dependencies:
+      - package: CorvanibCore
+        product: CorvanibCore
     settings:
       base:
         PRODUCT_NAME: Talon
         PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.talon
         MACOSX_DEPLOYMENT_TARGET: "26.0"
         SWIFT_VERSION: "5.0"
-        INFOPLIST_FILE: Sources/CorvanibDockHelper/Info.plist
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: CORVANIB_HELPER
+        INFOPLIST_FILE: Sources/CorvanibDockHelper/Talon-Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: DQG6RVCCWV
@@ -172,13 +195,19 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         ARCHS: arm64
         SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+          - "@executable_path/../../../../Frameworks"
       configs:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG CORVANIB_HELPER"
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.talon.dev
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
           SWIFT_COMPILATION_MODE: wholemodule
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: CORVANIB_HELPER
           DEAD_CODE_STRIPPING: YES
           DEPLOYMENT_POSTPROCESSING: YES
           STRIP_INSTALLED_PRODUCT: YES
@@ -187,15 +216,23 @@ targets:
     platform: macOS
     deploymentTarget: "26.0"
     sources:
-      - path: Sources/CorvanibDockHelper/main.swift
+      - path: Sources/QuillApp
+      - path: Sources/Corvanib/OnboardingKit.swift
+      - path: Sources/Corvanib/DitheredAudioWave.swift
+      - path: Sources/Corvanib/PixelQuillIcon.swift
+      - path: Sources/Corvanib/Assets.xcassets
       - path: Sources/CorvanibDockHelper/Icons/Quill.icns
         buildPhase: resources
+    dependencies:
+      - package: CorvanibCore
+        product: CorvanibCore
     settings:
       base:
         PRODUCT_NAME: Quill
         PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.quill
         MACOSX_DEPLOYMENT_TARGET: "26.0"
         SWIFT_VERSION: "5.0"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: CORVANIB_HELPER
         INFOPLIST_FILE: Sources/CorvanibDockHelper/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
@@ -204,13 +241,19 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         ARCHS: arm64
         SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+          - "@executable_path/../../../../Frameworks"
       configs:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG CORVANIB_HELPER"
           PRODUCT_BUNDLE_IDENTIFIER: com.bonusobjective.murmur.helper.quill.dev
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
           SWIFT_COMPILATION_MODE: wholemodule
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: CORVANIB_HELPER
           DEAD_CODE_STRIPPING: YES
           DEPLOYMENT_POSTPROCESSING: YES
           STRIP_INSTALLED_PRODUCT: YES

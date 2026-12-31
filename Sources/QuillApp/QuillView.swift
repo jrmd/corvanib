@@ -64,20 +64,21 @@ enum QuillUI {
 
 struct QuillView: View {
     @ObservedObject var controller: QuillController
-    @ObservedObject var appController: AppController
-    @Environment(\.openSettings) private var openSettings
+    @ObservedObject var ipc: QuillIPCClient
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var pendingDelete: NoteSummary?
+    @State private var pendingDeleteImageStats: (count: Int, totalBytes: Int64) = (0, 0)
     @FocusState private var sidebarSearchFocused: Bool
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             QuillSidebar(
                 controller: controller,
-                gitSync: appController.gitSync,
+                ipc: ipc,
                 searchFocused: $sidebarSearchFocused,
                 onDeleteRequest: { summary in
+                    pendingDeleteImageStats = controller.removableImageStats(for: summary)
                     pendingDelete = summary
                 }
             )
@@ -91,7 +92,6 @@ struct QuillView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .tint(.corvanibAccent)
         .onAppear {
-            appController.openSettingsHandler = { openSettings() }
             controller.ensureLoaded()
             // Avoid the sidebar search field stealing focus on window open.
             DispatchQueue.main.async {
@@ -103,20 +103,60 @@ struct QuillView: View {
             "Move note to Trash?",
             isPresented: Binding(
                 get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }
+                set: {
+                    if !$0 {
+                        pendingDelete = nil
+                        pendingDeleteImageStats = (0, 0)
+                    }
+                }
             ),
             titleVisibility: .visible
         ) {
-            Button("Move to Trash", role: .destructive) {
-                if let target = pendingDelete {
-                    controller.moveToTrash(summary: target)
+            if pendingDeleteImageStats.count > 0 {
+                let count = pendingDeleteImageStats.count
+                Button(
+                    count == 1 ? "Move Note & Image to Trash" : "Move Note & \(count) Images to Trash",
+                    role: .destructive
+                ) {
+                    if let target = pendingDelete {
+                        controller.moveToTrash(summary: target, deleteUnreferencedImages: true)
+                    }
+                    pendingDelete = nil
+                    pendingDeleteImageStats = (0, 0)
                 }
-                pendingDelete = nil
+                Button("Move Note Only (Keep Images)") {
+                    if let target = pendingDelete {
+                        controller.moveToTrash(summary: target, deleteUnreferencedImages: false)
+                    }
+                    pendingDelete = nil
+                    pendingDeleteImageStats = (0, 0)
+                }
+            } else {
+                Button("Move to Trash", role: .destructive) {
+                    if let target = pendingDelete {
+                        controller.moveToTrash(summary: target)
+                    }
+                    pendingDelete = nil
+                    pendingDeleteImageStats = (0, 0)
+                }
             }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
+            Button("Cancel", role: .cancel) {
+                pendingDelete = nil
+                pendingDeleteImageStats = (0, 0)
+            }
         } message: {
             if let target = pendingDelete {
-                Text("“\(target.displayTitle)” will be moved to the macOS Trash. You can restore it from Finder at any time.")
+                if pendingDeleteImageStats.count > 0 {
+                    let count = pendingDeleteImageStats.count
+                    let sizeLabel = NoteImages.formattedByteSize(pendingDeleteImageStats.totalBytes)
+                    Text(
+                        count == 1
+                            ? "“\(target.displayTitle)” uses 1 image (\(sizeLabel)) that isn’t referenced by any other note. Everything goes to the macOS Trash."
+                            : "“\(target.displayTitle)” uses \(count) images (\(sizeLabel)) that aren’t referenced by any other note. Everything goes to the macOS Trash."
+                    )
+                } else {
+                    Text("“\(target.displayTitle)” will be moved to the macOS Trash. You can restore it from Finder at any time.")
+                }
             }
         }
     }
@@ -128,12 +168,13 @@ struct QuillView: View {
                 if let document = controller.activeDocument {
                     QuillNoteDetailView(
                         controller: controller,
-                        appController: appController,
-                        gitSync: appController.gitSync,
+                        ipc: ipc,
                         document: document,
                         onDeleteRequest: {
                             if let url = document.fileURL {
-                                pendingDelete = document.makeSummary(fileURL: url)
+                                let summary = document.makeSummary(fileURL: url)
+                                pendingDeleteImageStats = controller.removableImageStats(for: summary)
+                                pendingDelete = summary
                             }
                         }
                     )
@@ -241,7 +282,7 @@ struct QuillView: View {
             .keyboardShortcut("o", modifiers: [.command, .shift])
             Button("") {
                 guard controller.activeDocument != nil,
-                      controller.tidierAvailability.isAvailable,
+                      controller.tidierIsAvailable,
                       !controller.isDictating,
                       !controller.isTidyingMarkdown else { return }
                 controller.tidyMarkdown()
@@ -259,7 +300,7 @@ struct QuillView: View {
 
 private struct QuillSidebar: View {
     @ObservedObject var controller: QuillController
-    @ObservedObject var gitSync: GitSyncController
+    @ObservedObject var ipc: QuillIPCClient
     var searchFocused: FocusState<Bool>.Binding
     let onDeleteRequest: (NoteSummary) -> Void
 
@@ -565,8 +606,11 @@ private struct QuillSidebar: View {
                 .buttonStyle(.plain)
                 .help(controller.abbreviatedFolderPath)
 
-                if gitSync.config.isEnabled {
-                    GitSyncSidebarButton(gitSync: gitSync)
+                if ipc.gitSyncState.isEnabled {
+                    RemoteGitSyncSidebarButton(
+                        state: ipc.gitSyncState,
+                        onSyncNow: { ipc.requestSyncNow() }
+                    )
                 }
 
                 Menu {
@@ -589,21 +633,21 @@ private struct QuillSidebar: View {
                         }
                     }
                     Divider()
-                    if gitSync.config.isEnabled {
+                    if ipc.gitSyncState.isEnabled {
                         Button {
-                            gitSync.syncNow()
+                            ipc.requestSyncNow()
                         } label: {
                             Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
                         }
-                        .disabled(gitSync.isSyncing)
+                        .disabled(ipc.gitSyncState.isSyncing)
                         Button {
-                            gitSync.openSyncSettings()
+                            ipc.requestOpenSyncSettings()
                         } label: {
                             Label("Git Sync Settings…", systemImage: "gearshape")
                         }
                     } else {
                         Button {
-                            gitSync.openSyncSettings()
+                            ipc.requestOpenSyncSettings()
                         } label: {
                             Label("Set up Git Sync…", systemImage: "arrow.triangle.2.circlepath")
                         }
@@ -1024,14 +1068,14 @@ private struct QuillSidebarNoteRow: View {
 
 private struct QuillNoteDetailView: View {
     @ObservedObject var controller: QuillController
-    @ObservedObject var appController: AppController
-    @ObservedObject var gitSync: GitSyncController
+    @ObservedObject var ipc: QuillIPCClient
     let document: NoteDocument
     let onDeleteRequest: () -> Void
 
     @FocusState private var titleFocused: Bool
     @State private var titleDraft: String = ""
     @State private var isBacklinksExpanded: Bool = true
+    @State private var isImagesPopoverPresented: Bool = false
 
     private var wordCountLabel: String {
         let count = document.wordCount
@@ -1055,7 +1099,7 @@ private struct QuillNoteDetailView: View {
     }
 
     private var canTidy: Bool {
-        controller.tidierAvailability.isAvailable
+        controller.tidierIsAvailable
             && !controller.isTidyingMarkdown
             && !controller.isDictating
             && hasNonWhitespaceBody
@@ -1075,8 +1119,8 @@ private struct QuillNoteDetailView: View {
         if controller.isTidyingMarkdown {
             return String(localized: "Formatting with Apple Intelligence", comment: "Hover popover detail while Markdown tidy is running in Quill.")
         }
-        if !controller.tidierAvailability.isAvailable {
-            return controller.tidierAvailability.userFacingReason
+        if !controller.tidierIsAvailable {
+            return controller.tidierAvailabilityReason
         }
         if controller.isDictating {
             return String(localized: "Finish dictation to tidy note", comment: "Hover popover detail when Tidy is disabled during dictation in Quill.")
@@ -1110,8 +1154,8 @@ private struct QuillNoteDetailView: View {
                 .fill(MurderUI.hairline)
                 .frame(height: 1)
 
-            if let conflict = gitSync.notesConflicts.first {
-                syncConflictStrip(conflict, extraCount: max(0, gitSync.notesConflicts.count - 1))
+            if let conflict = ipc.syncConflicts.first {
+                syncConflictStrip(conflict, extraCount: max(0, ipc.syncConflicts.count - 1))
                     .padding(.horizontal, 28)
                     .padding(.top, 10)
                     .padding(.bottom, 2)
@@ -1166,7 +1210,7 @@ private struct QuillNoteDetailView: View {
             }
         }
         .animation(.easeOut(duration: 0.16), value: controller.undoTidyBanner)
-        .animation(.easeOut(duration: 0.16), value: gitSync.notesConflicts.first?.id)
+        .animation(.easeOut(duration: 0.16), value: ipc.syncConflicts.first?.id)
         .animation(.easeOut(duration: 0.16), value: controller.showRawMarkdown)
         .animation(.easeOut(duration: 0.16), value: controller.activeBacklinks.isEmpty)
         .onAppear {
@@ -1219,12 +1263,39 @@ private struct QuillNoteDetailView: View {
 
                 HStack(spacing: 6) {
                     Text(verbatim: wordCountLabel)
+                    if !controller.activeNoteImages.isEmpty {
+                        let imageCount = controller.activeNoteImages.count
+                        Text(verbatim: "·")
+                        Button {
+                            isImagesPopoverPresented.toggle()
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "photo")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                Text(imageCount == 1 ? "1 image" : "\(imageCount) images")
+                                    .monospacedDigit()
+                            }
+                            .foregroundStyle(isImagesPopoverPresented ? OB.text : OB.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                isImagesPopoverPresented ? MurderUI.rowHover : .clear,
+                                in: Capsule()
+                            )
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help(String(localized: "Manage images in this note", comment: "Tooltip on the note image count metadata pill in Quill."))
+                    }
                     Text(verbatim: "·")
                     Text(verbatim: savedStatusText)
                 }
                 .font(.system(size: 12))
                 .foregroundStyle(OB.secondary)
                 .lineLimit(1)
+                .popover(isPresented: $isImagesPopoverPresented, arrowEdge: .bottom) {
+                    QuillNoteImagesPopover(controller: controller)
+                }
 
                 QuillNoteTagStrip(controller: controller, tags: document.tags)
                     .padding(.top, 3)
@@ -1316,7 +1387,7 @@ private struct QuillNoteDetailView: View {
                             )
                         }
 
-                        if controller.tidierAvailability.isAvailable {
+                        if controller.tidierIsAvailable {
                             Toggle(isOn: $controller.autoTidyVoiceNotes) {
                                 Label("Auto-Tidy Voice into Markdown", systemImage: "sparkles")
                             }
@@ -1340,6 +1411,16 @@ private struct QuillNoteDetailView: View {
                             controller.revealInFinder()
                         } label: {
                             Label("Reveal in Finder", systemImage: "folder")
+                        }
+
+                        Button {
+                            isImagesPopoverPresented = true
+                        } label: {
+                            let count = controller.activeNoteImages.count
+                            Label(
+                                count > 0 ? "Manage Images (\(count))…" : "Manage Images…",
+                                systemImage: "photo.on.rectangle.angled"
+                            )
                         }
 
                         Divider()
@@ -1384,7 +1465,7 @@ private struct QuillNoteDetailView: View {
                         .frame(width: 7, height: 7)
 
                     DitheredAudioWave(
-                        levelProvider: { appController.audioLevel },
+                        levelProvider: { ipc.audioLevel },
                         dotPitch: 2.0,
                         adaptiveAppearance: true
                     )
@@ -1522,12 +1603,12 @@ private struct QuillNoteDetailView: View {
             Spacer(minLength: 8)
 
             Button("Open Conflict Copy") {
-                gitSync.openConflictInQuill(conflict)
+                ipc.requestOpenConflict(conflict)
             }
             .buttonStyle(GlassCapsuleStyle(small: true))
 
             Button {
-                gitSync.dismissConflict(conflict)
+                ipc.requestDismissConflict(conflict)
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
@@ -2470,6 +2551,8 @@ private struct QuillNoteTagStrip: View {
                     }
                     .padding(.vertical, 1)
                 }
+                .frame(height: 24)
+                .fixedSize(horizontal: false, vertical: true)
                 .onChange(of: tags.count) { _, _ in
                     guard isAddingTag else { return }
                     DispatchQueue.main.async {
@@ -2494,6 +2577,7 @@ private struct QuillNoteTagStrip: View {
                         Text("Existing")
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(OB.tertiary)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.trailing, 2)
 
                         ForEach(filteredSuggestions) { suggestion in
@@ -2507,7 +2591,9 @@ private struct QuillNoteTagStrip: View {
                                     Text(verbatim: "#\(suggestion.tag)")
                                         .font(.system(size: 10.5, weight: .medium))
                                         .foregroundStyle(OB.secondary)
+                                        .lineLimit(1)
                                 }
+                                .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 7.5)
                                 .frame(height: 20)
                                 .background(MurderUI.subtleSurface, in: Capsule())
@@ -2517,12 +2603,16 @@ private struct QuillNoteTagStrip: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    .frame(height: 22)
                     .padding(.vertical, 1)
                 }
+                .frame(height: 24)
+                .fixedSize(horizontal: false, vertical: true)
                 .onHover { isHoveringSuggestions = $0 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(.opacity)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .animation(.easeOut(duration: 0.14), value: isAddingTag)
         .animation(.easeOut(duration: 0.14), value: tags)
         .onChange(of: controller.selectedNoteID) { _, _ in
@@ -2895,6 +2985,286 @@ private struct QuillWikilinkAutocompletePopover: View {
         .overlay(shape.strokeBorder(QuillUI.tooltipStroke, lineWidth: 0.9))
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.42 : 0.16), radius: 16, y: 6)
         .offset(x: clampedX, y: clampedY)
+    }
+}
+
+// MARK: - Note Images Manager Popover
+
+private struct QuillNoteImagesPopover: View {
+    @ObservedObject var controller: QuillController
+
+    private var noteImages: [NoteImageAsset] {
+        controller.activeNoteImages
+    }
+
+    private var unusedImages: [NoteDiskImageAsset] {
+        controller.unusedDiskImages
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(OB.secondary)
+
+                Text("Images")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(OB.text)
+
+                if !noteImages.isEmpty {
+                    let bytes = controller.activeNoteImageTotalBytes
+                    if bytes > 0 {
+                        Text(verbatim: NoteImages.formattedByteSize(bytes))
+                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(OB.tertiary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(MurderUI.subtleSurface, in: Capsule())
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                if !noteImages.isEmpty {
+                    Button {
+                        controller.removeAllImagesFromActiveNote(deleteFromDisk: true)
+                    } label: {
+                        Text("Remove All")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(MurderUI.crimson)
+                    }
+                    .buttonStyle(.plain)
+                    .help(String(localized: "Remove all images from this note and move unreferenced files to Trash", comment: "Tooltip on Remove All button inside Quill Images manager popover."))
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+
+            Rectangle()
+                .fill(MurderUI.hairline)
+                .frame(height: 1)
+
+            if noteImages.isEmpty && unusedImages.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(OB.tertiary)
+                    Text("No images yet")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(OB.secondary)
+                    Text("Paste or drop an image into your note. Files are saved in assets/ and sync with your notes.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(OB.tertiary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 22)
+                .frame(maxWidth: .infinity)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !noteImages.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("IN THIS NOTE")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .tracking(0.4)
+                                    .foregroundStyle(OB.tertiary)
+                                    .padding(.horizontal, 4)
+
+                                ForEach(noteImages) { asset in
+                                    let usage = controller.imageUsageCount(forRelativePath: asset.relativePath)
+                                    QuillManagedImageRow(
+                                        fileURL: asset.fileURL,
+                                        filename: asset.filename,
+                                        subtitle: imageSubtitle(for: asset, usageCount: usage),
+                                        existsOnDisk: asset.existsOnDisk,
+                                        onOpen: { controller.openImageAsset(asset) },
+                                        onReveal: { controller.revealImageURL(asset.fileURL) },
+                                        onUnlink: { controller.removeImageAsset(asset, deleteFromDisk: false) },
+                                        onTrash: { controller.removeImageAsset(asset, deleteFromDisk: true) }
+                                    )
+                                }
+                            }
+                        }
+
+                        if !unusedImages.isEmpty {
+                            if !noteImages.isEmpty {
+                                Rectangle()
+                                    .fill(MurderUI.hairline)
+                                    .frame(height: 1)
+                                    .padding(.horizontal, 4)
+                            }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("UNUSED ON DISK")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .tracking(0.4)
+                                        .foregroundStyle(OB.tertiary)
+                                    Spacer()
+                                    Button {
+                                        controller.deleteAllUnusedDiskImages()
+                                    } label: {
+                                        let bytes = controller.unusedDiskImageTotalBytes
+                                        Text("Clean Up (\(NoteImages.formattedByteSize(bytes)))")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .foregroundStyle(MurderUI.crimson)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 4)
+
+                                ForEach(unusedImages) { item in
+                                    QuillManagedImageRow(
+                                        fileURL: item.fileURL,
+                                        filename: item.filename,
+                                        subtitle: NoteImages.formattedByteSize(item.fileSizeBytes),
+                                        existsOnDisk: true,
+                                        onOpen: { NSWorkspace.shared.open(item.fileURL) },
+                                        onReveal: { controller.revealImageURL(item.fileURL) },
+                                        onUnlink: nil,
+                                        onTrash: { controller.deleteUnusedDiskImage(item) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    .padding(10)
+                }
+                .frame(maxHeight: 340)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(width: 344)
+        .onAppear {
+            controller.refreshActiveNoteImages()
+            controller.refreshUnusedDiskImages()
+        }
+    }
+
+    private func imageSubtitle(for asset: NoteImageAsset, usageCount: Int) -> String {
+        guard asset.existsOnDisk else {
+            return String(localized: "Missing on disk", comment: "Subtitle for a broken local image link inside Quill Images popover.")
+        }
+        var parts: [String] = []
+        if let bytes = asset.fileSizeBytes {
+            parts.append(NoteImages.formattedByteSize(bytes))
+        }
+        if usageCount > 1 {
+            parts.append(String(localized: "Used in \(usageCount) notes", comment: "Usage badge when an image asset is referenced by multiple Quill notes."))
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+private struct QuillManagedImageRow: View {
+    let fileURL: URL
+    let filename: String
+    let subtitle: String
+    let existsOnDisk: Bool
+    let onOpen: () -> Void
+    let onReveal: () -> Void
+    let onUnlink: (() -> Void)?
+    let onTrash: () -> Void
+
+    @State private var isHovered = false
+    @State private var thumbnail: NSImage?
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Group {
+                if let thumbnail {
+                    Image(nsImage: thumbnail)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    Image(systemName: existsOnDisk ? "photo" : "photo.badge.exclamationmark")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(OB.tertiary)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .background(MurderUI.subtleSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    .strokeBorder(MurderUI.hairline, lineWidth: 0.7)
+            )
+            .onTapGesture {
+                if existsOnDisk { onOpen() }
+            }
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(verbatim: filename)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(existsOnDisk ? OB.text : OB.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                if !subtitle.isEmpty {
+                    Text(verbatim: subtitle)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(existsOnDisk ? OB.tertiary : OB.amberText)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 2) {
+                if existsOnDisk {
+                    QuillImageRowIconButton(systemImage: "folder", tooltip: "Reveal in Finder", action: onReveal)
+                }
+                if let onUnlink {
+                    QuillImageRowIconButton(systemImage: "minus.circle", tooltip: "Remove Link Only (Keep File)", action: onUnlink)
+                }
+                QuillImageRowIconButton(
+                    systemImage: "trash",
+                    tooltip: onUnlink != nil ? "Remove & Move File to Trash" : "Move Unused File to Trash",
+                    isDestructive: true,
+                    action: onTrash
+                )
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5.5)
+        .background(
+            isHovered ? MurderUI.rowHover : MurderUI.subtleSurface.opacity(0.45),
+            in: RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+        )
+        .onHover { isHovered = $0 }
+        .onAppear {
+            if existsOnDisk, thumbnail == nil {
+                thumbnail = NSImage(contentsOf: fileURL)
+            }
+        }
+    }
+}
+
+private struct QuillImageRowIconButton: View {
+    let systemImage: String
+    let tooltip: String
+    var isDestructive: Bool = false
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(isDestructive ? MurderUI.crimson : (isHovered ? OB.text : OB.secondary))
+                .frame(width: 24, height: 24)
+                .background(
+                    isHovered ? MurderUI.rowSelected : .clear,
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(tooltip)
+        .onHover { isHovered = $0 }
     }
 }
 

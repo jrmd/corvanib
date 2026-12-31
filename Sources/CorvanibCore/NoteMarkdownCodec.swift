@@ -694,7 +694,7 @@ public enum NoteMarkdownCodec {
         return s.trimmingCharacters(in: .whitespaces)
     }
 
-    private static let linkRegex = try! NSRegularExpression(pattern: #"!?\[([^\]]+)\]\([^)]+\)"#)
+    private static let linkRegex = try! NSRegularExpression(pattern: #"!?\[([^\]]*)\]\([^)]+\)"#)
 
     private static func replaceMarkdownLinks(in text: String) -> String {
         let range = NSRange(text.startIndex..., in: text)

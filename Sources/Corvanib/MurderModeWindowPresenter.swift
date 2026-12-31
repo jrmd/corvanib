@@ -1,163 +1,399 @@
 import AppKit
-import SwiftUI
+import Combine
+import CorvanibCore
+import Foundation
 
-/// Presents Murder Mode in a standalone macOS 26 Liquid Glass window, elevating Corvanib into
-/// the Dock while visible and keeping any active meeting recording alive if the window closes.
+/// Host-side bridge for Conspiracy's standalone helper process (`Conspiracy.app`).
+/// `Corvanib.app` never creates an in-process Conspiracy `NSWindow` and never calls
+/// `NSApp.activate` when opening or focusing Conspiracy. Audio capture (`MeetingPipeline`,
+/// `SystemAudioTap`), diarization, `MeetingStore`, `GitSync`, `DictionaryStore`, and TCC
+/// permissions remain inside `Corvanib.app`.
 @MainActor
-final class MurderModeWindowPresenter: NSObject, NSWindowDelegate {
+final class MurderModeWindowPresenter: NSObject {
     static let shared = MurderModeWindowPresenter()
 
-    private static let defaultSize = NSSize(width: 1080, height: 720)
-    private static let minimumSize = NSSize(width: 820, height: 540)
-
     private weak var appController: AppController?
-    private var window: NSWindow?
+    private var cancellables = Set<AnyCancellable>()
+    private var configured = false
+    private var lastLevelPushAt: CFAbsoluteTime = 0
+    private var pendingSnapshotTask: Task<Void, Never>?
+    private(set) var isVisible: Bool = false
 
-    var isVisible: Bool {
-        window?.isVisible == true
-    }
-
-    func show(controller: AppController, from sourceApp: NSRunningApplication? = nil) {
+    func configure(controller: AppController) {
         self.appController = controller
-        controller.murderMode.ensureLoaded()
-        DockPresence.retain(.murderMode)
+        guard !configured else { return }
+        configured = true
 
-        if window == nil {
-            let created = makeWindow(controller: controller)
-            self.window = created
+        DockHelperManager.shared.setMessageHandler(for: .conspiracy) { [weak self] message in
+            self?.handleIncoming(message)
         }
 
-        guard let window else { return }
-        #if DEBUG
-        applyDebugAppearance(to: window)
-        #endif
-        WindowActivation.focus(window, from: sourceApp)
-        window.makeFirstResponder(nil)
+        let mm = controller.murderMode
+        mm.onAudioLevelsChanged = { [weak self] mic, remote in
+            self?.pushAudioLevels(mic: mic, remote: remote)
+        }
+
+        // Coalesce state changes into clean snapshot pushes when Conspiracy is connected.
+        let publishers: [AnyPublisher<Void, Never>] = [
+            mm.$meetings.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$selectedMeetingID.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$activeDocument.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$rawMarkdown.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$systemAudioSilentWarning.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$isMicMuted.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$diarizationModel.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$isPreparingDiarizer.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$preparingDiarizerModel.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$diarizerDownloadProgress.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$diarizerErrorMessage.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$systemAudioGranted.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$systemAudioDenied.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$meetingsFolderURL.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$isUsingCustomFolder.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$diarizerStorageRevision.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            mm.$errorMessage.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            controller.$corvidSpecies.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            controller.gitSync.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+        ]
+        Publishers.MergeMany(publishers)
+            .sink { [weak self] in
+                self?.scheduleSnapshotPush()
+            }
+            .store(in: &cancellables)
+
+        mm.$recordingState
+            .dropFirst()
+            .sink { [weak self] state in
+                guard let self, DockHelperManager.shared.isConnected(.conspiracy) else { return }
+                DockHelperManager.shared.send(
+                    .conspiracyMeetingState(
+                        state: WorkspaceMeetingState(state),
+                        elapsedSeconds: mm.elapsedSeconds,
+                        errorMessage: mm.errorMessage
+                    ),
+                    to: .conspiracy
+                )
+                self.scheduleSnapshotPush()
+            }
+            .store(in: &cancellables)
+
+        mm.$liveSnapshot
+            .dropFirst()
+            .sink { [weak self] snapshot in
+                guard let self, DockHelperManager.shared.isConnected(.conspiracy) else { return }
+                DockHelperManager.shared.send(
+                    .conspiracyLiveSnapshot(snapshot.map(WorkspaceMeetingLiveSnapshot.init)),
+                    to: .conspiracy
+                )
+            }
+            .store(in: &cancellables)
+
+        mm.$diarizerDownloadProgress
+            .dropFirst()
+            .sink { [weak self] progress in
+                guard let self, DockHelperManager.shared.isConnected(.conspiracy) else { return }
+                DockHelperManager.shared.send(
+                    .conspiracyDiarizerProgress(
+                        isPreparing: mm.isPreparingDiarizer,
+                        model: mm.preparingDiarizerModel.map(WorkspaceDiarizationModel.init),
+                        progress: progress,
+                        error: mm.diarizerErrorMessage,
+                        isInstalled: mm.isDiarizerInstalled
+                    ),
+                    to: .conspiracy
+                )
+            }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - Window Lifecycle Directives
+
+    func show(controller: AppController, from sourceApp: NSRunningApplication? = nil) {
+        configure(controller: controller)
+        controller.murderMode.ensureLoaded()
+        isVisible = true
+
+        let manager = DockHelperManager.shared
+        let snapshot = makeSnapshot(controller: controller)
+        if manager.isConnected(.conspiracy) {
+            _ = manager.send(.conspiracySnapshot(snapshot), to: .conspiracy)
+            _ = manager.send(.show, to: .conspiracy)
+        } else {
+            _ = manager.send(.conspiracySnapshot(snapshot), to: .conspiracy, queueIfDisconnected: true)
+            _ = manager.ensureLaunched(.conspiracy, andSend: .show)
+        }
     }
 
     func focus(controller: AppController, from sourceApp: NSRunningApplication? = nil) {
-        guard let window, window.isVisible || window.isMiniaturized else {
-            show(controller: controller, from: sourceApp)
-            return
+        configure(controller: controller)
+        controller.murderMode.ensureLoaded()
+        isVisible = true
+
+        let manager = DockHelperManager.shared
+        if manager.isConnected(.conspiracy) {
+            _ = manager.send(.conspiracySnapshot(makeSnapshot(controller: controller)), to: .conspiracy)
+            _ = manager.send(.focus, to: .conspiracy)
+        } else {
+            _ = manager.send(.conspiracySnapshot(makeSnapshot(controller: controller)), to: .conspiracy, queueIfDisconnected: true)
+            _ = manager.ensureLaunched(.conspiracy, andSend: .focus)
         }
-        WindowActivation.focus(window, from: sourceApp)
     }
 
     func toggle(controller: AppController) {
-        if let window, window.isVisible, window.isKeyWindow, NSApp.isActive {
-            close()
+        configure(controller: controller)
+        let manager = DockHelperManager.shared
+        if isVisible && manager.isConnected(.conspiracy) {
+            _ = manager.send(.toggle, to: .conspiracy)
         } else {
             show(controller: controller)
         }
     }
 
     func close() {
-        guard let window else { return }
-        let wasVisible = window.isVisible || window.isMiniaturized
-        if wasVisible {
-            window.orderOut(nil)
-            DockPresence.release(.murderMode)
-        }
-        teardownWindow(window)
+        // Never stop an active meeting recording when closing the Conspiracy window;
+        // recording stays alive in Corvanib.app with live status in the menu bar.
+        isVisible = false
+        pendingSnapshotTask?.cancel()
+        pendingSnapshotTask = nil
+        DockHelperManager.shared.deactivate(.conspiracy)
     }
 
-    // MARK: - NSWindowDelegate
+    // MARK: - Host -> Helper Updates
 
-    func windowWillClose(_ notification: Notification) {
-        // Never stop an active meeting recording when the user closes the window;
-        // recording continues safely in the background with live status in the menu bar.
-        DockPresence.release(.murderMode)
-        if let closing = notification.object as? NSWindow ?? window {
-            teardownWindow(closing)
-        }
-    }
-
-    private func teardownWindow(_ target: NSWindow) {
-        target.delegate = nil
-        if let glass = target.contentView as? NSGlassEffectView {
-            glass.contentView = nil
-        }
-        target.contentView = nil
-        if window === target {
-            window = nil
+    private func scheduleSnapshotPush() {
+        guard DockHelperManager.shared.isConnected(.conspiracy) else { return }
+        pendingSnapshotTask?.cancel()
+        pendingSnapshotTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(35))
+            guard !Task.isCancelled, let self, let controller = self.appController else { return }
+            self.pendingSnapshotTask = nil
+            guard DockHelperManager.shared.isConnected(.conspiracy) else { return }
+            _ = DockHelperManager.shared.send(
+                .conspiracySnapshot(self.makeSnapshot(controller: controller)),
+                to: .conspiracy
+            )
         }
     }
 
-    // MARK: - Window Construction
-
-    private func makeWindow(controller: AppController) -> NSWindow {
-        let initialRect = NSRect(origin: .zero, size: Self.defaultSize)
-        let window = NSWindow(
-            contentRect: initialRect,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
+    private func pushSnapshotNow() {
+        guard let controller = appController else { return }
+        controller.murderMode.ensureLoaded()
+        _ = DockHelperManager.shared.send(
+            .conspiracySnapshot(makeSnapshot(controller: controller)),
+            to: .conspiracy
         )
-        window.identifier = NSUserInterfaceItemIdentifier("conspiracy")
-        window.title = String(localized: "Conspiracy", comment: "Title of the standalone Conspiracy meeting transcription window.")
-        window.titleVisibility = .hidden
-        // Keep `titlebarAppearsTransparent = false`: on macOS 26/27, enabling transparent titlebars
-        // triggers a WindowServer bug that teleports the window off the cursor when dragging across
-        // mixed-scale displays (e.g. 2x Retina <-> 1x external). `.fullSizeContentView` +
-        // `.titleVisibility = .hidden` + `.titlebarSeparatorStyle = .none` keeps the full-bleed glass chrome.
-        window.titlebarAppearsTransparent = false
-        window.titlebarSeparatorStyle = .none
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = true
-        window.isReleasedWhenClosed = false
-        window.minSize = Self.minimumSize
-        window.collectionBehavior.insert(.moveToActiveSpace)
-
-        let hosting = NSHostingView(rootView: MurderModeView(controller: controller.murderMode, appController: controller))
-        hosting.sizingOptions = []
-        hosting.frame = initialRect
-        hosting.autoresizingMask = [.width, .height]
-
-        // Warm-tinted macOS 26 Liquid Glass surface matching Corvanib's design system while
-        // keeping long-form editorial transcripts high-contrast over any desktop wallpaper.
-        let glass = NSGlassEffectView(frame: initialRect)
-        glass.cornerRadius = 0
-        glass.tintColor = NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor(red: 10 / 255, green: 10 / 255, blue: 14 / 255, alpha: 0.56)
-                : NSColor(red: 247 / 255, green: 245 / 255, blue: 242 / 255, alpha: 0.64)
-        }
-        glass.contentView = hosting
-        window.contentView = glass
-
-        window.setContentSize(Self.defaultSize)
-        window.center()
-
-        #if DEBUG
-        applyDebugAppearance(to: window)
-        if !Self.hasDebugLaunchFlag {
-            window.setFrameAutosaveName("MurderModeWindow")
-        }
-        #else
-        window.setFrameAutosaveName("MurderModeWindow")
-        #endif
-
-        window.delegate = self
-        return window
     }
 
-    #if DEBUG
-    private static var hasDebugLaunchFlag: Bool {
-        let args = ProcessInfo.processInfo.arguments
-        return args.contains("-obMurderMode")
-            || args.contains("-obMurderModeSetup")
-            || args.contains("-obMurderModeLive")
-            || args.contains("-obMurderModeReader")
+    private func pushAudioLevels(mic: Float, remote: Float) {
+        guard isVisible, DockHelperManager.shared.isConnected(.conspiracy) else { return }
+        let now = CFAbsoluteTimeGetCurrent()
+        // Throttle meter frames to ~30 Hz over IPC; DualChannelDitherWave interpolates smoothly at 60 fps.
+        guard now - lastLevelPushAt >= (1.0 / 30.0) else { return }
+        lastLevelPushAt = now
+        _ = DockHelperManager.shared.send(.conspiracyAudioLevels(mic: mic, remote: remote), to: .conspiracy)
     }
 
-    private func applyDebugAppearance(to window: NSWindow) {
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("-obLight") {
-            window.appearance = NSAppearance(named: .aqua)
-        } else if args.contains("-obDark") {
-            window.appearance = NSAppearance(named: .darkAqua)
+    private func makeSnapshot(controller: AppController) -> ConspiracyStateSnapshotDTO {
+        let mm = controller.murderMode
+        return ConspiracyStateSnapshotDTO(
+            meetings: mm.meetings,
+            selectedMeetingID: mm.selectedMeetingID,
+            activeDocument: mm.activeDocument,
+            rawMarkdown: mm.rawMarkdown,
+            recordingState: WorkspaceMeetingState(mm.recordingState),
+            elapsedSeconds: mm.elapsedSeconds,
+            liveSnapshot: mm.liveSnapshot.map(WorkspaceMeetingLiveSnapshot.init),
+            systemAudioSilentWarning: mm.systemAudioSilentWarning,
+            isMicMuted: mm.isMicMuted,
+            activeMicrophoneName: mm.activeMicrophoneName,
+            activeSpeechModelName: mm.activeSpeechModelName,
+            isSpeechModelReady: mm.isSpeechModelReady,
+            isMicrophoneGranted: mm.isMicrophoneGranted,
+            diarizationModel: WorkspaceDiarizationModel(mm.diarizationModel),
+            isDiarizerInstalled: mm.isDiarizerInstalled,
+            installedDiarizerModels: DiarizationModel.allCases.filter(\.isInstalled).map(WorkspaceDiarizationModel.init),
+            isPreparingDiarizer: mm.isPreparingDiarizer,
+            preparingDiarizerModel: mm.preparingDiarizerModel.map(WorkspaceDiarizationModel.init),
+            diarizerDownloadProgress: mm.diarizerDownloadProgress,
+            diarizerErrorMessage: mm.diarizerErrorMessage,
+            systemAudioGranted: mm.systemAudioGranted,
+            systemAudioDenied: mm.systemAudioDenied,
+            meetingsFolderPath: mm.meetingsFolderURL.path,
+            isUsingCustomFolder: mm.isUsingCustomFolder,
+            corvidSpecies: controller.corvidSpecies.rawValue,
+            gitSync: makeGitSyncState(controller.gitSync),
+            errorMessage: mm.errorMessage,
+            flockTransitionToken: mm.flockTransitionToken,
+            holdingPreLiveView: mm.holdingPreLiveView
+        )
+    }
+
+    private func makeGitSyncState(_ gitSync: GitSyncController) -> WorkspaceGitSyncState {
+        let activity: WorkspaceGitSyncState.Activity
+        switch gitSync.activity {
+        case .disabled: activity = .disabled
+        case .idle: activity = .idle
+        case .syncing: activity = .syncing
+        case .offline: activity = .offline
+        case .pausedForActivity: activity = .pausedForActivity
+        case .error(let msg): activity = .error(msg)
+        }
+        let title: String
+        if case .idle = gitSync.activity, gitSync.unresolvedConflicts.isEmpty,
+           let rel = gitSync.relativeLastSyncedText(referenceDate: Date()) {
+            title = String(localized: "Git Sync · Synced \(rel)", comment: "Hover tooltip title showing relative last sync time.")
+        } else {
+            title = gitSync.tooltipTitle
+        }
+        return WorkspaceGitSyncState(
+            isEnabled: gitSync.config.isEnabled,
+            syncNotes: gitSync.config.syncNotes,
+            syncMeetings: gitSync.config.syncMeetings,
+            activity: activity,
+            isSyncing: gitSync.isSyncing,
+            unresolvedConflictCount: gitSync.unresolvedConflicts.count,
+            tooltipTitle: title,
+            tooltipDetail: gitSync.tooltipDetail,
+            lastSyncedAt: gitSync.lastSyncedAt
+        )
+    }
+
+    // MARK: - Helper -> Host Message Handling
+
+    private func handleIncoming(_ message: WorkspaceIPCMessage) {
+        guard let controller = appController else { return }
+        let mm = controller.murderMode
+
+        switch message {
+        case .helperReady:
+            isVisible = true
+            pushSnapshotNow()
+
+        case .helperClosing:
+            isVisible = false
+            pendingSnapshotTask?.cancel()
+            pendingSnapshotTask = nil
+
+        case .conspiracyRequestSnapshot:
+            isVisible = true
+            pushSnapshotNow()
+
+        case .conspiracyStartMeeting:
+            mm.startMeeting()
+
+        case .conspiracyPauseOrResume:
+            mm.pauseOrResume()
+
+        case .conspiracyStopAndSave:
+            mm.stopAndSave()
+
+        case .conspiracyCancelAndDiscard:
+            mm.cancelAndDiscard()
+
+        case .conspiracyToggleMicMute:
+            mm.toggleMicMute()
+
+        case .conspiracySelectMeeting(let id):
+            mm.selectMeeting(id)
+            _ = DockHelperManager.shared.send(
+                .conspiracyActiveDocument(
+                    meetingID: mm.selectedMeetingID,
+                    document: mm.activeDocument,
+                    rawMarkdown: mm.rawMarkdown
+                ),
+                to: .conspiracy
+            )
+
+        case .conspiracyUpdateActiveTitle(let title):
+            mm.updateActiveTitle(title)
+
+        case .conspiracyRenameMeeting(let id, let title):
+            if let summary = mm.meetings.first(where: { $0.id == id }) {
+                mm.renameTitle(of: summary, to: title)
+            }
+
+        case .conspiracyRenameSpeaker(let speaker, let name, let isLive, let meetingID):
+            if isLive {
+                Task { await mm.pipeline.renameSpeaker(speaker, to: name) }
+            } else if meetingID == nil || meetingID == mm.selectedMeetingID {
+                mm.renameSpeaker(speaker, to: name)
+            } else if let meetingID, let summary = mm.meetings.first(where: { $0.id == meetingID }) {
+                do {
+                    _ = try mm.store.renameSpeaker(at: summary.fileURL, speakerID: speaker, to: name)
+                    controller.gitSync.noteLocalChange(section: .meetings)
+                    mm.onMeetingsChanged?()
+                    Task { await mm.refreshMeetings() }
+                } catch {
+                    mm.errorMessage = error.localizedDescription
+                }
+            }
+
+        case .conspiracyDeleteMeeting(let id):
+            if let summary = mm.meetings.first(where: { $0.id == id }) {
+                mm.deleteMeeting(summary)
+            }
+
+        case .conspiracyChooseMeetingsFolder:
+            mm.chooseMeetingsFolder()
+
+        case .conspiracyResetMeetingsFolder:
+            mm.resetMeetingsFolder()
+
+        case .conspiracySetMeetingsDirectory(let path):
+            mm.setMeetingsDirectory(path.map { URL(fileURLWithPath: $0, isDirectory: true) })
+
+        case .conspiracyRevealMeetingsFolder:
+            mm.revealMeetingsFolder()
+
+        case .conspiracyRequestSystemAudioAccess:
+            mm.requestSystemAudioAccess()
+
+        case .conspiracyOpenSystemAudioSettings:
+            mm.openSystemAudioSettings()
+
+        case .conspiracyDownloadDiarizerModel(let model):
+            mm.downloadDiarizerModel(model.diarizationModel)
+
+        case .conspiracyCancelDiarizerDownload:
+            mm.cancelDiarizerDownload()
+
+        case .conspiracySelectDiarizationModel(let model):
+            mm.selectDiarizationModel(model.diarizationModel)
+
+        case .conspiracyRemoveDiarizationModel(let model):
+            mm.removeDiarizationModel(model.diarizationModel)
+
+        case .conspiracyOpenQuickDictionary(let text):
+            mm.openQuickDictionary(text: text)
+
+        case .conspiracyCopyMarkdown(let meetingID):
+            let summary = meetingID.flatMap { id in mm.meetings.first(where: { $0.id == id }) }
+            _ = mm.copyMarkdown(for: summary)
+
+        case .conspiracyCopyFilePath(let meetingID):
+            let summary = meetingID.flatMap { id in mm.meetings.first(where: { $0.id == id }) }
+            _ = mm.copyFilePath(for: summary)
+
+        case .conspiracyRevealInFinder(let meetingID):
+            let summary = meetingID.flatMap { id in mm.meetings.first(where: { $0.id == id }) }
+            mm.revealInFinder(for: summary)
+
+        case .conspiracyOpenInDefaultEditor(let meetingID):
+            let summary = meetingID.flatMap { id in mm.meetings.first(where: { $0.id == id }) }
+            mm.openInDefaultEditor(for: summary)
+
+        case .gitSyncNow:
+            controller.gitSync.syncNow()
+
+        case .openSettings(let tab):
+            if tab == .sync {
+                controller.openSyncSettings()
+            } else {
+                controller.openSettingsHandler?()
+            }
+
+        default:
+            break
         }
     }
-    #endif
 }

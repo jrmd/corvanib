@@ -10,11 +10,13 @@ struct DitheredAudioWave: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
+    #if !CORVANIB_HELPER
     init(controller: AppController, dotPitch: CGFloat = 2.0) {
         self.levelProvider = { controller.audioLevel }
         self.dotPitch = dotPitch
         self.adaptiveAppearance = false
     }
+    #endif
 
     init(
         levelProvider: @escaping @MainActor () -> Float,

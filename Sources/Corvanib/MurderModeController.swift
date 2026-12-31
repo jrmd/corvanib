@@ -83,6 +83,7 @@ final class MurderModeController: ObservableObject {
     private weak var appController: AppController?
     var onMeetingsChanged: (() -> Void)?
     var onActiveMeetingSnapshotChanged: ((ActiveMeetingSnapshot?) -> Void)?
+    var onAudioLevelsChanged: ((Float, Float) -> Void)?
     private var lastActiveMeetingSnapshotPushAt: Date?
 
     private var stateTask: Task<Void, Never>?
@@ -138,6 +139,7 @@ final class MurderModeController: ObservableObject {
 
     func attach(appController: AppController) {
         self.appController = appController
+        MurderModeWindowPresenter.shared.configure(controller: appController)
     }
 
     deinit {
@@ -940,8 +942,12 @@ final class MurderModeController: ObservableObject {
     }
 
     func openQuickDictionary(for turn: MeetingTurn) {
+        openQuickDictionary(text: turn.text)
+    }
+
+    func openQuickDictionary(text: String) {
         guard let dict = appController?.dictionary else { return }
-        QuickDictionaryPresenter.shared.show(dictionary: dict, raw: turn.text, final: turn.text)
+        QuickDictionaryPresenter.shared.show(dictionary: dict, raw: text, final: text)
     }
 
     private func copyToPasteboard(_ text: String) {
@@ -972,6 +978,7 @@ final class MurderModeController: ObservableObject {
                 #endif
                 self.micLevel = levels.mic
                 self.remoteLevel = levels.remote
+                self.onAudioLevelsChanged?(levels.mic, levels.remote)
                 if levels.remote > 0.002 && !self.systemAudioGranted {
                     self.markSystemAudioGranted()
                 }

@@ -8,6 +8,17 @@ import SwiftUI
 
 // MARK: - HUD State & Views
 
+private enum TalonUI {
+    static let text = OB.text
+    static let secondaryText = OB.secondary
+    static let primaryForeground = OB.primaryForeground
+    static let primaryGradient = OB.primaryGradient
+    static let hairlineStrong = Color(
+        light: Color.black.opacity(0.14),
+        dark: Color.white.opacity(0.18)
+    )
+}
+
 @MainActor
 private final class ScrollingHUDModel: ObservableObject {
     enum Phase: Equatable {

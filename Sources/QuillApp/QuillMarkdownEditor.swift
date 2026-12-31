@@ -1,6 +1,8 @@
 import AppKit
 import CorvanibCore
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Custom Text Attributes for Background Decorations
 
@@ -12,6 +14,121 @@ private extension NSAttributedString.Key {
     static let quillWikilinkTarget = NSAttributedString.Key("com.corvanib.quill.wikilinkTarget")
     static let quillWikilinkRange = NSAttributedString.Key("com.corvanib.quill.wikilinkRange")
     static let quillWikilinkResolved = NSAttributedString.Key("com.corvanib.quill.wikilinkResolved")
+    static let quillImagePreview = NSAttributedString.Key("com.corvanib.quill.imagePreview")
+}
+
+struct QuillPasteboardImage {
+    let data: Data
+    let fileExtension: String
+    let altText: String
+    let baseName: String?
+}
+
+final class QuillStyledImageInfo: NSObject {
+    let id: String
+    let reference: NoteImageReference
+    let relativePath: String
+    let fileURL: URL
+    let existsOnDisk: Bool
+    let previewSize: NSSize
+    let lineRange: NSRange
+    let fileSizeBytes: Int64?
+
+    init(
+        id: String,
+        reference: NoteImageReference,
+        relativePath: String,
+        fileURL: URL,
+        existsOnDisk: Bool,
+        previewSize: NSSize,
+        lineRange: NSRange,
+        fileSizeBytes: Int64?
+    ) {
+        self.id = id
+        self.reference = reference
+        self.relativePath = relativePath
+        self.fileURL = fileURL
+        self.existsOnDisk = existsOnDisk
+        self.previewSize = previewSize
+        self.lineRange = lineRange
+        self.fileSizeBytes = fileSizeBytes
+    }
+}
+
+// MARK: - Image Cache & Fast Metadata Reader
+
+@MainActor
+private enum QuillImageCache {
+    private static let cache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 48
+        c.totalCostLimit = 64 * 1024 * 1024
+        return c
+    }()
+
+    private static var sizeCache: [String: NSSize] = [:]
+
+    private static func cacheKey(for url: URL) -> (key: String, exists: Bool, sizeBytes: Int64?) {
+        var st = Darwin.stat()
+        guard stat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
+            return (url.path, false, nil)
+        }
+        let size = Int64(st.st_size)
+        let key = "\(url.path)|\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)|\(size)"
+        return (key, true, size)
+    }
+
+    static func metadata(for url: URL) -> (exists: Bool, sizeBytes: Int64?, naturalSize: NSSize?) {
+        let info = cacheKey(for: url)
+        guard info.exists else { return (false, nil, nil) }
+        if let cached = sizeCache[info.key] {
+            return (true, info.sizeBytes, cached)
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              w > 0, h > 0 else {
+            return (true, info.sizeBytes, nil)
+        }
+        let orientation = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        let swapped = orientation >= 5 && orientation <= 8
+        let natural = swapped ? NSSize(width: h, height: w) : NSSize(width: w, height: h)
+        if sizeCache.count > 256 { sizeCache.removeAll(keepingCapacity: true) }
+        sizeCache[info.key] = natural
+        return (true, info.sizeBytes, natural)
+    }
+
+    static func image(for url: URL) -> NSImage? {
+        let info = cacheKey(for: url)
+        guard info.exists else { return nil }
+        let nsKey = info.key as NSString
+        if let cached = cache.object(forKey: nsKey) {
+            return cached
+        }
+        guard let loaded = NSImage(contentsOf: url) else { return nil }
+        let cost = Int(info.sizeBytes ?? 0)
+        cache.setObject(loaded, forKey: nsKey, cost: max(1, cost))
+        return loaded
+    }
+
+    static func previewSize(naturalSize: NSSize?, maxWidth: CGFloat, exists: Bool) -> NSSize {
+        let clampedMaxWidth = max(180, min(maxWidth, 560))
+        guard exists else {
+            return NSSize(width: min(clampedMaxWidth, 380), height: 52)
+        }
+        guard let naturalSize, naturalSize.width > 0, naturalSize.height > 0 else {
+            return NSSize(width: min(clampedMaxWidth, 360), height: 180)
+        }
+        // Treat pixel dimensions roughly like Retina 2x points so screenshots don't blow up gigantic.
+        let baseWidth = naturalSize.width / 2.0
+        let baseHeight = naturalSize.height / 2.0
+        let maxHeight: CGFloat = 360
+        let scale = min(1.0, min(clampedMaxWidth / max(baseWidth, 1), maxHeight / max(baseHeight, 1)))
+        let w = max(96, floor(baseWidth * scale))
+        let h = max(56, floor(baseHeight * scale))
+        return NSSize(width: w, height: h)
+    }
 }
 
 enum QuillWikilinkAutocompleteKeyAction {
@@ -112,6 +229,26 @@ private enum QuillEditorPalette {
         light: NSColor(calibratedRed: 0.086, green: 0.086, blue: 0.102, alpha: 0.30),
         dark: NSColor(calibratedRed: 0.949, green: 0.933, blue: 0.914, alpha: 0.32)
     )
+    static let imageCardFill = adaptive(
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.03),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.045)
+    )
+    static let imageCardStroke = adaptive(
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.11),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.14)
+    )
+    static let imageActionPill = adaptive(
+        light: NSColor(calibratedWhite: 0.98, alpha: 0.92),
+        dark: NSColor(calibratedWhite: 0.13, alpha: 0.88)
+    )
+    static let imageActionStroke = adaptive(
+        light: NSColor(calibratedWhite: 0.0, alpha: 0.12),
+        dark: NSColor(calibratedWhite: 1.0, alpha: 0.16)
+    )
+    static let imageDestructiveTint = adaptive(
+        light: NSColor(calibratedRed: 0.78, green: 0.18, blue: 0.18, alpha: 1.0),
+        dark: NSColor(calibratedRed: 0.98, green: 0.42, blue: 0.40, alpha: 1.0)
+    )
 }
 
 // MARK: - Inline Rich WYSIWYG Markdown Styler
@@ -152,11 +289,14 @@ private enum QuillMarkdownStyler {
     private static let italicAsteriskRegex = try! NSRegularExpression(pattern: "(?<!\\*)(\\*)(?!\\s|\\*)([^\\*\\n]+?)(?<!\\s)(\\*)(?!\\*)")
     private static let italicUnderscoreRegex = try! NSRegularExpression(pattern: "(?<![\\w])(_)(?!\\s|_)([^_\\n]+?)(?<!\\s)(_)(?![\\w])")
     private static let strikethroughRegex = try! NSRegularExpression(pattern: "(~~)(?!\\s)(.+?)(?<!\\s)(~~)")
-    private static let linkRegex = try! NSRegularExpression(pattern: "(\\[)([^\\]\\n]+)(\\]\\([^\\)\\n]+\\))")
+    private static let linkRegex = try! NSRegularExpression(pattern: "(?<!!)(\\[)([^\\]\\n]+)(\\]\\([^\\)\\n]+\\))")
+    private static let standaloneImageRegex = try! NSRegularExpression(pattern: "^\\s*!\\[([^\\]]*)\\]\\(([^)\\n]+)\\)\\s*$")
 
     static func style(
         textStorage: NSTextStorage,
         volatileRange: NSRange? = nil,
+        availableContentWidth: CGFloat = 680,
+        notesDirectory: URL? = nil,
         resolveWikilink: (String) -> Bool = { _ in false }
     ) {
         let fullText = textStorage.string as NSString
@@ -238,6 +378,50 @@ private enum QuillMarkdownStyler {
                 ], range: lineRange)
                 lineStart = NSMaxRange(lineRangeWithNewline)
                 continue
+            }
+
+            // Standalone local Markdown image (`![alt](assets/...)`)
+            if let notesDirectory,
+               lineString.contains("!["),
+               let imgMatch = standaloneImageRegex.firstMatch(in: lineString, range: localFull) {
+                let rawDest = (lineString as NSString).substring(with: imgMatch.range(at: 2))
+                let dest = NoteImages.parseDestination(rawDest)
+                if let resolved = NoteImages.resolveLocalURL(for: dest, notesDirectory: notesDirectory) {
+                    let alt = (lineString as NSString).substring(with: imgMatch.range(at: 1))
+                    let meta = QuillImageCache.metadata(for: resolved.url)
+                    let maxCardWidth = max(180, availableContentWidth - 16)
+                    let previewSize = QuillImageCache.previewSize(
+                        naturalSize: meta.naturalSize,
+                        maxWidth: maxCardWidth,
+                        exists: meta.exists
+                    )
+                    let imgPara = NSMutableParagraphStyle()
+                    imgPara.lineHeightMultiple = 1.15
+                    imgPara.paragraphSpacingBefore = 6
+                    imgPara.paragraphSpacing = previewSize.height + 16
+
+                    let refRange = NSRange(location: lineStart + imgMatch.range.location, length: imgMatch.range.length)
+                    let ref = NoteImageReference(altText: alt, destination: dest, utf16Range: refRange)
+                    let info = QuillStyledImageInfo(
+                        id: "\(resolved.relativePath)#\(lineRange.location)",
+                        reference: ref,
+                        relativePath: resolved.relativePath,
+                        fileURL: resolved.url,
+                        existsOnDisk: meta.exists,
+                        previewSize: previewSize,
+                        lineRange: lineRange,
+                        fileSizeBytes: meta.sizeBytes
+                    )
+
+                    textStorage.addAttributes([
+                        .font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular),
+                        .foregroundColor: QuillEditorPalette.syntaxMuted,
+                        .paragraphStyle: imgPara,
+                        .quillImagePreview: info,
+                    ], range: lineRange)
+                    lineStart = NSMaxRange(lineRangeWithNewline)
+                    continue
+                }
             }
 
             // Headings (# .. ######)
@@ -709,6 +893,272 @@ private enum QuillMarkdownStyler {
     }
 }
 
+// MARK: - Inline Image Preview Card
+
+@MainActor
+private final class QuillInlineImagePreviewView: NSView {
+    private let imageView = NSImageView()
+    private let overlayBar = NSView()
+    private let captionPill = NSView()
+    private let captionLabel = NSTextField(labelWithString: "")
+    private let missingContainer = NSView()
+    private let missingLabel = NSTextField(labelWithString: "")
+    private let missingIcon = NSImageView()
+    private let removeMissingButton = NSButton()
+    private let openButton = NSButton()
+    private let revealButton = NSButton()
+    private let deleteButton = NSButton()
+
+    private var trackingAreaRef: NSTrackingArea?
+    private var isHovered = false
+    private(set) var info: QuillStyledImageInfo
+
+    var onOpen: ((QuillStyledImageInfo) -> Void)?
+    var onReveal: ((QuillStyledImageInfo) -> Void)?
+    var onDelete: ((QuillStyledImageInfo) -> Void)?
+
+    override var isFlipped: Bool { true }
+
+    init(info: QuillStyledImageInfo) {
+        self.info = info
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.masksToBounds = true
+        setupSubviews()
+        apply(info: info)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setupSubviews() {
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.imageAlignment = .alignCenter
+        imageView.wantsLayer = true
+        imageView.layer?.cornerRadius = 10
+        imageView.layer?.masksToBounds = true
+        addSubview(imageView)
+
+        // Hover action pill (top-right)
+        overlayBar.wantsLayer = true
+        overlayBar.layer?.cornerRadius = 8
+        overlayBar.layer?.borderWidth = 0.75
+        overlayBar.alphaValue = 0
+
+        configureIconButton(openButton, symbol: "arrow.up.left.and.arrow.down.right", tooltip: "Open Image", action: #selector(handleOpen))
+        configureIconButton(revealButton, symbol: "folder", tooltip: "Reveal in Finder", action: #selector(handleReveal))
+        configureIconButton(deleteButton, symbol: "trash", tooltip: "Remove & Move to Trash", action: #selector(handleDelete), destructive: true)
+
+        overlayBar.addSubview(openButton)
+        overlayBar.addSubview(revealButton)
+        overlayBar.addSubview(deleteButton)
+        addSubview(overlayBar)
+
+        // Hover filename/size pill (bottom-left)
+        captionPill.wantsLayer = true
+        captionPill.layer?.cornerRadius = 6
+        captionPill.layer?.borderWidth = 0.65
+        captionPill.alphaValue = 0
+
+        captionLabel.font = .systemFont(ofSize: 10.5, weight: .medium)
+        captionLabel.lineBreakMode = .byTruncatingMiddle
+        captionLabel.maximumNumberOfLines = 1
+        captionPill.addSubview(captionLabel)
+        addSubview(captionPill)
+
+        // Missing file fallback
+        missingContainer.wantsLayer = true
+        missingContainer.layer?.cornerRadius = 10
+        missingContainer.layer?.borderWidth = 1
+
+        missingIcon.image = NSImage(systemSymbolName: "photo.badge.exclamationmark", accessibilityDescription: "Missing image")
+        missingIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        missingContainer.addSubview(missingIcon)
+
+        missingLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
+        missingLabel.lineBreakMode = .byTruncatingMiddle
+        missingLabel.maximumNumberOfLines = 1
+        missingContainer.addSubview(missingLabel)
+
+        removeMissingButton.title = String(localized: "Remove", comment: "Button on a missing image card in Quill to remove its broken Markdown link.")
+        removeMissingButton.bezelStyle = .rounded
+        removeMissingButton.controlSize = .small
+        removeMissingButton.font = .systemFont(ofSize: 11, weight: .medium)
+        removeMissingButton.target = self
+        removeMissingButton.action = #selector(handleDelete)
+        missingContainer.addSubview(removeMissingButton)
+        addSubview(missingContainer)
+
+        let click = NSClickGestureRecognizer(target: self, action: #selector(handleOpen))
+        imageView.addGestureRecognizer(click)
+    }
+
+    private func configureIconButton(
+        _ button: NSButton,
+        symbol: String,
+        tooltip: String,
+        action: Selector,
+        destructive: Bool = false
+    ) {
+        button.isBordered = false
+        button.title = ""
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip)
+        button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        button.contentTintColor = destructive ? QuillEditorPalette.imageDestructiveTint : QuillEditorPalette.bodyText
+        button.toolTip = tooltip
+        button.target = self
+        button.action = action
+        button.wantsLayer = true
+    }
+
+    func apply(info newInfo: QuillStyledImageInfo) {
+        self.info = newInfo
+        applyAppearanceColors()
+
+        if newInfo.existsOnDisk {
+            imageView.isHidden = false
+            missingContainer.isHidden = true
+            imageView.image = QuillImageCache.image(for: newInfo.fileURL)
+            let name = newInfo.fileURL.lastPathComponent
+            if let bytes = newInfo.fileSizeBytes {
+                captionLabel.stringValue = "\(name) · \(NoteImages.formattedByteSize(bytes))"
+            } else {
+                captionLabel.stringValue = name
+            }
+        } else {
+            imageView.isHidden = true
+            imageView.image = nil
+            overlayBar.alphaValue = 0
+            captionPill.alphaValue = 0
+            missingContainer.isHidden = false
+            missingLabel.stringValue = String(
+                localized: "Image not found: \(newInfo.fileURL.lastPathComponent)",
+                comment: "Fallback label shown inside Quill when a referenced local image file is missing on disk."
+            )
+        }
+        needsLayout = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAppearanceColors()
+    }
+
+    private func applyAppearanceColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = QuillEditorPalette.imageCardFill.cgColor
+            layer?.borderWidth = info.existsOnDisk ? 0.75 : 0
+            layer?.borderColor = QuillEditorPalette.imageCardStroke.cgColor
+
+            overlayBar.layer?.backgroundColor = QuillEditorPalette.imageActionPill.cgColor
+            overlayBar.layer?.borderColor = QuillEditorPalette.imageActionStroke.cgColor
+
+            captionPill.layer?.backgroundColor = QuillEditorPalette.imageActionPill.cgColor
+            captionPill.layer?.borderColor = QuillEditorPalette.imageActionStroke.cgColor
+            captionLabel.textColor = QuillEditorPalette.bodyText
+
+            missingContainer.layer?.backgroundColor = QuillEditorPalette.imageCardFill.cgColor
+            missingContainer.layer?.borderColor = QuillEditorPalette.imageCardStroke.cgColor
+            missingIcon.contentTintColor = QuillEditorPalette.secondaryText
+            missingLabel.textColor = QuillEditorPalette.secondaryText
+
+            openButton.contentTintColor = QuillEditorPalette.bodyText
+            revealButton.contentTintColor = QuillEditorPalette.bodyText
+            deleteButton.contentTintColor = QuillEditorPalette.imageDestructiveTint
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        imageView.frame = bounds
+        missingContainer.frame = bounds
+
+        // Overlay bar top-right
+        let barW: CGFloat = 86
+        let barH: CGFloat = 26
+        overlayBar.frame = NSRect(x: max(6, bounds.width - barW - 8), y: 8, width: barW, height: barH)
+        openButton.frame = NSRect(x: 4, y: 2, width: 24, height: 22)
+        revealButton.frame = NSRect(x: 31, y: 2, width: 24, height: 22)
+        deleteButton.frame = NSRect(x: 58, y: 2, width: 24, height: 22)
+
+        // Caption pill bottom-left (only if wide enough)
+        captionLabel.sizeToFit()
+        let maxPillW = max(60, bounds.width - 16)
+        let pillW = min(maxPillW, captionLabel.frame.width + 14)
+        let pillH: CGFloat = 20
+        let shouldShowCaption = bounds.width >= 150 && bounds.height >= 72
+        captionPill.isHidden = !shouldShowCaption
+        if shouldShowCaption {
+            captionPill.frame = NSRect(x: 8, y: max(8, bounds.height - pillH - 8), width: pillW, height: pillH)
+            captionLabel.frame = NSRect(x: 7, y: 2.5, width: max(20, pillW - 14), height: 15)
+        }
+
+        // Missing fallback row
+        let midY = floor((bounds.height - 20) / 2)
+        missingIcon.frame = NSRect(x: 12, y: midY + 1, width: 18, height: 18)
+        removeMissingButton.sizeToFit()
+        let btnW = max(62, removeMissingButton.frame.width)
+        removeMissingButton.frame = NSRect(x: max(12, bounds.width - btnW - 10), y: floor((bounds.height - 22) / 2), width: btnW, height: 22)
+        missingLabel.frame = NSRect(
+            x: 36,
+            y: midY + 2,
+            width: max(40, removeMissingButton.frame.minX - 44),
+            height: 17
+        )
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        updateHoverChrome()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        updateHoverChrome()
+    }
+
+    private func updateHoverChrome() {
+        guard info.existsOnDisk else { return }
+        let targetAlpha: CGFloat = isHovered ? 1 : 0
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.14
+            overlayBar.animator().alphaValue = targetAlpha
+            captionPill.animator().alphaValue = targetAlpha
+        }
+    }
+
+    @objc private func handleOpen() {
+        guard info.existsOnDisk else { return }
+        onOpen?(info)
+    }
+
+    @objc private func handleReveal() {
+        guard info.existsOnDisk else { return }
+        onReveal?(info)
+    }
+
+    @objc private func handleDelete() {
+        onDelete?(info)
+    }
+}
+
 // MARK: - Custom AppKit NSTextView
 
 final class QuillMarkdownTextView: NSTextView {
@@ -716,6 +1166,8 @@ final class QuillMarkdownTextView: NSTextView {
     var onAppearanceChanged: (() -> Void)?
     var onWikilinkClick: ((String) -> Void)?
     var onEnsureInteractiveFocus: (() -> Void)?
+    var onInsertImages: (([QuillPasteboardImage], Int?) -> Bool)?
+    var onWidthChanged: ((CGFloat) -> Void)?
     var isWikilinkAutocompleteOpen: (() -> Bool)?
     var onWikilinkAutocompleteKey: ((QuillWikilinkAutocompleteKeyAction) -> Bool)?
     var placeholderText: String = String(
@@ -724,6 +1176,7 @@ final class QuillMarkdownTextView: NSTextView {
     )
 
     private var trackingAreaRef: NSTrackingArea?
+    private var lastReportedWidth: CGFloat = 0
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -754,6 +1207,130 @@ final class QuillMarkdownTextView: NSTextView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         updateEditorialInsets(forWidth: newSize.width)
+        if abs(newSize.width - lastReportedWidth) > 2 {
+            lastReportedWidth = newSize.width
+            onWidthChanged?(newSize.width)
+        }
+    }
+
+    // MARK: - Image Paste & Drag-and-Drop
+
+    override func paste(_ sender: Any?) {
+        if isEditable {
+            let images = Self.extractImages(from: NSPasteboard.general, preferFilesOnlyWhenTextPresent: true)
+            if !images.isEmpty, onInsertImages?(images, nil) == true {
+                return
+            }
+        }
+        super.paste(sender)
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        if isEditable, !Self.extractImages(from: sender.draggingPasteboard, preferFilesOnlyWhenTextPresent: true).isEmpty {
+            return .copy
+        }
+        return super.draggingEntered(sender)
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard isEditable else { return super.performDragOperation(sender) }
+        let images = Self.extractImages(from: sender.draggingPasteboard, preferFilesOnlyWhenTextPresent: true)
+        guard !images.isEmpty else {
+            return super.performDragOperation(sender)
+        }
+
+        let dropCharIndex: Int?
+        if let layoutManager, let textContainer {
+            let viewPoint = convert(sender.draggingLocation, from: nil)
+            let containerPoint = NSPoint(
+                x: viewPoint.x - textContainerOrigin.x,
+                y: viewPoint.y - textContainerOrigin.y
+            )
+            dropCharIndex = layoutManager.characterIndex(
+                for: containerPoint,
+                in: textContainer,
+                fractionOfDistanceBetweenInsertionPoints: nil
+            )
+        } else {
+            dropCharIndex = nil
+        }
+
+        if onInsertImages?(images, dropCharIndex) == true {
+            return true
+        }
+        return super.performDragOperation(sender)
+    }
+
+    private static func extractImages(
+        from pasteboard: NSPasteboard,
+        preferFilesOnlyWhenTextPresent: Bool
+    ) -> [QuillPasteboardImage] {
+        // 1. Check image file URLs first (Finder copies both fileURL and filename string).
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !urls.isEmpty {
+            var fileImages: [QuillPasteboardImage] = []
+            for url in urls {
+                guard let image = loadImage(fromFileURL: url) else { continue }
+                fileImages.append(image)
+            }
+            if !fileImages.isEmpty {
+                return fileImages
+            }
+        }
+
+        // 2. For raw clipboard image data (screenshots, Safari "Copy Image", Figma, etc.),
+        // defer to normal text paste if there's rich/plain text alongside it (e.g. HTML copy).
+        if preferFilesOnlyWhenTextPresent,
+           let plainText = pasteboard.string(forType: .string),
+           !plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return []
+        }
+
+        let directTypes: [(NSPasteboard.PasteboardType, String, Bool)] = [
+            (.png, "png", false),
+            (NSPasteboard.PasteboardType("public.jpeg"), "jpg", false),
+            (NSPasteboard.PasteboardType("com.compuserve.gif"), "gif", false),
+            (NSPasteboard.PasteboardType("org.webmproject.webp"), "webp", false),
+            (NSPasteboard.PasteboardType("public.heic"), "heic", false),
+            (.tiff, "png", true),
+        ]
+
+        for (type, ext, convertToPNG) in directTypes {
+            guard let rawData = pasteboard.data(forType: type), !rawData.isEmpty else { continue }
+            if convertToPNG {
+                if let rep = NSBitmapImageRep(data: rawData),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    return [QuillPasteboardImage(data: png, fileExtension: "png", altText: "", baseName: "image")]
+                }
+            } else {
+                return [QuillPasteboardImage(data: rawData, fileExtension: ext, altText: "", baseName: "image")]
+            }
+        }
+
+        return []
+    }
+
+    private static func loadImage(fromFileURL url: URL) -> QuillPasteboardImage? {
+        let ext = url.pathExtension.lowercased()
+        let isImage: Bool
+        if let type = UTType(filenameExtension: ext) {
+            isImage = type.conforms(to: .image)
+        } else {
+            isImage = NoteImages.supportedExtensions.contains(ext)
+        }
+        guard isImage else { return nil }
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
+
+        let stem = url.deletingPathExtension().lastPathComponent
+        if ext == "tiff" || ext == "tif" || ext == "bmp" {
+            if let rep = NSBitmapImageRep(data: data),
+               let png = rep.representation(using: .png, properties: [:]) {
+                return QuillPasteboardImage(data: png, fileExtension: "png", altText: stem, baseName: stem)
+            }
+        }
+
+        let targetExt = NoteImages.supportedExtensions.contains(ext) ? ext : "png"
+        return QuillPasteboardImage(data: data, fileExtension: targetExt, altText: stem, baseName: stem)
     }
 
     func updateEditorialInsets(forWidth width: CGFloat) {
@@ -1332,6 +1909,7 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         textView.textContainerInset = NSSize(width: 28, height: 20)
+        textView.registerForDraggedTypes([.fileURL, .png, .tiff])
 
         textView.onFormattingShortcut = { [weak coordinator = context.coordinator] action in
             coordinator?.applyFormatting(action)
@@ -1344,6 +1922,12 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         }
         textView.onEnsureInteractiveFocus = { [weak coordinator = context.coordinator] in
             coordinator?.ensureInteractiveState()
+        }
+        textView.onInsertImages = { [weak coordinator = context.coordinator] images, dropCharIndex in
+            coordinator?.insertImages(images, atCharacterIndex: dropCharIndex) ?? false
+        }
+        textView.onWidthChanged = { [weak coordinator = context.coordinator] _ in
+            coordinator?.handleEditorWidthChanged()
         }
         textView.isWikilinkAutocompleteOpen = { [weak coordinator = context.coordinator] in
             coordinator?.controller?.wikilinkAutocomplete != nil
@@ -1398,6 +1982,8 @@ struct QuillMarkdownEditor: NSViewRepresentable {
         private var liveSession: LiveDictationSession?
         private var didAbandonLiveSession = false
         private var lastWikilinkSignature: Set<String> = []
+        private var imagePreviewViews: [String: QuillInlineImagePreviewView] = [:]
+        private var lastStyledContentWidth: CGFloat = 680
         private var boundsObserver: NSObjectProtocol?
         private var frameObserver: NSObjectProtocol?
 
@@ -1461,6 +2047,10 @@ struct QuillMarkdownEditor: NSViewRepresentable {
                 controller?.editorBridge = nil
             }
             controller?.dismissWikilinkAutocomplete()
+            for view in imagePreviewViews.values {
+                view.removeFromSuperview()
+            }
+            imagePreviewViews.removeAll()
             textView = nil
             scrollView = nil
             liveSession = nil
@@ -1586,21 +2176,191 @@ struct QuillMarkdownEditor: NSViewRepresentable {
             controller?.updateSelectionLength(textView.selectedRange().length)
         }
 
+        func handleEditorWidthChanged() {
+            guard let textView, let textContainer = textView.textContainer else { return }
+            let width = max(180, textContainer.containerSize.width - textContainer.lineFragmentPadding * 2)
+            if abs(width - lastStyledContentWidth) > 8, !imagePreviewViews.isEmpty {
+                restyleTextStorage()
+            } else {
+                syncInlineImagePreviews()
+            }
+        }
+
+        func insertImages(_ images: [QuillPasteboardImage], atCharacterIndex dropCharIndex: Int?) -> Bool {
+            guard let textView, let controller, !images.isEmpty else { return false }
+            var markdownLinks: [String] = []
+            markdownLinks.reserveCapacity(images.count)
+
+            for image in images {
+                if let md = controller.importImageAsset(
+                    data: image.data,
+                    fileExtension: image.fileExtension,
+                    altText: image.altText,
+                    baseName: image.baseName
+                ) {
+                    markdownLinks.append(md)
+                }
+            }
+            guard !markdownLinks.isEmpty else { return false }
+
+            let ns = textView.string as NSString
+            let targetRange: NSRange
+            if let dropCharIndex {
+                let clamped = min(max(0, dropCharIndex), ns.length)
+                targetRange = NSRange(location: clamped, length: 0)
+            } else {
+                targetRange = textView.selectedRange()
+            }
+
+            let needsLeadingNewline = targetRange.location > 0 && ns.character(at: targetRange.location - 1) != 10
+            let afterPos = NSMaxRange(targetRange)
+            let needsTrailingNewline = afterPos >= ns.length || ns.character(at: afterPos) != 10
+
+            let prefix = needsLeadingNewline ? "\n" : ""
+            let suffix = needsTrailingNewline ? "\n" : ""
+            let insertion = prefix + markdownLinks.joined(separator: "\n\n") + suffix
+            let newCaret = targetRange.location + (insertion as NSString).length
+
+            textView.window?.makeFirstResponder(textView)
+            replaceUndoably(
+                in: targetRange,
+                with: insertion,
+                actionName: images.count == 1
+                    ? String(localized: "Paste Image", comment: "Undo action name when pasting an image into a Quill note.")
+                    : String(localized: "Paste Images", comment: "Undo action name when pasting multiple images into a Quill note."),
+                newSelection: NSRange(location: newCaret, length: 0)
+            )
+            return true
+        }
+
+        private func syncInlineImagePreviews() {
+            guard let textView,
+                  let layoutManager = textView.layoutManager,
+                  let textContainer = textView.textContainer,
+                  let storage = textView.textStorage else {
+                return
+            }
+
+            var activeInfos: [QuillStyledImageInfo] = []
+            if storage.length > 0 {
+                storage.enumerateAttribute(.quillImagePreview, in: NSRange(location: 0, length: storage.length), options: []) { value, _, _ in
+                    if let info = value as? QuillStyledImageInfo {
+                        activeInfos.append(info)
+                    }
+                }
+            }
+
+            var activeIDs = Set<String>()
+            activeIDs.reserveCapacity(activeInfos.count)
+            let origin = textView.textContainerOrigin
+
+            if !activeInfos.isEmpty {
+                layoutManager.ensureLayout(for: textContainer)
+            }
+
+            for info in activeInfos {
+                activeIDs.insert(info.id)
+                guard NSMaxRange(info.lineRange) <= storage.length else { continue }
+                let glyphRange = layoutManager.glyphRange(forCharacterRange: info.lineRange, actualCharacterRange: nil)
+                guard glyphRange.location != NSNotFound, glyphRange.length > 0 else { continue }
+                let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphRange.location, effectiveRange: nil)
+                let frame = NSRect(
+                    x: floor(origin.x + textContainer.lineFragmentPadding),
+                    y: floor(origin.y + lineRect.maxY + 6),
+                    width: info.previewSize.width,
+                    height: info.previewSize.height
+                )
+
+                let previewView: QuillInlineImagePreviewView
+                if let existing = imagePreviewViews[info.id] {
+                    previewView = existing
+                    previewView.apply(info: info)
+                } else {
+                    previewView = QuillInlineImagePreviewView(info: info)
+                    previewView.onOpen = { [weak self] item in
+                        NSWorkspace.shared.open(item.fileURL)
+                        _ = self
+                    }
+                    previewView.onReveal = { [weak self] item in
+                        self?.controller?.revealImageURL(item.fileURL)
+                    }
+                    previewView.onDelete = { [weak self] item in
+                        guard let self, let controller = self.controller else { return }
+                        let asset = NoteImageAsset(
+                            reference: item.reference,
+                            relativePath: item.relativePath,
+                            fileURL: item.fileURL,
+                            fileSizeBytes: item.fileSizeBytes,
+                            existsOnDisk: item.existsOnDisk
+                        )
+                        controller.removeImageAsset(asset, deleteFromDisk: true)
+                    }
+                    textView.addSubview(previewView)
+                    imagePreviewViews[info.id] = previewView
+                }
+
+                if previewView.frame != frame {
+                    previewView.frame = frame
+                }
+            }
+
+            for (id, view) in imagePreviewViews where !activeIDs.contains(id) {
+                view.removeFromSuperview()
+                imagePreviewViews.removeValue(forKey: id)
+            }
+        }
+
         func restyleTextStorage() {
             guard let textView, let storage = textView.textStorage else { return }
             if textView.hasMarkedText() { return }
             let lookup = controller.map { NoteLinkIndex.ResolutionLookup(notes: $0.notes) }
+            let containerWidth = textView.textContainer.map { max(180, $0.containerSize.width - $0.lineFragmentPadding * 2) } ?? 680
+            lastStyledContentWidth = containerWidth
+            let notesDir = controller?.store.directory
             withoutUndoRegistration(on: textView) {
                 QuillMarkdownStyler.style(
                     textStorage: storage,
                     volatileRange: liveSession?.volatileRange,
+                    availableContentWidth: containerWidth,
+                    notesDirectory: notesDir,
                     resolveWikilink: { target in
                         lookup?.resolve(target: target) != nil
                     }
                 )
-                textView.typingAttributes = QuillMarkdownStyler.baseTypingAttributes
+                textView.typingAttributes = Self.typingAttributesForCurrentCaret(in: textView, storage: storage)
             }
+            syncInlineImagePreviews()
             textView.needsDisplay = true
+        }
+
+        private static func typingAttributesForCurrentCaret(
+            in textView: QuillMarkdownTextView,
+            storage: NSTextStorage
+        ) -> [NSAttributedString.Key: Any] {
+            let ns = storage.string as NSString
+            guard ns.length > 0 else { return QuillMarkdownStyler.baseTypingAttributes }
+            let caret = min(max(0, textView.selectedRange().location), ns.length)
+            let lineRange = ns.lineRange(for: NSRange(location: min(caret, ns.length - 1), length: 0))
+            // Keep heading font metrics while typing inside a Markdown heading line.
+            if caret > lineRange.location {
+                let linePrefix = ns.substring(with: NSRange(location: lineRange.location, length: min(8, lineRange.length)))
+                if linePrefix.range(of: #"^#{1,6}\s"#, options: .regularExpression) != nil {
+                    let probe = min(caret - 1, ns.length - 1)
+                    if let headingFont = storage.attribute(.font, at: probe, effectiveRange: nil) as? NSFont,
+                       headingFont.pointSize > QuillMarkdownStyler.bodyFontSize {
+                        var attrs = QuillMarkdownStyler.baseTypingAttributes
+                        attrs[.font] = headingFont
+                        if let para = storage.attribute(.paragraphStyle, at: probe, effectiveRange: nil) {
+                            attrs[.paragraphStyle] = para
+                        }
+                        if let kern = storage.attribute(.kern, at: probe, effectiveRange: nil) {
+                            attrs[.kern] = kern
+                        }
+                        return attrs
+                    }
+                }
+            }
+            return QuillMarkdownStyler.baseTypingAttributes
         }
 
         // MARK: - NSTextViewDelegate

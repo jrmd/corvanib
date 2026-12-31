@@ -514,6 +514,7 @@ final class AppController: ObservableObject {
             if !talonEnabled {
                 screenshotSession.cancelCapture()
                 screenshotSession.closeEditor()
+                DockHelperManager.shared.deactivate(.talon)
             }
         }
     }
@@ -2044,6 +2045,7 @@ final class AppController: ObservableObject {
 
     private func configureDockHelpers() {
         let manager = DockHelperManager.shared
+        manager.startServerIfNeeded()
         manager.onFocusSection = { [weak self] section, sourceApp in
             guard let self else { return }
             switch section {

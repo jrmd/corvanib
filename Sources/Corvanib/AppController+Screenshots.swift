@@ -9,12 +9,12 @@ extension AppController {
             saveDirectoryProvider: { [weak self] in
                 self?.screenshotSaveDirectory ?? AppStorage.shared.defaultScreenshotsDirectory()
             },
-            onEditorVisibilityChanged: { visible in
-                if visible {
-                    DockPresence.retain(.screenshotEditor)
-                } else {
-                    DockPresence.release(.screenshotEditor)
-                }
+            corvidSpeciesProvider: { [weak self] in
+                self?.corvidSpecies.rawValue ?? "crow"
+            },
+            onEditorVisibilityChanged: { _ in
+                // Talon.app runs as an independent `.regular` helper process and manages its own
+                // Dock icon, window focus, and ⌘-Tab presence natively.
             },
             onCaptureOverlayPresented: { [weak self] in
                 self?.dismissMenuBarWindowIfOpen()
@@ -30,6 +30,9 @@ extension AppController {
                     wasSaved: wasSaved,
                     annotationText: annotationText
                 )
+            },
+            onOpenSettingsRequested: { [weak self] in
+                self?.openSettingsWindow()
             }
         )
     }

@@ -336,6 +336,7 @@ struct QuillIOSNoteDetailView: View {
                             }
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

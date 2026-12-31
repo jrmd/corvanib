@@ -92,7 +92,7 @@ public struct MeetingTurn: Identifiable, Equatable, Codable, Sendable {
     }
 }
 
-public struct MeetingDocument: Identifiable, Equatable, Sendable {
+public struct MeetingDocument: Identifiable, Equatable, Codable, Sendable {
     public let id: UUID
     public var title: String
     public var date: Date
@@ -156,7 +156,7 @@ public struct MeetingDocument: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct MeetingSummary: Identifiable, Equatable, Sendable {
+public struct MeetingSummary: Identifiable, Equatable, Codable, Sendable {
     public let id: UUID
     public let fileURL: URL
     public let title: String

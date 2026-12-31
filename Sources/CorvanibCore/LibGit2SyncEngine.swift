@@ -202,6 +202,7 @@ public actor LibGit2SyncEngine {
 
         if let existingNotesDir {
             try copyMarkdownFilesNonDestructively(from: existingNotesDir, to: config.notesDirectoryURL)
+            try NoteImages.copyAssetsNonDestructively(from: existingNotesDir, to: config.notesDirectoryURL)
         }
 
         // Create a minimal `.gitignore` ONLY if none exists yet — never overwrite macOS's `.gitignore`

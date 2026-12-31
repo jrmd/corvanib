@@ -158,6 +158,7 @@ public actor GitSyncEngine {
 
         if let existingNotesDir {
             try copyMarkdownFilesNonDestructively(from: existingNotesDir, to: config.notesDirectoryURL)
+            try NoteImages.copyAssetsNonDestructively(from: existingNotesDir, to: config.notesDirectoryURL)
         }
         if config.syncMeetings, let existingMeetingsDir {
             try copyMarkdownFilesNonDestructively(from: existingMeetingsDir, to: config.meetingsDirectoryURL)

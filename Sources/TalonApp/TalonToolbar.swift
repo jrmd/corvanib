@@ -69,7 +69,10 @@ enum TalonUI {
     )
     static let amberText = OB.amberText
 
-    static let crimson = MurderUI.crimson
+    static let crimson = Color(
+        light: Color(red: 0.78, green: 0.14, blue: 0.19),
+        dark: Color(red: 0.96, green: 0.34, blue: 0.38)
+    )
     static let selectionAccent = Color.corvanibAmber
 }
 

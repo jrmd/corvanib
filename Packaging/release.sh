@@ -83,6 +83,12 @@ codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SPARKLE_FRAM
 if [[ -d "$APP/Contents/Helpers" ]]; then
     for HELPER in "$APP"/Contents/Helpers/*.app; do
         [[ -d "$HELPER" ]] || continue
+        if [[ -d "$HELPER/Contents/Frameworks" ]]; then
+            for FW in "$HELPER"/Contents/Frameworks/*.framework; do
+                [[ -d "$FW" ]] || continue
+                codesign --force --options runtime --timestamp --sign "$IDENTITY" "$FW"
+            done
+        fi
         codesign --force --options runtime --timestamp --sign "$IDENTITY" "$HELPER"
     done
 fi

@@ -36,7 +36,7 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate, NSTool
         return window.isKeyWindow && NSApp.isActive
     }
 
-    func showWindow(from sourceApp: NSRunningApplication? = nil) {
+    func showWindow() {
         let win: NSWindow
         if let existing = window {
             win = existing
@@ -54,12 +54,25 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate, NSTool
 
         notifyVisibility(true)
 
-        WindowActivation.focus(win, from: sourceApp)
+        focusWindow()
     }
 
-    func focusWindow(from sourceApp: NSRunningApplication? = nil) {
+    func focusWindow() {
         guard let window else { return }
-        WindowActivation.focus(window, from: sourceApp)
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        let verifyFocus: @MainActor () -> Void = { [weak window] in
+            guard let window, window.isVisible else { return }
+            if !(window.isKeyWindow && NSApp.isActive) {
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+        DispatchQueue.main.async(execute: verifyFocus)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: verifyFocus)
     }
 
     func replaceState(_ newState: ScreenshotEditorState) {
@@ -421,6 +434,10 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate, NSTool
 
         // 3. Command shortcuts
         if hasCommand && !hasOption && !hasControl {
+            if chars == "w" && !hasShift {
+                window.performClose(nil)
+                return nil
+            }
             if chars == "z" {
                 if hasShift {
                     state.redo()
